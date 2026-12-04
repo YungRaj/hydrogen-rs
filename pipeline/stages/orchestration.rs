@@ -188,7 +188,7 @@ pub fn run_full_campaign(
     for w in winners.iter().take(max_dft) {
         let cid = format!("{}_{}", w.material_class, w.global_index);
         let slab = if fast_ci_cell {
-            build_fcc111_slab("Ni", 1, 1, 2, 10.0).unwrap()
+            build_fcc111_slab("Cu", 1, 1, 1, 8.0).unwrap()
         } else {
             match w.material_class.as_str() {
                 "HEA" => build_hea_slab(&["Fe", "Co", "Ni", "Cu"], 2, 2, 3, 12.0)

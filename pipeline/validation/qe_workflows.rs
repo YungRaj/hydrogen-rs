@@ -175,6 +175,7 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "&ELECTRONS");
     let _ = writeln!(out, "  electron_maxstep = 200,");
     let _ = writeln!(out, "  conv_thr = {:.1e},", cfg.conv_thr);
+    let _ = writeln!(out, "  mixing_mode = 'local-TF',");
     let _ = writeln!(out, "  mixing_beta = {:.2},", cfg.mixing_beta);
     let _ = writeln!(out, "/");
     if cfg.calculation != "scf" {
