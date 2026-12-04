@@ -60,18 +60,26 @@ fn runpod_graphql(api_key: &str, query: &str) -> Result<serde_json::Value, Strin
 
 fn main() {
     let mut dry_run = false;
+    let mut include_cantera = false;
+    let mut include_cudaq = false;
+    let mut include_mlip = false;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--dry-run" => dry_run = true,
+            "--include-cantera" => include_cantera = true,
+            "--include-cudaq" => include_cudaq = true,
+            "--include-mlip" => include_mlip = true,
             "--max-cost-per-hr" => {
                 if let Some(v) = args.next().and_then(|s| s.parse::<f64>().ok()) {
                     max_cost = v;
                 }
             }
             "--help" | "-h" => {
-                println!("run_pod_ci [--dry-run] [--max-cost-per-hr USD]");
+                println!(
+                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--max-cost-per-hr USD]"
+                );
                 return;
             }
             other => {
@@ -79,6 +87,17 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+
+    let mut feature_flags: Vec<&str> = Vec::new();
+    if include_cantera {
+        feature_flags.push("cantera-ffi");
+    }
+    if include_cudaq {
+        feature_flags.push("cudaq-ffi");
+    }
+    if include_mlip {
+        feature_flags.push("mlip-ort");
     }
 
     let repo_root = Path::new(".");
@@ -91,7 +110,9 @@ fn main() {
     };
 
     if dry_run {
-        println!("[runpod-ci] dry-run: API key resolved, max_cost=${max_cost:.2}/hr");
+        println!(
+            "[runpod-ci] dry-run: API key resolved, max_cost=${max_cost:.2}/hr, features={feature_flags:?}"
+        );
         return;
     }
 
