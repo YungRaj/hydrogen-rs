@@ -1,0 +1,238 @@
+//! Quantum ESPRESSO (`pw.x`, `neb.x`) pure-Rust input generation, execution, and parsing.
+
+use crate::screening::structure_builders::Structure;
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::process::Command;
+use thiserror::Error;
+
+pub const RY_TO_EV: f64 = 13.605693122994;
+
+#[derive(Debug, Clone)]
+pub struct QEConfig {
+    pub calculation: String,
+    pub prefix: String,
+    pub ecutwfc_ry: f64,
+    pub ecutrho_ry: f64,
+    pub degauss_ry: f64,
+    pub k_points: [usize; 3],
+    pub pseudo_dir: String,
+}
+
+impl Default for QEConfig {
+    fn default() -> Self {
+        Self {
+            calculation: "relax".to_owned(),
+            prefix: "hydrogen_cat".to_owned(),
+            ecutwfc_ry: 45.0,
+            ecutrho_ry: 360.0,
+            degauss_ry: 0.015,
+            k_points: [4, 4, 1],
+            pseudo_dir: "./pseudos".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct QEParseResult {
+    pub converged: bool,
+    pub job_done: bool,
+    pub total_energy_ry: Option<f64>,
+    pub total_energy_ev: Option<f64>,
+    pub fermi_energy_ev: Option<f64>,
+}
+
+#[derive(Debug, Error)]
+pub enum QEError {
+    #[error("IO error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("pw.x exited with code {code}: {stderr}")]
+    ExecutionFailed { code: i32, stderr: String },
+}
+
+pub fn atomic_mass_amu(symbol: &str) -> f64 {
+    match symbol {
+        "H" => 1.008,
+        "C" => 12.011,
+        "N" => 14.007,
+        "O" => 15.999,
+        "Al" => 26.982,
+        "Ti" => 47.867,
+        "V" => 50.942,
+        "Cr" => 51.996,
+        "Mn" => 54.938,
+        "Fe" => 55.845,
+        "Co" => 58.933,
+        "Ni" => 58.693,
+        "Cu" => 63.546,
+        "Zn" => 65.38,
+        "Ga" => 69.723,
+        "Mo" => 95.95,
+        "Ru" => 101.07,
+        "Rh" => 102.91,
+        "Pd" => 106.42,
+        "Ag" => 107.87,
+        "In" => 114.82,
+        "Sn" => 118.71,
+        "W" => 183.84,
+        "Ir" => 192.22,
+        "Pt" => 195.08,
+        "Au" => 196.97,
+        "Bi" => 208.98,
+        _ => 50.0,
+    }
+}
+
+/// Generate a Quantum ESPRESSO `pw.x` input file from a `Structure`.
+pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
+    let species: BTreeSet<&str> = structure.atoms.iter().map(|a| a.symbol.as_str()).collect();
+    let mut out = String::new();
+    let _ = writeln!(out, "&CONTROL");
+    let _ = writeln!(out, "  calculation = '{}',", cfg.calculation);
+    let _ = writeln!(out, "  prefix = '{}',", cfg.prefix);
+    let _ = writeln!(out, "  pseudo_dir = '{}',", cfg.pseudo_dir);
+    let _ = writeln!(out, "  outdir = './tmp',");
+    let _ = writeln!(out, "  tprnfor = .true.,");
+    let _ = writeln!(out, "/");
+    let _ = writeln!(out, "&SYSTEM");
+    let _ = writeln!(out, "  ibrav = 0,");
+    let _ = writeln!(out, "  nat = {},", structure.atoms.len());
+    let _ = writeln!(out, "  ntyp = {},", species.len());
+    let _ = writeln!(out, "  ecutwfc = {:.2},", cfg.ecutwfc_ry);
+    let _ = writeln!(out, "  ecutrho = {:.2},", cfg.ecutrho_ry);
+    let _ = writeln!(out, "  occupations = 'smearing',");
+    let _ = writeln!(out, "  smearing = 'mv',");
+    let _ = writeln!(out, "  degauss = {:.4},", cfg.degauss_ry);
+    let _ = writeln!(out, "  nspin = 2,");
+    let _ = writeln!(out, "/");
+    let _ = writeln!(out, "&ELECTRONS");
+    let _ = writeln!(out, "  conv_thr = 1.0d-6,");
+    let _ = writeln!(out, "  mixing_beta = 0.3,");
+    let _ = writeln!(out, "/");
+    let _ = writeln!(out, "&IONS\n/");
+
+    let _ = writeln!(out, "ATOMIC_SPECIES");
+    for sym in &species {
+        let _ = writeln!(
+            out,
+            "  {sym:<3} {:8.4} {sym}.pbe-n-kjpaw_psl.1.0.0.UPF",
+            atomic_mass_amu(sym)
+        );
+    }
+
+    let _ = writeln!(out, "CELL_PARAMETERS angstrom");
+    for row in &structure.cell {
+        let _ = writeln!(out, "  {:14.8} {:14.8} {:14.8}", row[0], row[1], row[2]);
+    }
+
+    let _ = writeln!(out, "ATOMIC_POSITIONS angstrom");
+    for a in &structure.atoms {
+        let mob = if a.fixed { "0 0 0" } else { "1 1 1" };
+        let _ = writeln!(
+            out,
+            "  {:<3} {:14.8} {:14.8} {:14.8} {mob}",
+            a.symbol, a.position[0], a.position[1], a.position[2]
+        );
+    }
+
+    let _ = writeln!(
+        out,
+        "K_POINTS automatic\n  {} {} {} 0 0 0",
+        cfg.k_points[0], cfg.k_points[1], cfg.k_points[2]
+    );
+    out
+}
+
+/// Parse Quantum ESPRESSO `pw.x` stdout for convergence, total energy, and Fermi energy.
+pub fn parse_pw_output(stdout: &str) -> QEParseResult {
+    let mut total_energy_ry = None;
+    let mut fermi_energy_ev = None;
+    let mut converged = false;
+    let mut job_done = false;
+
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('!') && trimmed.contains("total energy") {
+            if let Some(val) = trimmed
+                .split('=')
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+                .and_then(|s| s.parse::<f64>().ok())
+            {
+                total_energy_ry = Some(val);
+            }
+        } else if trimmed.contains("the Fermi energy is") {
+            if let Some(val) = trimmed
+                .split("is")
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+                .and_then(|s| s.parse::<f64>().ok())
+            {
+                fermi_energy_ev = Some(val);
+            }
+        } else if trimmed.contains("convergence has been achieved") {
+            converged = true;
+        } else if trimmed.contains("JOB DONE.") {
+            job_done = true;
+        }
+    }
+
+    QEParseResult {
+        converged,
+        job_done,
+        total_energy_ry,
+        total_energy_ev: total_energy_ry.map(|e| e * RY_TO_EV),
+        fermi_energy_ev,
+    }
+}
+
+/// Execute `pw.x -in pw.in` in `work_dir` via `std::process::Command` (zero Python).
+pub fn run_pw_x(
+    executable: &str,
+    work_dir: &Path,
+    structure: &Structure,
+    cfg: &QEConfig,
+) -> Result<QEParseResult, QEError> {
+    std::fs::create_dir_all(work_dir)?;
+    let pw_in = work_dir.join("pw.in");
+    std::fs::write(&pw_in, render_pw_input(structure, cfg))?;
+
+    let out = Command::new(executable)
+        .args(["-in", "pw.in"])
+        .current_dir(work_dir)
+        .output()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    std::fs::write(work_dir.join("pw.out"), stdout.as_ref())?;
+    if !out.status.success() {
+        return Err(QEError::ExecutionFailed {
+            code: out.status.code().unwrap_or(-1),
+            stderr: stderr.into_owned(),
+        });
+    }
+    Ok(parse_pw_output(&stdout))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screening::structure_builders::build_fcc111_slab;
+
+    #[test]
+    fn renders_and_parses_pw_io() {
+        let slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap();
+        let inp = render_pw_input(&slab, &QEConfig::default());
+        assert!(inp.contains("ATOMIC_POSITIONS angstrom"));
+        assert!(inp.contains("Ni   58.6930"));
+
+        let fake_out = "     convergence has been achieved in  14 iterations\n\
+                        !    total energy              =    -123.45678900 Ry\n\
+                             the Fermi energy is     9.1234 ev\n\
+                             JOB DONE.\n";
+        let parsed = parse_pw_output(fake_out);
+        assert!(parsed.converged && parsed.job_done);
+        assert!((parsed.total_energy_ry.unwrap() - (-123.456789)).abs() < 1e-9);
+        assert!((parsed.fermi_energy_ev.unwrap() - 9.1234).abs() < 1e-6);
+    }
+}

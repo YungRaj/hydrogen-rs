@@ -1,0 +1,35 @@
+[package]
+name = "hydrogen"
+version = "0.1.0"
+edition = "2021"
+license = "Proprietary"
+
+[features]
+default = []
+cantera-ffi = ["dep:cxx", "dep:cxx-build"]
+cudaq-ffi = ["dep:cxx", "dep:cxx-build"]
+mlip-ort = ["dep:ort"]
+
+[lib]
+name = "hydrogen"
+path = "pipeline/lib.rs"
+
+[[bin]]
+name = "hydrogen"
+path = "pipeline/orchestrator.rs"
+
+[[bin]]
+name = "run_pod_ci"
+path = "scripts/run_pod_ci.rs"
+
+[dependencies]
+cxx = { version = "1.0", optional = true }
+ort = { version = "2.0.0-rc.10", optional = true }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[build-dependencies]
+cxx-build = { version = "1.0", optional = true }

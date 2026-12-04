@@ -1,0 +1,567 @@
+{
+  "total_size": 25297032187,
+  "samples": [
+    {
+      "global_index": 0,
+      "class_name": "MoltenMetal",
+      "class_index": 0,
+      "genome": [
+        "MoltenMetal",
+        "Sn",
+        "Ti",
+        0.0,
+        600
+      ]
+    },
+    {
+      "global_index": 90720,
+      "class_name": "MoltenMetal",
+      "class_index": 90720,
+      "genome": [
+        "MoltenMetal",
+        "Mg",
+        "Ti",
+        0.0,
+        600
+      ]
+    },
+    {
+      "global_index": 181439,
+      "class_name": "MoltenMetal",
+      "class_index": 181439,
+      "genome": [
+        "MoltenMetal",
+        "Tl",
+        "None",
+        50.0,
+        1300
+      ]
+    },
+    {
+      "global_index": 181440,
+      "class_name": "SolidCatalyst",
+      "class_index": 0,
+      "genome": [
+        "SolidCatalyst",
+        "Ti",
+        "Al2O3",
+        "fcc111",
+        -0.1,
+        [
+          "Li",
+          "Li"
+        ],
+        1,
+        0
+      ]
+    },
+    {
+      "global_index": 12527723520,
+      "class_name": "SolidCatalyst",
+      "class_index": 12527542080,
+      "genome": [
+        "SolidCatalyst",
+        "W",
+        "Al2O3",
+        "fcc111",
+        -0.1,
+        [
+          "Li",
+          "Li"
+        ],
+        1,
+        0
+      ]
+    },
+    {
+      "global_index": 25055265599,
+      "class_name": "SolidCatalyst",
+      "class_index": 25055084159,
+      "genome": [
+        "SolidCatalyst",
+        "Pb",
+        "SAPO34",
+        "hcp1120",
+        0.1,
+        [
+          "Bi",
+          "Bi"
+        ],
+        4,
+        2
+      ]
+    },
+    {
+      "global_index": 25055265600,
+      "class_name": "SAC",
+      "class_index": 0,
+      "genome": [
+        "SAC",
+        "Sc",
+        "N4",
+        "N-graphene",
+        "none"
+      ]
+    },
+    {
+      "global_index": 25055294031,
+      "class_name": "SAC",
+      "class_index": 28431,
+      "genome": [
+        "SAC",
+        "Ta",
+        "N4_pyridine",
+        "N-graphene",
+        "none"
+      ]
+    },
+    {
+      "global_index": 25055322461,
+      "class_name": "SAC",
+      "class_index": 56861,
+      "genome": [
+        "SAC",
+        "Pb",
+        "N3Se",
+        "Phosphorene",
+        "imidazole"
+      ]
+    },
+    {
+      "global_index": 25055322462,
+      "class_name": "DAC",
+      "class_index": 0,
+      "genome": [
+        "DAC",
+        "Sc",
+        "Sc",
+        "N6",
+        "N-graphene"
+      ]
+    },
+    {
+      "global_index": 25055404596,
+      "class_name": "DAC",
+      "class_index": 82134,
+      "genome": [
+        "DAC",
+        "Ta",
+        "Ta",
+        "N4S2",
+        "N-graphene"
+      ]
+    },
+    {
+      "global_index": 25055486729,
+      "class_name": "DAC",
+      "class_index": 164267,
+      "genome": [
+        "DAC",
+        "Pb",
+        "Pb",
+        "C4N4",
+        "Phosphorene"
+      ]
+    },
+    {
+      "global_index": 25055486730,
+      "class_name": "MOF",
+      "class_index": 0,
+      "genome": [
+        "MOF",
+        "Ti",
+        "BDC",
+        "N4",
+        4.0
+      ]
+    },
+    {
+      "global_index": 25055545626,
+      "class_name": "MOF",
+      "class_index": 58896,
+      "genome": [
+        "MOF",
+        "Re",
+        "Triazolate",
+        "N2P2",
+        16.0
+      ]
+    },
+    {
+      "global_index": 25055604522,
+      "class_name": "MOF",
+      "class_index": 117792,
+      "genome": [
+        "MOF",
+        "Pb",
+        "BTB",
+        "P4",
+        40.0
+      ]
+    },
+    {
+      "global_index": 25055604523,
+      "class_name": "COF",
+      "class_index": 0,
+      "genome": [
+        "COF",
+        "Ti",
+        "Imine",
+        "N4",
+        4.0
+      ]
+    },
+    {
+      "global_index": 25055647111,
+      "class_name": "COF",
+      "class_index": 42588,
+      "genome": [
+        "COF",
+        "Os",
+        "Imine",
+        "N4",
+        4.0
+      ]
+    },
+    {
+      "global_index": 25055689698,
+      "class_name": "COF",
+      "class_index": 85175,
+      "genome": [
+        "COF",
+        "None",
+        "Imide",
+        "P4",
+        40.0
+      ]
+    },
+    {
+      "global_index": 25055689699,
+      "class_name": "Perovskite",
+      "class_index": 0,
+      "genome": [
+        "Perovskite",
+        "La",
+        "Ti",
+        "Ti",
+        0.0,
+        "none"
+      ]
+    },
+    {
+      "global_index": 25055914339,
+      "class_name": "Perovskite",
+      "class_index": 224640,
+      "genome": [
+        "Perovskite",
+        "Y",
+        "Ti",
+        "Ti",
+        0.0,
+        "none"
+      ]
+    },
+    {
+      "global_index": 25056138978,
+      "class_name": "Perovskite",
+      "class_index": 449279,
+      "genome": [
+        "Perovskite",
+        "Ag",
+        "Sb",
+        "None",
+        0.5,
+        "A_excess"
+      ]
+    },
+    {
+      "global_index": 25056138979,
+      "class_name": "MetalHydride",
+      "class_index": 0,
+      "genome": [
+        "MetalHydride",
+        "Li",
+        "simple",
+        "Li",
+        "None",
+        300
+      ]
+    },
+    {
+      "global_index": 25056537013,
+      "class_name": "MetalHydride",
+      "class_index": 398034,
+      "genome": [
+        "MetalHydride",
+        "Ta",
+        "intermetallic_AB5",
+        "La",
+        "None",
+        300
+      ]
+    },
+    {
+      "global_index": 25056935046,
+      "class_name": "MetalHydride",
+      "class_index": 796067,
+      "genome": [
+        "MetalHydride",
+        "Pt",
+        "perovskite_hydride",
+        "None",
+        "Fe2O3",
+        800
+      ]
+    },
+    {
+      "global_index": 25056935047,
+      "class_name": "MAXPhase",
+      "class_index": 0,
+      "genome": [
+        "MAXPhase",
+        "Ti",
+        "Al",
+        "C",
+        1,
+        "Ti",
+        "basal_0001"
+      ]
+    },
+    {
+      "global_index": 25056959617,
+      "class_name": "MAXPhase",
+      "class_index": 24570,
+      "genome": [
+        "MAXPhase",
+        "Ta",
+        "Al",
+        "C",
+        1,
+        "Ti",
+        "basal_0001"
+      ]
+    },
+    {
+      "global_index": 25056984186,
+      "class_name": "MAXPhase",
+      "class_index": 49139,
+      "genome": [
+        "MAXPhase",
+        "Ni",
+        "Bi",
+        "N",
+        3,
+        "None",
+        "edge_1120"
+      ]
+    },
+    {
+      "global_index": 25056984187,
+      "class_name": "HEA",
+      "class_index": 0,
+      "genome": [
+        "HEA",
+        [
+          "Ti",
+          "V",
+          "Cr",
+          "Mn"
+        ],
+        "fcc",
+        "111",
+        800
+      ]
+    },
+    {
+      "global_index": 25176993307,
+      "class_name": "HEA",
+      "class_index": 120009120,
+      "genome": [
+        "HEA",
+        [
+          "Cr",
+          "Cu",
+          "Zr",
+          "Re",
+          "Al",
+          "La"
+        ],
+        "fcc",
+        "111",
+        800
+      ]
+    },
+    {
+      "global_index": 25297002426,
+      "class_name": "HEA",
+      "class_index": 240018239,
+      "genome": [
+        "HEA",
+        [
+          "Sb",
+          "Bi",
+          "La",
+          "Ce",
+          "Y",
+          "Sc"
+        ],
+        "amorphous",
+        "211",
+        1300
+      ]
+    },
+    {
+      "global_index": 25297002427,
+      "class_name": "Spinel",
+      "class_index": 0,
+      "genome": [
+        "Spinel",
+        "Co",
+        "Co",
+        "Ce",
+        "nanoparticle",
+        "N-graphene"
+      ]
+    },
+    {
+      "global_index": 25297009627,
+      "class_name": "Spinel",
+      "class_index": 7200,
+      "genome": [
+        "Spinel",
+        "Cu",
+        "Co",
+        "Ce",
+        "nanoparticle",
+        "N-graphene"
+      ]
+    },
+    {
+      "global_index": 25297016826,
+      "class_name": "Spinel",
+      "class_index": 14399,
+      "genome": [
+        "Spinel",
+        "Li",
+        "Cu",
+        "None",
+        "hollow_sphere",
+        "none"
+      ]
+    },
+    {
+      "global_index": 25297016827,
+      "class_name": "MXene",
+      "class_index": 0,
+      "genome": [
+        "MXene",
+        "Ti",
+        "C",
+        1,
+        "OH",
+        "Fe"
+      ]
+    },
+    {
+      "global_index": 25297020067,
+      "class_name": "MXene",
+      "class_index": 3240,
+      "genome": [
+        "MXene",
+        "Ta",
+        "C",
+        1,
+        "OH",
+        "Fe"
+      ]
+    },
+    {
+      "global_index": 25297023306,
+      "class_name": "MXene",
+      "class_index": 6479,
+      "genome": [
+        "MXene",
+        "Mn",
+        "CN",
+        3,
+        "bare",
+        "None"
+      ]
+    },
+    {
+      "global_index": 25297023307,
+      "class_name": "SAA",
+      "class_index": 0,
+      "genome": [
+        "SAA",
+        "Pt",
+        "Cu",
+        "111",
+        100
+      ]
+    },
+    {
+      "global_index": 25297024147,
+      "class_name": "SAA",
+      "class_index": 840,
+      "genome": [
+        "SAA",
+        "Ir",
+        "Au",
+        "111",
+        100
+      ]
+    },
+    {
+      "global_index": 25297024986,
+      "class_name": "SAA",
+      "class_index": 1679,
+      "genome": [
+        "SAA",
+        "Ag",
+        "Al",
+        "211",
+        10000
+      ]
+    },
+    {
+      "global_index": 25297024987,
+      "class_name": "MetalFreeCarbon",
+      "class_index": 0,
+      "genome": [
+        "MetalFreeCarbon",
+        "pyridinic",
+        0.01,
+        "none",
+        "graphene",
+        "B"
+      ]
+    },
+    {
+      "global_index": 25297028587,
+      "class_name": "MetalFreeCarbon",
+      "class_index": 3600,
+      "genome": [
+        "MetalFreeCarbon",
+        "graphitic",
+        0.08,
+        "none",
+        "graphene",
+        "B"
+      ]
+    },
+    {
+      "global_index": 25297032186,
+      "class_name": "MetalFreeCarbon",
+      "class_index": 7199,
+      "genome": [
+        "MetalFreeCarbon",
+        "mixed_pyridinic_graphitic",
+        0.2,
+        "pentagon_heptagon",
+        "graphene_nanoribbon",
+        "none"
+      ]
+    }
+  ]
+}

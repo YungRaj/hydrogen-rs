@@ -1,0 +1,253 @@
+//! Pure-Rust crystallography and catalyst geometry builders (replaces ASE `build`/`Atoms`).
+
+use std::fmt::Write as _;
+use std::path::Path;
+use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Atom {
+    pub symbol: String,
+    pub position: [f64; 3],
+    pub fixed: bool,
+    pub magmom: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Structure {
+    pub atoms: Vec<Atom>,
+    pub cell: [[f64; 3]; 3],
+    pub pbc: [bool; 3],
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum StructureError {
+    #[error("unknown element symbol for lattice builder: {0}")]
+    UnknownElement(String),
+    #[error("invalid slab dimensions ({nx}, {ny}, {layers})")]
+    InvalidDimensions { nx: usize, ny: usize, layers: usize },
+}
+
+/// Experimental/DFT equilibrium lattice constant `a` [Angstrom] and crystal type.
+pub fn lattice_constant_a(symbol: &str) -> Option<(f64, &'static str)> {
+    match symbol {
+        "Ni" => Some((3.524, "fcc")),
+        "Cu" => Some((3.615, "fcc")),
+        "Pt" => Some((3.924, "fcc")),
+        "Pd" => Some((3.891, "fcc")),
+        "Rh" => Some((3.803, "fcc")),
+        "Ir" => Some((3.839, "fcc")),
+        "Au" => Some((4.078, "fcc")),
+        "Ag" => Some((4.085, "fcc")),
+        "Al" => Some((4.050, "fcc")),
+        "Fe" => Some((2.866, "bcc")),
+        "Cr" => Some((2.885, "bcc")),
+        "Mo" => Some((3.147, "bcc")),
+        "W" => Some((3.165, "bcc")),
+        "V" => Some((3.024, "bcc")),
+        "Nb" => Some((3.300, "bcc")),
+        "Ta" => Some((3.301, "bcc")),
+        "Co" => Some((2.507, "hcp")),
+        "Ru" => Some((2.706, "hcp")),
+        "Ti" => Some((2.951, "hcp")),
+        "Zr" => Some((3.232, "hcp")),
+        "Zn" => Some((2.665, "hcp")),
+        "Ga" => Some((4.519, "fcc")),
+        "Sn" => Some((5.831, "bcc")),
+        "Bi" => Some((4.546, "fcc")),
+        "In" => Some((4.598, "fcc")),
+        _ => None,
+    }
+}
+
+pub fn default_magmom(symbol: &str) -> f64 {
+    match symbol {
+        "Fe" => 2.2,
+        "Co" => 1.7,
+        "Ni" => 0.6,
+        "Cr" => 1.0,
+        "Mn" => 2.0,
+        _ => 0.0,
+    }
+}
+
+/// Build an FCC(111) surface slab with `vacuum_a` Angstrom vacuum along z.
+pub fn build_fcc111_slab(
+    symbol: &str,
+    nx: usize,
+    ny: usize,
+    layers: usize,
+    vacuum_a: f64,
+) -> Result<Structure, StructureError> {
+    if nx == 0 || ny == 0 || layers == 0 {
+        return Err(StructureError::InvalidDimensions { nx, ny, layers });
+    }
+    let (a, _) = lattice_constant_a(symbol)
+        .ok_or_else(|| StructureError::UnknownElement(symbol.to_owned()))?;
+    let d_nn = a / 2.0_f64.sqrt();
+    let d_layer = a / 3.0_f64.sqrt();
+
+    let v1 = [d_nn, 0.0, 0.0];
+    let v2 = [0.5 * d_nn, 0.5 * 3.0_f64.sqrt() * d_nn, 0.0];
+    let mut atoms = Vec::with_capacity(nx * ny * layers);
+    let mag = default_magmom(symbol);
+    let fix_layers = layers / 2;
+
+    for l in 0..layers {
+        let shift_x = ((l % 3) as f64) * (d_nn / 2.0);
+        let shift_y = ((l % 3) as f64) * (d_nn / (2.0 * 3.0_f64.sqrt()));
+        let z = (l as f64) * d_layer;
+        for ix in 0..nx {
+            for iy in 0..ny {
+                let x = (ix as f64) * v1[0] + (iy as f64) * v2[0] + shift_x;
+                let y = (iy as f64) * v2[1] + shift_y;
+                atoms.push(Atom {
+                    symbol: symbol.to_owned(),
+                    position: [x, y, z],
+                    fixed: l < fix_layers,
+                    magmom: mag,
+                });
+            }
+        }
+    }
+
+    let total_z = ((layers.saturating_sub(1)) as f64) * d_layer + vacuum_a;
+    Ok(Structure {
+        atoms,
+        cell: [
+            [(nx as f64) * v1[0], 0.0, 0.0],
+            [(ny as f64) * v2[0], (ny as f64) * v2[1], 0.0],
+            [0.0, 0.0, total_z],
+        ],
+        pbc: [true, true, false],
+    })
+}
+
+/// Build an equiatomic HEA FCC(111) slab cycling over `elements`.
+pub fn build_hea_slab(
+    elements: &[&str],
+    nx: usize,
+    ny: usize,
+    layers: usize,
+    vacuum_a: f64,
+) -> Result<Structure, StructureError> {
+    if elements.is_empty() {
+        return Err(StructureError::UnknownElement("empty".to_owned()));
+    }
+    let a_avg: f64 = elements
+        .iter()
+        .filter_map(|&el| lattice_constant_a(el).map(|(a, _)| a))
+        .sum::<f64>()
+        / (elements.len() as f64);
+    let mut base = build_fcc111_slab("Ni", nx, ny, layers, vacuum_a)?;
+    let scale = a_avg / 3.524;
+    for (idx, atom) in base.atoms.iter_mut().enumerate() {
+        let sym = elements[idx % elements.len()];
+        atom.symbol = sym.to_owned();
+        atom.magmom = default_magmom(sym);
+        atom.position[0] *= scale;
+        atom.position[1] *= scale;
+        atom.position[2] *= scale;
+    }
+    for row in &mut base.cell {
+        for c in row {
+            *c *= scale;
+        }
+    }
+    Ok(base)
+}
+
+/// Build a single-atom catalyst `M-N4` graphene sheet (`M` at center, 4 N neighbors).
+pub fn build_sac_graphene(metal: &str, vacuum_a: f64) -> Structure {
+    let a_cc = 1.42_f64;
+    let a_lat = 3.0_f64.sqrt() * a_cc;
+    let nx = 4usize;
+    let ny = 4usize;
+    let mut atoms = Vec::new();
+    let mut c_idx = 0usize;
+    for ix in 0..nx {
+        for iy in 0..ny {
+            let bx = (ix as f64) * a_lat + (iy as f64) * 0.5 * a_lat;
+            let by = (iy as f64) * 1.5 * a_cc;
+            for (dx, dy) in [(0.0, 0.0), (0.0, a_cc)] {
+                let x = bx + dx;
+                let y = by + dy;
+                if ix == 1 && iy == 1 && dy == 0.0 {
+                    atoms.push(Atom {
+                        symbol: metal.to_owned(),
+                        position: [x, y, 0.5 * vacuum_a],
+                        fixed: false,
+                        magmom: default_magmom(metal),
+                    });
+                } else {
+                    let sym = if c_idx < 4 && (ix == 1 || ix == 2) && (iy == 1 || iy == 2) {
+                        c_idx += 1;
+                        "N"
+                    } else {
+                        "C"
+                    };
+                    atoms.push(Atom {
+                        symbol: sym.to_owned(),
+                        position: [x, y, 0.5 * vacuum_a],
+                        fixed: false,
+                        magmom: 0.0,
+                    });
+                }
+            }
+        }
+    }
+    Structure {
+        atoms,
+        cell: [
+            [(nx as f64) * a_lat, 0.0, 0.0],
+            [(ny as f64) * 0.5 * a_lat, (ny as f64) * 1.5 * a_cc, 0.0],
+            [0.0, 0.0, vacuum_a],
+        ],
+        pbc: [true, true, false],
+    }
+}
+
+impl Structure {
+    /// Format as extended XYZ string.
+    pub fn to_xyz(&self) -> String {
+        let mut out = String::new();
+        let _ = writeln!(out, "{}", self.atoms.len());
+        let _ = writeln!(
+            out,
+            "Lattice=\"{:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}\" Properties=species:S:1:pos:R:3",
+            self.cell[0][0], self.cell[0][1], self.cell[0][2],
+            self.cell[1][0], self.cell[1][1], self.cell[1][2],
+            self.cell[2][0], self.cell[2][1], self.cell[2][2],
+        );
+        for a in &self.atoms {
+            let _ = writeln!(
+                out,
+                "{:<3} {:12.6} {:12.6} {:12.6}",
+                a.symbol, a.position[0], a.position[1], a.position[2]
+            );
+        }
+        out
+    }
+
+    pub fn write_xyz(&self, path: &Path) -> std::io::Result<()> {
+        std::fs::write(path, self.to_xyz())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_fcc111_hea_and_sac_xyz() {
+        let ni = build_fcc111_slab("Ni", 3, 3, 4, 15.0).unwrap();
+        assert_eq!(ni.atoms.len(), 36);
+        assert_eq!(ni.atoms.iter().filter(|a| a.fixed).count(), 18);
+
+        let hea = build_hea_slab(&["Fe", "Co", "Ni", "Cu"], 2, 2, 3, 12.0).unwrap();
+        assert_eq!(hea.atoms.len(), 12);
+
+        let sac = build_sac_graphene("Fe", 15.0);
+        assert!(sac.atoms.iter().any(|a| a.symbol == "Fe"));
+        assert!(sac.to_xyz().contains("Lattice="));
+    }
+}

@@ -1,0 +1,1402 @@
+{
+  "feedstocks": [
+    {
+      "formula": "CH4",
+      "kg_feed_per_kg_h2": 3.9790959779351947,
+      "kg_c_per_kg_h2": 2.979095977935194,
+      "dh_1073": 86.8625,
+      "x_eq_1100_1bar": 0.8816521874496301,
+      "eff_barrier_1_0": 1.0
+    },
+    {
+      "formula": "ASSOC_GAS",
+      "kg_feed_per_kg_h2": 4.404681117640221,
+      "kg_c_per_kg_h2": 3.4046811176402216,
+      "dh_1073": 95.0625,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.9
+    },
+    {
+      "formula": "C2H6",
+      "kg_feed_per_kg_h2": 4.972127970580259,
+      "kg_c_per_kg_h2": 3.972127970580259,
+      "dh_1073": 97.925,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.86
+    },
+    {
+      "formula": "C3H8",
+      "kg_feed_per_kg_h2": 5.468643966902791,
+      "kg_c_per_kg_h2": 4.468643966902792,
+      "dh_1073": 120.125,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.8
+    },
+    {
+      "formula": "C4H10",
+      "kg_feed_per_kg_h2": 5.766553564696311,
+      "kg_c_per_kg_h2": 4.766553564696311,
+      "dh_1073": 144.39000000000001,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.77
+    },
+    {
+      "formula": "C5H12",
+      "kg_feed_per_kg_h2": 5.965159963225323,
+      "kg_c_per_kg_h2": 4.965159963225323,
+      "dh_1073": 167.84,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.75
+    },
+    {
+      "formula": "C6H14",
+      "kg_feed_per_kg_h2": 6.107021676460333,
+      "kg_c_per_kg_h2": 5.107021676460333,
+      "dh_1073": 190.8275,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.74
+    },
+    {
+      "formula": "C6H12",
+      "kg_feed_per_kg_h2": 6.958191955870389,
+      "kg_c_per_kg_h2": 5.958191955870389,
+      "dh_1073": 145.875,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.72
+    },
+    {
+      "formula": "C8H18",
+      "kg_feed_per_kg_h2": 6.296170627440346,
+      "kg_c_per_kg_h2": 5.296170627440345,
+      "dh_1073": 236.35,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.71
+    },
+    {
+      "formula": "C12H26",
+      "kg_feed_per_kg_h2": 6.499869497726513,
+      "kg_c_per_kg_h2": 5.499869497726513,
+      "dh_1073": 328.09999999999997,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.6799999999999999
+    },
+    {
+      "formula": "C16H34",
+      "kg_feed_per_kg_h2": 6.607710076113306,
+      "kg_c_per_kg_h2": 5.607710076113306,
+      "dh_1073": 419.8,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.6599999999999999
+    },
+    {
+      "formula": "C10H20_PE",
+      "kg_feed_per_kg_h2": 6.958191955870389,
+      "kg_c_per_kg_h2": 5.958191955870388,
+      "dh_1073": 196.775,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.69
+    },
+    {
+      "formula": "BIOMETHANE",
+      "kg_feed_per_kg_h2": 3.9790959779351947,
+      "kg_c_per_kg_h2": 2.979095977935194,
+      "dh_1073": 86.8625,
+      "x_eq_1100_1bar": 0.8816521874496301,
+      "eff_barrier_1_0": 1.0
+    },
+    {
+      "formula": "BIOGAS",
+      "kg_feed_per_kg_h2": 7.6176227420944365,
+      "kg_c_per_kg_h2": 1.9860639852901294,
+      "dh_1073": 151.5,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.94
+    },
+    {
+      "formula": "C18H34O2_LIPID",
+      "kg_feed_per_kg_h2": 8.242377872632474,
+      "kg_c_per_kg_h2": 5.607710076113306,
+      "dh_1073": 397.6,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.6699999999999999
+    },
+    {
+      "formula": "C3H8O3_GLYCEROL",
+      "kg_feed_per_kg_h2": 9.436886124174057,
+      "kg_c_per_kg_h2": 1.489547988967597,
+      "dh_1073": 159.7,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.73
+    },
+    {
+      "formula": "C6H10O2_BIOOIL",
+      "kg_feed_per_kg_h2": 11.324424072861481,
+      "kg_c_per_kg_h2": 4.766553564696311,
+      "dh_1073": 146.8,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.74
+    },
+    {
+      "formula": "C6H10O4_BIOMASS",
+      "kg_feed_per_kg_h2": 14.499017798678494,
+      "kg_c_per_kg_h2": 2.3832767823481555,
+      "dh_1073": 144.35,
+      "x_eq_1100_1bar": 0.9989999999999983,
+      "eff_barrier_1_0": 0.76
+    }
+  ],
+  "scope": [
+    {
+      "app": "turquoise_pyrolysis",
+      "genome": [
+        "MetalHydride",
+        "MgH2"
+      ],
+      "T_K": null,
+      "status": "out_of_scope"
+    },
+    {
+      "app": "turquoise_pyrolysis",
+      "genome": [
+        "SupportedNanoparticle",
+        "Ni"
+      ],
+      "T_K": 1073.15,
+      "status": "candidate"
+    },
+    {
+      "app": "turquoise_pyrolysis",
+      "genome": [
+        "SupportedNanoparticle",
+        "Ga"
+      ],
+      "T_K": 1073.15,
+      "status": "out_of_scope"
+    },
+    {
+      "app": "turquoise_pyrolysis",
+      "genome": [
+        "MoltenMetal",
+        "Ga",
+        "Ni"
+      ],
+      "T_K": 1173.15,
+      "status": "candidate"
+    },
+    {
+      "app": "turquoise_pyrolysis",
+      "genome": [
+        "SAC",
+        "Zn",
+        "N4",
+        "Graphene",
+        "None"
+      ],
+      "T_K": 1073.15,
+      "status": "out_of_scope"
+    },
+    {
+      "app": "turquoise_pyrolysis",
+      "genome": [
+        "SAC",
+        "Fe",
+        "N4",
+        "Graphene",
+        "CO"
+      ],
+      "T_K": 1073.15,
+      "status": "out_of_scope"
+    },
+    {
+      "app": "turquoise_pyrolysis",
+      "genome": [
+        "HEA",
+        [
+          "Fe",
+          "Co",
+          "Ni",
+          "Zn"
+        ]
+      ],
+      "T_K": 1073.15,
+      "status": "out_of_scope"
+    },
+    {
+      "app": "pemfc_cathode",
+      "genome": [
+        "MoltenMetal",
+        "Ga",
+        "Ni"
+      ],
+      "T_K": null,
+      "status": "out_of_scope"
+    },
+    {
+      "app": "pemfc_cathode",
+      "genome": [
+        "HEA",
+        [
+          "Pt",
+          "Fe",
+          "Co",
+          "Ni"
+        ]
+      ],
+      "T_K": null,
+      "status": "candidate"
+    }
+  ],
+  "pemfc_default": {
+    "OCV_V": 1.1793304847695436,
+    "OCV_wet_V": 1.170681695445973,
+    "peak_power_W_cm2": 1.0760960372070292,
+    "peak_current_A_cm2": 3.0,
+    "peak_voltage_V": 0.35869867906900976,
+    "efficiency_at_peak": 0.2862627062115691,
+    "limiting_current_A_cm2": 9.90278706753707,
+    "R_ohmic_ohm_cm2": 0.065,
+    "rated_power_W_cm2": 0.550348946743345
+  },
+  "tea": [
+    {
+      "feedstock": "CH4",
+      "conversion": 0.5,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 1.202,
+            "h2_cost_usd_kg": 0.202,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.0,
+            "energy_input_kwh_kg_h2": 9.187384318816799,
+            "effective_capex_usd_kg_h2": 0.336,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 1.986,
+            "h2_cost_usd_kg": 1.186,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.8,
+            "energy_input_kwh_kg_h2": 11.062384318816799,
+            "effective_capex_usd_kg_h2": 0.56,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 4.503,
+            "h2_cost_usd_kg": 4.303,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.2,
+            "energy_input_kwh_kg_h2": 15.437384318816799,
+            "effective_capex_usd_kg_h2": 1.344,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": 0.202,
+        "max_usd_kg": 4.303,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "CH4",
+      "conversion": 0.85,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 1.098,
+            "h2_cost_usd_kg": 0.098,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.0,
+            "energy_input_kwh_kg_h2": 7.566108422833412,
+            "effective_capex_usd_kg_h2": 0.3064,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 1.796,
+            "h2_cost_usd_kg": 0.996,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.8,
+            "energy_input_kwh_kg_h2": 9.132284893421646,
+            "effective_capex_usd_kg_h2": 0.5106,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 4.025,
+            "h2_cost_usd_kg": 3.825,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.2,
+            "energy_input_kwh_kg_h2": 12.78669665812753,
+            "effective_capex_usd_kg_h2": 1.2254,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": 0.098,
+        "max_usd_kg": 3.825,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "CH4",
+      "conversion": 1.0,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 1.076,
+            "h2_cost_usd_kg": 0.076,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.0,
+            "energy_input_kwh_kg_h2": 7.218692159408399,
+            "effective_capex_usd_kg_h2": 0.3,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 1.756,
+            "h2_cost_usd_kg": 0.956,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.8,
+            "energy_input_kwh_kg_h2": 8.7186921594084,
+            "effective_capex_usd_kg_h2": 0.5,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "CH4",
+            "feedstock_name": "Methane (Pipeline Natural Gas)",
+            "kg_feed_per_kg_h2": 3.9791,
+            "kg_c_per_kg_h2": 2.9791,
+            "gross_h2_cost_usd_kg": 3.922,
+            "h2_cost_usd_kg": 3.722,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.2,
+            "energy_input_kwh_kg_h2": 12.2186921594084,
+            "effective_capex_usd_kg_h2": 1.2,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": 0.076,
+        "max_usd_kg": 3.722,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "C3H8",
+      "conversion": 0.5,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 1.437,
+            "h2_cost_usd_kg": -0.063,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.5,
+            "energy_input_kwh_kg_h2": 7.213907298277301,
+            "effective_capex_usd_kg_h2": 0.336,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 2.27,
+            "h2_cost_usd_kg": 1.07,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.2,
+            "energy_input_kwh_kg_h2": 8.712881970892068,
+            "effective_capex_usd_kg_h2": 0.56,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 4.845,
+            "h2_cost_usd_kg": 4.545,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.3,
+            "energy_input_kwh_kg_h2": 12.210489540326519,
+            "effective_capex_usd_kg_h2": 1.344,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": -0.063,
+        "max_usd_kg": 4.545,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "C3H8",
+      "conversion": 0.85,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 1.337,
+            "h2_cost_usd_kg": -0.163,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.5,
+            "energy_input_kwh_kg_h2": 5.971704503883672,
+            "effective_capex_usd_kg_h2": 0.3064,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 2.094,
+            "h2_cost_usd_kg": 0.894,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.2,
+            "energy_input_kwh_kg_h2": 7.223789230420711,
+            "effective_capex_usd_kg_h2": 0.5106,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 4.414,
+            "h2_cost_usd_kg": 4.114,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.3,
+            "energy_input_kwh_kg_h2": 10.145320259007136,
+            "effective_capex_usd_kg_h2": 1.2254,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": -0.163,
+        "max_usd_kg": 4.114,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "C3H8",
+      "conversion": 1.0,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 1.315,
+            "h2_cost_usd_kg": -0.185,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.5,
+            "energy_input_kwh_kg_h2": 5.705518190799322,
+            "effective_capex_usd_kg_h2": 0.3,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 2.056,
+            "h2_cost_usd_kg": 0.856,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.2,
+            "energy_input_kwh_kg_h2": 6.904697928891134,
+            "effective_capex_usd_kg_h2": 0.5,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C3H8",
+            "feedstock_name": "Propane (Wholesale LPG)",
+            "kg_feed_per_kg_h2": 5.4686,
+            "kg_c_per_kg_h2": 4.4686,
+            "gross_h2_cost_usd_kg": 4.322,
+            "h2_cost_usd_kg": 4.022,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.3,
+            "energy_input_kwh_kg_h2": 9.702783984438694,
+            "effective_capex_usd_kg_h2": 1.2,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": -0.185,
+        "max_usd_kg": 4.022,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "diesel",
+      "conversion": 0.5,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 1.733,
+            "h2_cost_usd_kg": -0.113,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.8462,
+            "energy_input_kwh_kg_h2": 6.434869762809434,
+            "effective_capex_usd_kg_h2": 0.336,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 2.669,
+            "h2_cost_usd_kg": 1.192,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.4769,
+            "energy_input_kwh_kg_h2": 7.799351163010902,
+            "effective_capex_usd_kg_h2": 0.56,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 5.474,
+            "h2_cost_usd_kg": 5.105,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.3692,
+            "energy_input_kwh_kg_h2": 10.983141096814325,
+            "effective_capex_usd_kg_h2": 1.344,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": -0.113,
+        "max_usd_kg": 5.105,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "diesel",
+      "conversion": 0.85,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 1.629,
+            "h2_cost_usd_kg": -0.218,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.8462,
+            "energy_input_kwh_kg_h2": 5.358384298355477,
+            "effective_capex_usd_kg_h2": 0.3064,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 2.489,
+            "h2_cost_usd_kg": 1.012,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.4769,
+            "energy_input_kwh_kg_h2": 6.498127585582586,
+            "effective_capex_usd_kg_h2": 0.5106,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 5.048,
+            "h2_cost_usd_kg": 4.678,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.3692,
+            "energy_input_kwh_kg_h2": 9.157528589112504,
+            "effective_capex_usd_kg_h2": 1.2254,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": -0.218,
+        "max_usd_kg": 4.678,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "diesel",
+      "conversion": 1.0,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 1.606,
+            "h2_cost_usd_kg": -0.24,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.8462,
+            "energy_input_kwh_kg_h2": 5.127708841686772,
+            "effective_capex_usd_kg_h2": 0.3,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 2.451,
+            "h2_cost_usd_kg": 0.974,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 1.4769,
+            "energy_input_kwh_kg_h2": 6.219293961847947,
+            "effective_capex_usd_kg_h2": 0.5,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C12H26",
+            "feedstock_name": "n-Dodecane (Kerosene / Middle Distillate Diesel)",
+            "kg_feed_per_kg_h2": 6.4999,
+            "kg_c_per_kg_h2": 5.4999,
+            "gross_h2_cost_usd_kg": 4.956,
+            "h2_cost_usd_kg": 4.587,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.3692,
+            "energy_input_kwh_kg_h2": 8.766325908890686,
+            "effective_capex_usd_kg_h2": 1.2,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": -0.24,
+        "max_usd_kg": 4.587,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "biomass",
+      "conversion": 0.5,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 0.953,
+            "h2_cost_usd_kg": 0.153,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.8,
+            "energy_input_kwh_kg_h2": 7.0180984246054345,
+            "effective_capex_usd_kg_h2": 0.336,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 1.589,
+            "h2_cost_usd_kg": 0.949,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.64,
+            "energy_input_kwh_kg_h2": 8.484486573979446,
+            "effective_capex_usd_kg_h2": 0.56,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 3.665,
+            "h2_cost_usd_kg": 3.505,
+            "conversion": 0.5,
+            "recycle_ratio": 1.0,
+            "net_feedstock_utilization": 0.9615,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.9615,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.16,
+            "energy_input_kwh_kg_h2": 11.906058922518804,
+            "effective_capex_usd_kg_h2": 1.344,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": 0.153,
+        "max_usd_kg": 3.505,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "biomass",
+      "conversion": 0.85,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 0.87,
+            "h2_cost_usd_kg": 0.07,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.8,
+            "energy_input_kwh_kg_h2": 5.818952469046175,
+            "effective_capex_usd_kg_h2": 0.3064,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 1.437,
+            "h2_cost_usd_kg": 0.797,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.64,
+            "energy_input_kwh_kg_h2": 7.043817864405643,
+            "effective_capex_usd_kg_h2": 0.5106,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 3.277,
+            "h2_cost_usd_kg": 3.117,
+            "conversion": 0.85,
+            "recycle_ratio": 0.1765,
+            "net_feedstock_utilization": 0.993,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 0.993,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.16,
+            "energy_input_kwh_kg_h2": 9.9018371202444,
+            "effective_capex_usd_kg_h2": 1.2254,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": 0.07,
+        "max_usd_kg": 3.117,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    },
+    {
+      "feedstock": "biomass",
+      "conversion": 1.0,
+      "result": {
+        "estimates": {
+          "optimistic": {
+            "scenario": "optimistic",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 0.852,
+            "h2_cost_usd_kg": 0.052,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.8,
+            "energy_input_kwh_kg_h2": 5.561992621426333,
+            "effective_capex_usd_kg_h2": 0.3,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 2.5,
+              "electricity_usd_kwh": 0.035,
+              "base_energy_kwh_kg_h2": 7.0,
+              "capex_usd_kg_h2": 0.3,
+              "carbon_value_usd_kg_h2": 1.0,
+              "source_id": "screening-tea-v3:optimistic"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "base": {
+            "scenario": "base",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 1.404,
+            "h2_cost_usd_kg": 0.764,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.64,
+            "energy_input_kwh_kg_h2": 6.735103140925541,
+            "effective_capex_usd_kg_h2": 0.5,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 3.5,
+              "electricity_usd_kwh": 0.06,
+              "base_energy_kwh_kg_h2": 8.5,
+              "capex_usd_kg_h2": 0.5,
+              "carbon_value_usd_kg_h2": 0.8,
+              "source_id": "screening-tea-v3:base"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          },
+          "conservative": {
+            "scenario": "conservative",
+            "feedstock": "C6H10O4_BIOMASS",
+            "feedstock_name": "Torrefied Lignocellulosic Biomass (Woody/Ag C6H10O4)",
+            "kg_feed_per_kg_h2": 14.499,
+            "kg_c_per_kg_h2": 2.3833,
+            "gross_h2_cost_usd_kg": 3.194,
+            "h2_cost_usd_kg": 3.034,
+            "conversion": 1.0,
+            "recycle_ratio": 0.0,
+            "net_feedstock_utilization": 1.0,
+            "psa_feedstock_recovery": 0.96,
+            "net_ch4_utilization": 1.0,
+            "psa_ch4_recovery": 0.96,
+            "solid_c_selectivity": 1.0,
+            "carbon_credit_usd_kg_h2": 0.16,
+            "energy_input_kwh_kg_h2": 9.472361019757027,
+            "effective_capex_usd_kg_h2": 1.2,
+            "assumptions": {
+              "natural_gas_usd_mmbtu": 6.0,
+              "electricity_usd_kwh": 0.12,
+              "base_energy_kwh_kg_h2": 12.0,
+              "capex_usd_kg_h2": 1.2,
+              "carbon_value_usd_kg_h2": 0.2,
+              "source_id": "screening-tea-v3:conservative"
+            },
+            "evidence_level": "screening_scenario_not_measured_tea"
+          }
+        },
+        "min_usd_kg": 0.052,
+        "max_usd_kg": 3.034,
+        "evidence_level": "screening_sensitivity_range"
+      }
+    }
+  ]
+}

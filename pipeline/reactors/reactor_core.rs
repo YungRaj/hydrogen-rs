@@ -1,0 +1,18 @@
+//! Core reactor sweep orchestration and result assembly.
+
+use crate::data_models::core::ReactorTypeName;
+use crate::reactors::models::{dispatch_screening_reactor, ReactorDispatchResult};
+use crate::reactors::modes::reactor_temperatures_for_mode;
+
+pub fn sweep_reactor_grid(
+    mode: &str,
+    reactor_type: ReactorTypeName,
+    e_act_ev: f64,
+    pressure_pa: f64,
+) -> Vec<ReactorDispatchResult> {
+    let temps = reactor_temperatures_for_mode(Some(mode)).unwrap_or(&[973.15, 1073.15]);
+    temps
+        .iter()
+        .map(|&t_k| dispatch_screening_reactor(reactor_type, e_act_ev, t_k, pressure_pa))
+        .collect()
+}

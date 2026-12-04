@@ -1,0 +1,26 @@
+//! DFT validation stage executing QE `pw.x` over selected structures.
+
+use crate::data_models::stages::DFTState;
+use crate::screening::structure_builders::Structure;
+use crate::validation::qe_workflows::{run_pw_x, QEConfig};
+use std::path::Path;
+
+pub fn run_dft_stage(
+    pw_executable: &str,
+    work_root: &Path,
+    structures: &[(&str, &Structure)],
+) -> DFTState {
+    let mut n_converged = 0usize;
+    let mut n_failed = 0usize;
+    for &(cid, st) in structures {
+        match run_pw_x(pw_executable, &work_root.join(cid), st, &QEConfig::default()) {
+            Ok(res) if res.converged && res.job_done => n_converged += 1,
+            _ => n_failed += 1,
+        }
+    }
+    DFTState {
+        n_validated: structures.len(),
+        n_converged,
+        n_failed,
+    }
+}

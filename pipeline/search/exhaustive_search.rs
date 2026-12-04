@@ -1,0 +1,129 @@
+//! Parallel sharded exhaustive search over the 25.3B indexed catalyst space.
+
+use crate::screening::objectives::element_descriptors;
+use crate::screening::ood::{compute_model_confidence, confidence_penalty};
+use crate::search::discovery::fast_non_dominated_sort;
+use crate::search::indexed_space::{candidate_at, total_size, IndexedSpaceError};
+use crate::search::scope::{phase_stable_at_application_t, ScopeStatus, APPLICATION_PYROLYSIS};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScoredCandidate {
+    pub global_index: u64,
+    pub material_class: String,
+    pub ood_confidence: f64,
+    pub objectives: [f64; 4],
+    pub pareto_rank: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShardSweepSummary {
+    pub start: u64,
+    pub stop: u64,
+    pub evaluated: u64,
+    pub admissible: u64,
+    pub top_candidates: Vec<ScoredCandidate>,
+}
+
+fn score_candidate(global_index: u64) -> Option<(u64, String, f64, [f64; 4])> {
+    let genome = candidate_at(global_index).ok()?;
+    let scope = phase_stable_at_application_t(&genome, Some(1073.15), APPLICATION_PYROLYSIS);
+    if scope.status != ScopeStatus::Candidate {
+        return None;
+    }
+    let material_class = genome.first().map(|g| g.as_str_lossy()).unwrap_or_default();
+    let elem_strings: Vec<String> = genome.iter().skip(1).map(|g| g.as_str_lossy()).collect();
+    let elem_refs: Vec<&str> = elem_strings.iter().map(String::as_str).collect();
+    let conf = compute_model_confidence(&material_class, &elem_refs);
+    let penalty = confidence_penalty(conf);
+
+    // Compute d-band center / electronegativity proxy from element descriptors
+    let mut d_sum = 0.0_f64;
+    let mut en_sum = 0.0_f64;
+    let mut count = 0usize;
+    for &sym in &elem_refs {
+        if let Some((d_band, en, _)) = element_descriptors(sym) {
+            d_sum += d_band;
+            en_sum += en;
+            count += 1;
+        }
+    }
+    let (d_avg, en_avg) = if count > 0 {
+        (d_sum / (count as f64), en_sum / (count as f64))
+    } else {
+        (-2.0, 1.8)
+    };
+
+    // 4-objective minimization vector matching TURQUOISE_OBJECTIVES
+    let e_act_proxy = (0.75 + 0.15 * (d_avg + 1.85).abs() + 0.5 * penalty).clamp(0.25, 2.5);
+    let coking_susceptibility = (-0.3 + 0.2 * (en_avg - 1.9) + 0.4 * penalty).clamp(-1.5, 2.0);
+    let desorption_penalty = ((d_avg + 2.2).abs() * 0.25).clamp(0.0, 1.5);
+    let abundance_penalty = penalty;
+
+    Some((
+        global_index,
+        material_class,
+        conf,
+        [
+            e_act_proxy,
+            coking_susceptibility,
+            desorption_penalty,
+            abundance_penalty,
+        ],
+    ))
+}
+
+/// Evaluate `[start, stop)` in parallel via `rayon`, apply ADR 0001 scope gating,
+/// and return the Pareto-sorted top `top_k` admissible candidates.
+pub fn sweep_shard_parallel(
+    start: u64,
+    stop: u64,
+    top_k: usize,
+) -> Result<ShardSweepSummary, IndexedSpaceError> {
+    let total = total_size();
+    if start > stop || stop > total {
+        return Err(IndexedSpaceError::InvalidShardBounds);
+    }
+
+    let admissible_rows: Vec<(u64, String, f64, [f64; 4])> = (start..stop)
+        .into_par_iter()
+        .filter_map(score_candidate)
+        .collect();
+
+    let admissible = admissible_rows.len() as u64;
+    let obj_vecs: Vec<Vec<f64>> = admissible_rows
+        .iter()
+        .map(|row| row.3.to_vec())
+        .collect();
+    let fronts = fast_non_dominated_sort(&obj_vecs);
+
+    let mut ranked = Vec::new();
+    for (rank, front) in fronts.into_iter().enumerate() {
+        for idx in front {
+            let (global_index, material_class, ood_confidence, objectives) =
+                admissible_rows[idx].clone();
+            ranked.push(ScoredCandidate {
+                global_index,
+                material_class,
+                ood_confidence,
+                objectives,
+                pareto_rank: rank,
+            });
+            if ranked.len() >= top_k {
+                break;
+            }
+        }
+        if ranked.len() >= top_k {
+            break;
+        }
+    }
+
+    Ok(ShardSweepSummary {
+        start,
+        stop,
+        evaluated: stop - start,
+        admissible,
+        top_candidates: ranked,
+    })
+}
