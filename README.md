@@ -7,6 +7,7 @@ A **pure-Rust, zero-Python / zero-PyO3** computational pipeline for autonomous c
 ### 📖 Documentation & Deep-Dives
 
 * 📐 **[Technical Architecture & Scientific Equations](docs/TECHNICAL_ARCHITECTURE.md)** — Stage boundaries, Rust/C++/CUDA FFI design, Kohn–Sham DFT/NEB, CHE ORR, VQE, and fail-closed evidence gates.
+* ⚡ **[Performance Comparison (Rust vs Python)](docs/PERFORMANCE_COMPARISON.md)** — RunPod apples-to-apples benchmarks (`14.7x`–`408.9x` speedups) and architectural analysis.
 * 🗺️ **[Architecture & Workflow Visual Atlas](docs/ARCHITECTURE_DIAGRAMS.md)** — Mermaid diagrams of the Rust orchestrator, `rayon` search traversal, solver ownership, reactor routing, and multi-fidelity feedback.
 * 🔬 **[Turquoise Hydrogen Reference Guide](docs/TURQUOISE_HYDROGEN.md)** — Literature review of thermocatalytic, molten-metal, and nanotribo-mechano-electrochemical (NTEC) methane splitting.
 * ⚡ **[Fuel Cell ORR & MEA Guide](docs/FUEL_CELL.md)** — PEMFC cathode catalyst classes, CO tolerance, membrane models, and 400-cell stack energetics.
