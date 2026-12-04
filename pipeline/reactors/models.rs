@@ -60,7 +60,78 @@ pub fn dispatch_screening_reactor(
 
     let x_eq = local_tp_x_eq(temperature_k, pressure_pa, 0.95);
     let k_rel = (-e_act_ev / (8.617333262e-5 * temperature_k.max(300.0))).exp() * 1e4;
-    let conv = (x_eq * (1.0 - (-k_rel).exp())).clamp(0.0, x_eq);
+    #[allow(unused_mut)]
+    let mut conv = (x_eq * (1.0 - (-k_rel).exp())).clamp(0.0, x_eq);
+    #[allow(unused_mut)]
+    let mut h2_sel = 0.97;
+    #[allow(unused_mut)]
+    let mut c_sel = 0.97;
+
+    #[cfg(feature = "cantera-ffi")]
+    {
+        let mech_dir = std::env::temp_dir().join("hydrogen_rs_cantera_dispatch");
+        let mech_path = mech_dir.join("mech.yaml");
+        if crate::reactors::mechanism_yaml::write_surface_mechanism_yaml(
+            &mech_path,
+            "catalyst",
+            e_act_ev,
+            -0.25,
+            -0.40,
+        )
+        .is_ok()
+        {
+            let mpath = mech_path.display().to_string();
+            let res = match reactor_type {
+                ReactorTypeName::PFR => crate::reactors::cantera_ffi::run_pfr_isothermal(
+                    &mpath,
+                    temperature_k,
+                    pressure_pa,
+                    1.0,
+                    100.0,
+                    4,
+                ),
+                ReactorTypeName::PBR => crate::reactors::cantera_ffi::run_pbr_isothermal(
+                    &mpath,
+                    temperature_k,
+                    pressure_pa,
+                    1.0,
+                    150.0,
+                    0.85,
+                    4,
+                ),
+                ReactorTypeName::Fluidized => crate::reactors::cantera_ffi::run_fluidized_bed(
+                    &mpath,
+                    temperature_k,
+                    pressure_pa,
+                    1.0,
+                    120.0,
+                    0.18,
+                    4,
+                ),
+                ReactorTypeName::MMBCR => crate::reactors::cantera_ffi::run_mmbcr(
+                    &mpath,
+                    temperature_k,
+                    pressure_pa,
+                    1.0,
+                    80.0,
+                    4,
+                ),
+                _ => Err(crate::reactors::cantera_ffi::CanteraFfiError::NotCompiledWithCanteraFfi),
+            };
+            if let Ok(ct) = res {
+                if ct.ch4_conversion > 1e-6 && ct.ch4_conversion.is_finite() {
+                    conv = ct.ch4_conversion.clamp(0.0, x_eq);
+                }
+                if ct.h2_selectivity.is_finite() && ct.h2_selectivity > 0.0 {
+                    h2_sel = ct.h2_selectivity.clamp(0.0, 1.0);
+                }
+                if ct.solid_c_selectivity.is_finite() && ct.solid_c_selectivity > 0.0 {
+                    c_sel = ct.solid_c_selectivity.clamp(0.0, 1.0);
+                }
+            }
+        }
+    }
+
     let (dp, eta) = if reactor_type == ReactorTypeName::PBR {
         let erg = ergun_pressure_drop(1.0, 0.003, 0.40, 0.5, 0.2, 4e-5);
         let eff = pellet_effectiveness(k_rel, 0.0015, 1e-5, 0.05);
@@ -73,8 +144,8 @@ pub fn dispatch_screening_reactor(
         temperature_k,
         pressure_pa,
         ch4_conversion: conv,
-        h2_selectivity: 0.97,
-        solid_c_selectivity: 0.97,
+        h2_selectivity: h2_sel,
+        solid_c_selectivity: c_sel,
         specific_energy_kwh_kg_h2: None,
         ergun_delta_p_bar: dp,
         effectiveness_factor: eta,

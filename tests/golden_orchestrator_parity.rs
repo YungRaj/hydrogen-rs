@@ -109,6 +109,94 @@ fn cantera_cudaq_and_esen_report_feature_gates_cleanly() {
         mlip,
         Err(MlipError::CheckpointNotFound("/nonexistent/esen.onnx".to_owned()))
     );
+
+    #[cfg(feature = "mlip-ort")]
+    {
+        let onnx_bytes = build_minimal_mlip_onnx();
+        let onnx_path = std::env::temp_dir().join("hydrogen_rs_mini_mlip.onnx");
+        std::fs::write(&onnx_path, &onnx_bytes).unwrap();
+        let out = evaluate_esen_onnx(&onnx_path, &slab, "mini-eSen-test").unwrap();
+        let expected_e: f64 = slab
+            .atoms
+            .iter()
+            .map(|a| a.position[0].powi(2) + a.position[1].powi(2) + a.position[2].powi(2))
+            .sum();
+        assert!((out.total_energy_ev - expected_e).abs() < 1e-2);
+        assert_eq!(out.forces_ev_a.len(), slab.atoms.len());
+        assert!((out.forces_ev_a[0][0] + slab.atoms[0].position[0]).abs() < 1e-4);
+        let _ = std::fs::remove_file(&onnx_path);
+    }
+}
+
+#[cfg(feature = "mlip-ort")]
+fn build_minimal_mlip_onnx() -> Vec<u8> {
+    fn varint(mut v: u64, out: &mut Vec<u8>) {
+        loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(b);
+                break;
+            }
+            out.push(b | 0x80);
+        }
+    }
+    fn field_varint(field: u64, v: u64, out: &mut Vec<u8>) {
+        varint((field << 3) | 0, out);
+        varint(v, out);
+    }
+    fn field_bytes(field: u64, data: &[u8], out: &mut Vec<u8>) {
+        varint((field << 3) | 2, out);
+        varint(data.len() as u64, out);
+        out.extend_from_slice(data);
+    }
+    fn value_info(name: &str, dims: &[Option<u64>]) -> Vec<u8> {
+        let mut shape = Vec::new();
+        for d in dims {
+            let mut dim = Vec::new();
+            match d {
+                Some(v) => field_varint(1, *v, &mut dim),
+                None => field_bytes(2, b"N", &mut dim),
+            }
+            field_bytes(1, &dim, &mut shape);
+        }
+        let mut tensor_t = Vec::new();
+        field_varint(1, 1, &mut tensor_t); // FLOAT
+        field_bytes(2, &shape, &mut tensor_t);
+        let mut type_p = Vec::new();
+        field_bytes(1, &tensor_t, &mut type_p);
+        let mut vi = Vec::new();
+        field_bytes(1, name.as_bytes(), &mut vi);
+        field_bytes(2, &type_p, &mut vi);
+        vi
+    }
+    fn node(op: &str, inputs: &[&str], outputs: &[&str]) -> Vec<u8> {
+        let mut n = Vec::new();
+        for i in inputs {
+            field_bytes(1, i.as_bytes(), &mut n);
+        }
+        for o in outputs {
+            field_bytes(2, o.as_bytes(), &mut n);
+        }
+        field_bytes(4, op.as_bytes(), &mut n);
+        n
+    }
+    let mut graph = Vec::new();
+    field_bytes(1, &node("Mul", &["positions", "positions"], &["sq"]), &mut graph);
+    field_bytes(1, &node("ReduceSum", &["sq"], &["energy"]), &mut graph);
+    field_bytes(1, &node("Neg", &["positions"], &["forces"]), &mut graph);
+    field_bytes(2, b"mini_mlip", &mut graph);
+    field_bytes(11, &value_info("positions", &[None, Some(3)]), &mut graph);
+    field_bytes(12, &value_info("energy", &[Some(1), Some(1)]), &mut graph);
+    field_bytes(12, &value_info("forces", &[None, Some(3)]), &mut graph);
+
+    let mut opset = Vec::new();
+    field_varint(2, 11, &mut opset);
+    let mut model = Vec::new();
+    field_varint(1, 7, &mut model); // ir_version = 7
+    field_bytes(7, &graph, &mut model);
+    field_bytes(8, &opset, &mut model);
+    model
 }
 
 #[test]

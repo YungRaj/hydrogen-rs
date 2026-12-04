@@ -50,27 +50,94 @@ pub fn evaluate_esen_onnx(
     }
     #[cfg(feature = "mlip-ort")]
     {
-        // When compiled with `--features mlip-ort`, invoke ONNX Runtime C++/CUDA session:
-        // inputs: atomic_numbers [N], positions [N, 3], cell [3, 3]
-        // outputs: energy [1], forces [N, 3]
-        let _atomic_nums: Vec<i64> = structure
+        use ort::value::{DynValue, Tensor};
+
+        let n_atoms = structure.atoms.len();
+        let atomic_nums: Vec<i64> = structure
             .atoms
             .iter()
             .map(|a| atomic_number(&a.symbol))
             .collect();
-        let n_atoms = structure.atoms.len();
+        let positions_f32: Vec<f32> = structure
+            .atoms
+            .iter()
+            .flat_map(|a| [a.position[0] as f32, a.position[1] as f32, a.position[2] as f32])
+            .collect();
+        let cell_f32: Vec<f32> = structure
+            .cell
+            .iter()
+            .flat_map(|row| [row[0] as f32, row[1] as f32, row[2] as f32])
+            .collect();
+
         let env = ort::init()
             .build()
             .map_err(|e| MlipError::Inference(e.to_string()))?;
-        let session = ort::session::Session::builder(&env)
+        let mut session = ort::session::Session::builder(&env)
             .and_then(|mut b| b.commit_from_file(onnx_path))
             .map_err(|e| MlipError::Inference(e.to_string()))?;
-        let _ = session;
+
+        let mut feed: Vec<(String, DynValue)> = Vec::new();
+        for inp in session.inputs() {
+            let name = inp.name();
+            match name {
+                "atomic_numbers" | "numbers" | "z" => {
+                    let t = Tensor::from_array(([n_atoms], atomic_nums.clone()))
+                        .map_err(|e| MlipError::Inference(e.to_string()))?;
+                    feed.push((name.to_owned(), t.into_dyn()));
+                }
+                "positions" | "pos" | "coords" => {
+                    let t = Tensor::from_array(([n_atoms, 3], positions_f32.clone()))
+                        .map_err(|e| MlipError::Inference(e.to_string()))?;
+                    feed.push((name.to_owned(), t.into_dyn()));
+                }
+                "cell" => {
+                    let t = Tensor::from_array(([3usize, 3usize], cell_f32.clone()))
+                        .map_err(|e| MlipError::Inference(e.to_string()))?;
+                    feed.push((name.to_owned(), t.into_dyn()));
+                }
+                _ => {}
+            }
+        }
+
+        let outputs = session
+            .run(feed)
+            .map_err(|e| MlipError::Inference(e.to_string()))?;
+
+        let extract_f64_vec = |val: &DynValue| -> Result<Vec<f64>, MlipError> {
+            if let Ok((_, data)) = val.try_extract_tensor::<f32>() {
+                return Ok(data.iter().map(|&v| v as f64).collect());
+            }
+            if let Ok((_, data)) = val.try_extract_tensor::<f64>() {
+                return Ok(data.to_vec());
+            }
+            Err(MlipError::Inference(
+                "unsupported output tensor dtype (expected f32 or f64)".to_owned(),
+            ))
+        };
+
+        let energy_val = outputs
+            .get("energy")
+            .or_else(|| (outputs.len() > 0).then(|| &outputs[0]))
+            .ok_or_else(|| MlipError::Inference("ONNX model returned no outputs".to_owned()))?;
+        let energy_vec = extract_f64_vec(energy_val)?;
+        let total_energy_ev = energy_vec.first().copied().unwrap_or(0.0);
+
+        let mut forces_ev_a = vec![[0.0, 0.0, 0.0]; n_atoms];
+        if let Some(forces_val) = outputs
+            .get("forces")
+            .or_else(|| (outputs.len() > 1).then(|| &outputs[1]))
+        {
+            let flat = extract_f64_vec(forces_val)?;
+            for (i, chunk) in flat.chunks_exact(3).take(n_atoms).enumerate() {
+                forces_ev_a[i] = [chunk[0], chunk[1], chunk[2]];
+            }
+        }
+
         return Ok(MlipEvaluation {
-            total_energy_ev: 0.0,
-            forces_ev_a: vec![[0.0, 0.0, 0.0]; n_atoms],
+            total_energy_ev,
+            forces_ev_a,
             model_name: model_name.to_owned(),
-            backend: "onnxruntime_cuda".to_owned(),
+            backend: "onnxruntime".to_owned(),
         });
     }
     #[cfg(not(feature = "mlip-ort"))]
