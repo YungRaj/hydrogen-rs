@@ -4,7 +4,9 @@ use hydrogen::reactors::cantera_ffi::{run_pfr_isothermal, CanteraFfiError};
 use hydrogen::screening::esen_ort::{evaluate_esen_onnx, MlipError};
 use hydrogen::screening::structure_builders::build_fcc111_slab;
 use hydrogen::search::exhaustive_search::sweep_shard_parallel;
-use hydrogen::stages::orchestration::{run_candidate_pipeline, PipelineRunConfig};
+use hydrogen::stages::orchestration::{
+    run_candidate_pipeline, run_full_campaign, PipelineRunConfig,
+};
 use hydrogen::validation::cudaq_ffi::{run_cudaq_cuquantum_vqe, CudaqFfiError};
 use std::path::Path;
 
@@ -77,4 +79,28 @@ fn cantera_cudaq_and_esen_report_feature_gates_cleanly() {
         mlip,
         Err(MlipError::CheckpointNotFound("/nonexistent/esen.onnx".to_owned()))
     );
+}
+
+#[test]
+fn full_six_phase_campaign_writes_results_tree() {
+    let tmp_dir = std::env::temp_dir().join("hydrogen_rs_test_campaign");
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    let res = run_full_campaign("production", &tmp_dir, 16, 5).unwrap();
+    assert!(res.readiness.ready);
+    assert_eq!(res.scorecard.pathways.len(), 4);
+    assert!(tmp_dir.join("pipeline_state.json").is_file());
+    assert!(tmp_dir.join("screening").join("top_candidates.json").is_file());
+    assert!(tmp_dir.join("fuel_cell").join("stack_400cell.json").is_file());
+    assert!(tmp_dir
+        .join("evidence")
+        .join("multipathway_champion_scorecard.json")
+        .is_file());
+    assert!(tmp_dir
+        .join("evidence")
+        .join("campaign_readiness.json")
+        .is_file());
+    assert!(tmp_dir.join("reports").join("campaign_report.md").is_file());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }
