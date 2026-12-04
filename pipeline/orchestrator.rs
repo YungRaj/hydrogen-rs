@@ -39,6 +39,11 @@ fn main() {
                     top_k = v;
                 }
             }
+            "--esen-onnx" => {
+                if let Some(v) = args.next() {
+                    std::env::set_var("HYDROGEN_ESEN_ONNX", v);
+                }
+            }
             "--index" => {
                 if let Some(v) = args.next().and_then(|s| s.parse().ok()) {
                     cfg.global_index = v;
@@ -66,7 +71,7 @@ fn main() {
             }
             "--help" | "-h" => {
                 println!(
-                    "hydrogen [--campaign production|validation] [--results-dir DIR] [--samples-per-class N] [--top-k K] [--index N] [--mode MODE] [--feedstock NAME] [--temperature-k T] [--pressure-pa P]"
+                    "hydrogen [--campaign production|validation] [--results-dir DIR] [--samples-per-class N] [--top-k K] [--esen-onnx PATH] [--index N] [--mode MODE] [--feedstock NAME] [--temperature-k T] [--pressure-pa P]"
                 );
                 return;
             }

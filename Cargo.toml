@@ -9,6 +9,7 @@ default = []
 cantera-ffi = ["dep:cxx", "dep:cxx-build"]
 cudaq-ffi = ["dep:cxx", "dep:cxx-build"]
 mlip-ort = ["dep:ort"]
+all-backends = ["cantera-ffi", "cudaq-ffi", "mlip-ort"]
 
 [lib]
 name = "hydrogen"
