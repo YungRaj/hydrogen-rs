@@ -1,7 +1,9 @@
-//! Pure-Rust RunPod GPU CI runner for `hydrogen-rs` with strict cost and auto-stop guarantees.
+//! Pure-Rust RunPod GPU CI & Campaign runner for `hydrogen-rs` with strict cost and auto-stop guarantees.
 
+use std::io::Write as _;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const GRAPHQL_URL: &str = "https://api.runpod.io/graphql";
 const DEFAULT_MAX_COST_PER_HR: f64 = 1.00;
@@ -25,8 +27,43 @@ fn load_api_key(repo_root: &Path) -> Result<String, String> {
     Err("Missing RunPod API key. Set RUNPOD_API_KEY or write it to .runpod_api_key".to_owned())
 }
 
-fn runpod_graphql(api_key: &str, query: &str) -> Result<serde_json::Value, String> {
-    let body = serde_json::json!({ "query": query }).to_string();
+fn default_ssh_key() -> String {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_owned());
+    let ed = format!("{home}/.ssh/id_ed25519");
+    if Path::new(&ed).is_file() {
+        ed
+    } else {
+        format!("{home}/.ssh/id_rsa")
+    }
+}
+
+fn load_ssh_public_key(ssh_private_key: &str) -> Result<String, String> {
+    let pub_path = format!("{ssh_private_key}.pub");
+    if Path::new(&pub_path).is_file() {
+        return std::fs::read_to_string(&pub_path)
+            .map(|s| s.trim().to_owned())
+            .map_err(|e| format!("failed to read {pub_path}: {e}"));
+    }
+    let out = Command::new("ssh-keygen")
+        .args(["-y", "-f", ssh_private_key])
+        .output()
+        .map_err(|e| format!("ssh-keygen failed: {e}"))?;
+    if !out.status.success() {
+        return Err("ssh-keygen failed to derive public key".to_owned());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+fn gql(
+    api_key: &str,
+    query: &str,
+    variables: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let mut body = serde_json::json!({ "query": query });
+    if let Some(vars) = variables {
+        body["variables"] = vars;
+    }
+    let body_str = body.to_string();
     let out = Command::new("curl")
         .args([
             "-sS",
@@ -38,24 +75,295 @@ fn runpod_graphql(api_key: &str, query: &str) -> Result<serde_json::Value, Strin
             "-H",
             &format!("Authorization: Bearer {api_key}"),
             "-d",
-            &body,
+            &body_str,
         ])
         .output()
-        .map_err(|e| format!("failed to invoke curl: {e}"))?;
+        .map_err(|e| format!("curl failed: {e}"))?;
     if !out.status.success() {
         return Err(format!(
-            "RunPod API call failed: {}",
+            "RunPod HTTP error: {}",
             String::from_utf8_lossy(&out.stderr)
         ));
     }
     let val: serde_json::Value = serde_json::from_slice(&out.stdout)
-        .map_err(|e| format!("invalid RunPod JSON response: {e}"))?;
+        .map_err(|e| format!("invalid RunPod JSON: {e}"))?;
     if let Some(errs) = val.get("errors").and_then(|e| e.as_array()) {
         if !errs.is_empty() {
             return Err(format!("RunPod GraphQL error: {errs:?}"));
         }
     }
-    Ok(val)
+    Ok(val["data"].clone())
+}
+
+fn stop_pod(api_key: &str, pod_id: &str) {
+    println!("[runpod-ci] Stopping pod {pod_id}...");
+    let q = format!("mutation {{ podStop(input: {{podId: \"{pod_id}\"}}) {{ id desiredStatus }} }}");
+    let _ = gql(api_key, &q, None);
+}
+
+fn terminate_pod(api_key: &str, pod_id: &str) {
+    println!("[runpod-ci] Terminating temporary CI pod {pod_id} so no charges accrue...");
+    let q = format!("mutation {{ podTerminate(input: {{podId: \"{pod_id}\"}}) }}");
+    if gql(api_key, &q, None).is_err() {
+        stop_pod(api_key, pod_id);
+    } else {
+        println!("[runpod-ci] Temporary pod {pod_id} terminated.");
+    }
+}
+
+fn extract_ssh_endpoint(pod: &serde_json::Value) -> Option<(String, u16)> {
+    let ports = pod["runtime"]["ports"].as_array()?;
+    for p in ports {
+        if p["privatePort"].as_i64() == Some(22) && p["isIpPublic"].as_bool() == Some(true) {
+            let ip = p["ip"].as_str()?.to_owned();
+            let port = p["publicPort"].as_u64()? as u16;
+            return Some((ip, port));
+        }
+    }
+    None
+}
+
+fn wait_for_ssh(
+    api_key: &str,
+    pod_id: &str,
+    ssh_key: &str,
+    timeout_s: u64,
+) -> Result<(String, u16), String> {
+    let deadline = Instant::now() + Duration::from_secs(timeout_s);
+    while Instant::now() < deadline {
+        let q = format!(
+            "query {{ pod(input: {{podId: \"{pod_id}\"}}) {{ id desiredStatus runtime {{ ports {{ ip isIpPublic privatePort publicPort }} }} }} }}"
+        );
+        let data = gql(api_key, &q, None)?;
+        let pod = &data["pod"];
+        if pod["desiredStatus"].as_str() != Some("RUNNING") {
+            return Err(format!("Pod {pod_id} exited unexpectedly"));
+        }
+        if let Some((ip, port)) = extract_ssh_endpoint(pod) {
+            let probe = Command::new("ssh")
+                .args([
+                    "-o",
+                    "StrictHostKeyChecking=no",
+                    "-o",
+                    "UserKnownHostsFile=/dev/null",
+                    "-o",
+                    "ConnectTimeout=5",
+                    "-o",
+                    "BatchMode=yes",
+                    "-p",
+                    &port.to_string(),
+                    "-i",
+                    ssh_key,
+                    &format!("root@{ip}"),
+                    "echo READY",
+                ])
+                .output();
+            if let Ok(o) = probe {
+                if o.status.success() && String::from_utf8_lossy(&o.stdout).contains("READY") {
+                    return Ok((ip, port));
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(4));
+    }
+    Err(format!("Timed out waiting for SSH on pod {pod_id}"))
+}
+
+fn deploy_fresh_pod(
+    api_key: &str,
+    max_cost_per_hr: f64,
+    ssh_key: &str,
+) -> Result<(String, String, u16), String> {
+    let pub_key = load_ssh_public_key(ssh_key)?;
+    let gpu_query = "query { gpuTypes { id displayName secureCloud lowestPrice(input: {gpuCount: 1, secureCloud: true, supportPublicIp: true}) { uninterruptablePrice stockStatus } } }";
+    let gpus = gql(api_key, gpu_query, None)?["gpuTypes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+
+    let mut eligible: Vec<(f64, u8, String)> = Vec::new();
+    for g in gpus {
+        let gid = g["id"].as_str().unwrap_or_default().to_owned();
+        if !gid.starts_with("NVIDIA") || g["secureCloud"].as_bool() != Some(true) {
+            continue;
+        }
+        let price = g["lowestPrice"]["uninterruptablePrice"].as_f64();
+        let stock = g["lowestPrice"]["stockStatus"].as_str().unwrap_or_default();
+        if let Some(p) = price {
+            if p <= max_cost_per_hr && matches!(stock, "High" | "Medium" | "Low") {
+                let rank = match stock {
+                    "High" => 0,
+                    "Medium" => 1,
+                    _ => 2,
+                };
+                eligible.push((p, rank, gid));
+            }
+        }
+    }
+    eligible.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    if eligible.is_empty() {
+        return Err(format!(
+            "No Secure Cloud NVIDIA GPU available under ${max_cost_per_hr:.2}/hr"
+        ));
+    }
+
+    let mutation = "mutation($input: PodFindAndDeployOnDemandInput!) { podFindAndDeployOnDemand(input: $input) { id name desiredStatus costPerHr } }";
+    for (price, _, gpu_type_id) in eligible.into_iter().take(10) {
+        for cloud_type in ["SECURE", "ALL"] {
+            println!(
+                "[runpod-ci] Deploying temporary CI pod ({gpu_type_id}, {cloud_type}, ~${price:.2}/hr <= ${max_cost_per_hr:.2}/hr cap)..."
+            );
+            let vars = serde_json::json!({
+                "input": {
+                    "cloudType": cloud_type,
+                    "supportPublicIp": true,
+                    "gpuCount": 1,
+                    "volumeInGb": 0,
+                    "containerDiskInGb": 50,
+                    "minVcpuCount": 4,
+                    "minMemoryInGb": 16,
+                    "gpuTypeId": gpu_type_id,
+                    "name": "hydrogen_rs_ci_ephemeral",
+                    "imageName": "runpod/pytorch:1.4.0-cu1281-torch280-ubuntu2404",
+                    "ports": "22/tcp",
+                    "volumeMountPath": "/workspace",
+                    "env": [{"key": "PUBLIC_KEY", "value": pub_key}],
+                }
+            });
+            match gql(api_key, mutation, Some(vars)) {
+                Ok(res) => {
+                    let deployed = &res["podFindAndDeployOnDemand"];
+                    let Some(pod_id) = deployed["id"].as_str().map(str::to_owned) else {
+                        continue;
+                    };
+                    let actual_cost = deployed["costPerHr"].as_f64().unwrap_or(price);
+                    if actual_cost > max_cost_per_hr {
+                        terminate_pod(api_key, &pod_id);
+                        continue;
+                    }
+                    match wait_for_ssh(api_key, &pod_id, ssh_key, 210) {
+                        Ok((ip, port)) => {
+                            println!(
+                                "[runpod-ci] Connected to ephemeral CI pod {pod_id} at {ip}:{port} (${actual_cost:.2}/hr)"
+                            );
+                            return Ok((pod_id, ip, port));
+                        }
+                        Err(err) => {
+                            eprintln!("[runpod-ci] Pod {pod_id} failed SSH readiness: {err}");
+                            terminate_pod(api_key, &pod_id);
+                        }
+                    }
+                }
+                Err(err) => {
+                    eprintln!("[runpod-ci] Could not deploy {gpu_type_id} ({cloud_type}): {err}");
+                }
+            }
+        }
+    }
+    Err(format!(
+        "Unable to deploy any pod under ${max_cost_per_hr:.2}/hr"
+    ))
+}
+
+fn run_remote_ci_and_campaign(
+    ip: &str,
+    port: u16,
+    ssh_key: &str,
+    repo_root: &Path,
+    features: &[&str],
+) -> Result<i32, String> {
+    println!("[runpod-ci] Streaming hydrogen-rs snapshot to pod...");
+    let files_out = Command::new("git")
+        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
+        .current_dir(repo_root)
+        .output()
+        .map_err(|e| format!("git ls-files failed: {e}"))?;
+    if !files_out.status.success() {
+        return Err("git ls-files failed".to_owned());
+    }
+    let files: Vec<&str> = std::str::from_utf8(&files_out.stdout)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.is_empty() && repo_root.join(l).exists())
+        .collect();
+
+    let mut tar_child = Command::new("tar")
+        .args(["-czf", "-", "--no-xattrs", "-T", "-"])
+        .env("COPYFILE_DISABLE", "1")
+        .current_dir(repo_root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("tar failed: {e}"))?;
+    if let Some(mut stdin) = tar_child.stdin.take() {
+        stdin
+            .write_all(files.join("\n").as_bytes())
+            .map_err(|e| format!("tar stdin write failed: {e}"))?;
+    }
+    let tar_out = tar_child
+        .wait_with_output()
+        .map_err(|e| format!("tar wait failed: {e}"))?;
+    if !tar_out.status.success() {
+        return Err("tar failed to package repository".to_owned());
+    }
+
+    let feature_flag = if features.is_empty() {
+        String::new()
+    } else {
+        format!("--features {}", features.join(","))
+    };
+
+    let remote_script = format!(
+        r#"set -euo pipefail
+mkdir -p /workspace/hydrogen-rs
+tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-rs
+cd /workspace/hydrogen-rs
+if ! command -v cargo >/dev/null 2>&1; then
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+fi
+export PATH="$HOME/.cargo/bin:$PATH"
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
+echo "[pod] Running cargo test --all-targets..."
+cargo test --all-targets {feature_flag}
+echo "[pod] Building release binary..."
+cargo build --release {feature_flag}
+echo "[pod] Running 6-phase production campaign..."
+./target/release/hydrogen --campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10
+echo "[pod] === Generated results/ summary ==="
+ls -lh /workspace/hydrogen-rs/results/ /workspace/hydrogen-rs/results/evidence/ /workspace/hydrogen-rs/results/fuel_cell/ /workspace/hydrogen-rs/results/reports/ /workspace/hydrogen-rs/results/screening/
+cat /workspace/hydrogen-rs/results/evidence/campaign_readiness.json
+cat /workspace/hydrogen-rs/results/reports/campaign_report.md
+"#
+    );
+
+    let mut ssh_child = Command::new("ssh")
+        .args([
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "UserKnownHostsFile=/dev/null",
+            "-o",
+            "LogLevel=ERROR",
+            "-p",
+            &port.to_string(),
+            "-i",
+            ssh_key,
+            &format!("root@{ip}"),
+            &remote_script,
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("ssh spawn failed: {e}"))?;
+
+    if let Some(mut stdin) = ssh_child.stdin.take() {
+        stdin
+            .write_all(&tar_out.stdout)
+            .map_err(|e| format!("ssh stdin stream failed: {e}"))?;
+    }
+    let status = ssh_child
+        .wait()
+        .map_err(|e| format!("ssh wait failed: {e}"))?;
+    Ok(status.code().unwrap_or(1))
 }
 
 fn main() {
@@ -64,6 +372,8 @@ fn main() {
     let mut include_cudaq = false;
     let mut include_mlip = false;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
+    let mut ssh_key = default_ssh_key();
+
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -76,9 +386,14 @@ fn main() {
                     max_cost = v;
                 }
             }
+            "--ssh-key" => {
+                if let Some(v) = args.next() {
+                    ssh_key = v;
+                }
+            }
             "--help" | "-h" => {
                 println!(
-                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--max-cost-per-hr USD]"
+                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--max-cost-per-hr USD] [--ssh-key PATH]"
                 );
                 return;
             }
@@ -89,15 +404,15 @@ fn main() {
         }
     }
 
-    let mut feature_flags: Vec<&str> = Vec::new();
+    let mut features: Vec<&str> = Vec::new();
     if include_cantera {
-        feature_flags.push("cantera-ffi");
+        features.push("cantera-ffi");
     }
     if include_cudaq {
-        feature_flags.push("cudaq-ffi");
+        features.push("cudaq-ffi");
     }
     if include_mlip {
-        feature_flags.push("mlip-ort");
+        features.push("mlip-ort");
     }
 
     let repo_root = Path::new(".");
@@ -111,22 +426,36 @@ fn main() {
 
     if dry_run {
         println!(
-            "[runpod-ci] dry-run: API key resolved, max_cost=${max_cost:.2}/hr, features={feature_flags:?}"
+            "[runpod-ci] dry-run: API key resolved, ssh_key={ssh_key}, max_cost=${max_cost:.2}/hr, features={features:?}"
         );
         return;
     }
 
-    match runpod_graphql(
-        &api_key,
-        "query { myself { pods { id name desiredStatus costPerHr } } }",
-    ) {
-        Ok(data) => {
-            let pods = &data["data"]["myself"]["pods"];
-            println!("[runpod-ci] connected to RunPod API (max_cost=${max_cost:.2}/hr)");
-            println!("[runpod-ci] active pods: {pods}");
+    let started = Instant::now();
+    let (pod_id, ip, port) = match deploy_fresh_pod(&api_key, max_cost, &ssh_key) {
+        Ok(info) => info,
+        Err(err) => {
+            eprintln!("[runpod-ci] {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let result = run_remote_ci_and_campaign(&ip, port, &ssh_key, repo_root, &features);
+    terminate_pod(&api_key, &pod_id);
+
+    match result {
+        Ok(0) => {
+            println!(
+                "[runpod-ci] CI & 6-phase campaign PASSED in {:.1}s",
+                started.elapsed().as_secs_f64()
+            );
+        }
+        Ok(code) => {
+            eprintln!("[runpod-ci] Remote CI failed with exit code {code}");
+            std::process::exit(code);
         }
         Err(err) => {
-            eprintln!("[runpod-ci] error: {err}");
+            eprintln!("[runpod-ci] Remote execution error: {err}");
             std::process::exit(1);
         }
     }
