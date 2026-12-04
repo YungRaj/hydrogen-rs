@@ -464,8 +464,19 @@ export QE_CALCULATION="scf"
 export QE_ECUTWFC="18.0"
 export QE_KPOINTS="1 1 1"
 export QE_NSPIN="1"
+export QE_CONV_THR="1.0e-4"
+export QE_MIXING_BETA="0.5"
 export HYDROGEN_DFT_MAX_STRUCTURES="1"
+export HYDROGEN_DFT_FAST_CI="1"
 export OMP_NUM_THREADS=4
+if ! command -v multiphaseEulerFoam >/dev/null 2>&1; then
+  curl -fsSL https://dl.openfoam.com/add-debian-repo.sh | bash >/dev/null 2>&1 || true
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openfoam2406-default >/dev/null 2>&1 || true
+fi
+set +u
+source /usr/lib/openfoam/openfoam2406/etc/bashrc 2>/dev/null || true
+set -u
+echo "[pod] Solver binaries: pw.x=$(command -v pw.x || echo missing) multiphaseEulerFoam=$(command -v multiphaseEulerFoam || echo missing)"
 echo "[pod] Running 6-phase production campaign..."
 ./target/release/hydrogen --campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10
 echo "[pod] === Generated results/ summary ==="

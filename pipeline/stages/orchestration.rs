@@ -183,14 +183,19 @@ pub fn run_full_campaign(
         .ok()
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(3);
+    let fast_ci_cell = std::env::var("HYDROGEN_DFT_FAST_CI").is_ok_and(|v| v == "1");
     let mut built_slabs = Vec::new();
     for w in winners.iter().take(max_dft) {
         let cid = format!("{}_{}", w.material_class, w.global_index);
-        let slab = match w.material_class.as_str() {
-            "HEA" => build_hea_slab(&["Fe", "Co", "Ni", "Cu"], 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap()),
-            "SAC" => build_sac_graphene("Fe", 15.0),
-            _ => build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap(),
+        let slab = if fast_ci_cell {
+            build_fcc111_slab("Ni", 1, 1, 2, 10.0).unwrap()
+        } else {
+            match w.material_class.as_str() {
+                "HEA" => build_hea_slab(&["Fe", "Co", "Ni", "Cu"], 2, 2, 3, 12.0)
+                    .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap()),
+                "SAC" => build_sac_graphene("Fe", 15.0),
+                _ => build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap(),
+            }
         };
         built_slabs.push((cid, slab));
     }

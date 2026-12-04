@@ -19,6 +19,8 @@ pub struct QEConfig {
     pub k_points: [usize; 3],
     pub pseudo_dir: String,
     pub nspin: u8,
+    pub conv_thr: f64,
+    pub mixing_beta: f64,
 }
 
 impl Default for QEConfig {
@@ -47,6 +49,14 @@ impl Default for QEConfig {
             .and_then(|s| s.parse::<u8>().ok())
             .filter(|&v| v == 1 || v == 2)
             .unwrap_or(2);
+        let conv_thr = std::env::var("QE_CONV_THR")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(1.0e-6);
+        let mixing_beta = std::env::var("QE_MIXING_BETA")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(0.3);
         Self {
             calculation,
             prefix: "hydrogen_cat".to_owned(),
@@ -56,6 +66,8 @@ impl Default for QEConfig {
             k_points,
             pseudo_dir,
             nspin,
+            conv_thr,
+            mixing_beta,
         }
     }
 }
@@ -161,8 +173,9 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     }
     let _ = writeln!(out, "/");
     let _ = writeln!(out, "&ELECTRONS");
-    let _ = writeln!(out, "  conv_thr = 1.0d-6,");
-    let _ = writeln!(out, "  mixing_beta = 0.3,");
+    let _ = writeln!(out, "  electron_maxstep = 200,");
+    let _ = writeln!(out, "  conv_thr = {:.1e},", cfg.conv_thr);
+    let _ = writeln!(out, "  mixing_beta = {:.2},", cfg.mixing_beta);
     let _ = writeln!(out, "/");
     if cfg.calculation != "scf" {
         let _ = writeln!(out, "&IONS\n/");
