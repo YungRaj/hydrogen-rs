@@ -517,11 +517,138 @@ cat /workspace/hydrogen-rs/results/reports/campaign_report.md
     Ok(status.code().unwrap_or(1))
 }
 
+fn run_remote_bench_vs_python(
+    ip: &str,
+    port: u16,
+    ssh_key: &str,
+    python_repo: &Path,
+) -> Result<(), String> {
+    println!("[runpod-bench] Streaming Python reference ({}) to pod...", python_repo.display());
+    let py_tar = Command::new("tar")
+        .args(["-czf", "-", "--no-xattrs", "-C"])
+        .arg(python_repo)
+        .args(["pipeline"])
+        .env("COPYFILE_DISABLE", "1")
+        .output()
+        .map_err(|e| format!("tar python failed: {e}"))?;
+    if !py_tar.status.success() {
+        return Err("tar python failed".to_owned());
+    }
+
+    let remote_bench = r#"set -euo pipefail
+mkdir -p /workspace/hydrogen-py
+tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-py
+export PATH="$HOME/.cargo/bin:$PATH"
+cd /workspace/hydrogen-rs
+echo "[pod-bench] Building Rust release bench_parity..."
+cargo build --release --example bench_parity >/dev/null
+RUST_JSON=$(./target/release/examples/bench_parity)
+echo "[pod-bench] RUST=$RUST_JSON"
+cd /workspace/hydrogen-py
+PY_JSON=$(python3 - <<'PY'
+import json, logging, time
+logging.disable(logging.CRITICAL)
+from pipeline.search.indexed_space import candidate_at, TOTAL_SIZE
+from pipeline.reactors.equilibrium import equilibrium_ch4_conversion_tp
+from pipeline.economics.tea import estimate_scenario_range
+from pipeline.fuel_cell.stack import couple_reactor_to_pemfc_stack
+
+stride = max(1, TOTAL_SIZE // 100_000)
+for i in range(1000):
+    candidate_at((i * stride) % TOTAL_SIZE)
+
+t0 = time.perf_counter()
+cnt = 0
+for i in range(100_000):
+    c = candidate_at((i * stride) % TOTAL_SIZE)
+    cnt += len(c[1])
+dt_index_ms = (time.perf_counter() - t0) * 1000.0
+
+t1 = time.perf_counter()
+s_cost = 0.0
+for i in range(10_000):
+    temp = 873.15 + (i % 40) * 10.0
+    x = equilibrium_ch4_conversion_tp(temp, 101325.0, 0.95)
+    tea = estimate_scenario_range(x)
+    s_cost += tea["min_usd_kg"]
+dt_eq_tea_ms = (time.perf_counter() - t1) * 1000.0
+
+rr = {
+    "feedstock": "CH4", "reactor_type": "PFR", "champion_catalyst": "bench",
+    "single_pass_ch4_conversion": 0.82, "CH4_conversion": 0.82,
+    "H2_selectivity": 0.98, "c2_carbon_selectivity": 0.02,
+    "solid_C_selectivity": 0.98, "T_K": 1073.15,
+}
+t2 = time.perf_counter()
+s_lcoe = 0.0
+for _ in range(1_000):
+    res = couple_reactor_to_pemfc_stack(rr)
+    s_lcoe += res["lcoe_total_usd_kwh_e"]
+dt_stack_ms = (time.perf_counter() - t2) * 1000.0
+
+t3 = time.perf_counter()
+for i in range(896):
+    candidate_at((i * stride) % TOTAL_SIZE)
+for rt in ("PFR", "PBR", "Fluidized", "MMBCR"):
+    for e_act in (0.75, 0.85, 0.95, 1.05):
+        for temp in (773.15, 900.0, 923.15, 973.15, 1100.0, 1300.0):
+            x = equilibrium_ch4_conversion_tp(temp, 101325.0, 0.95)
+            estimate_scenario_range(x)
+couple_reactor_to_pemfc_stack(rr)
+dt_campaign_ms = (time.perf_counter() - t3) * 1000.0
+
+print(json.dumps({
+    "indexed_space_100k_ms": round(dt_index_ms, 3),
+    "eq_tea_10k_ms": round(dt_eq_tea_ms, 3),
+    "stack_1k_ms": round(dt_stack_ms, 3),
+    "campaign_896_ms": round(dt_campaign_ms, 3),
+}))
+PY
+)
+echo "[pod-bench] PYTHON=$PY_JSON"
+python3 - <<PY
+import json
+r = json.loads('''$RUST_JSON''')
+p = json.loads('''$PY_JSON'''.strip().splitlines()[-1])
+print("\n=== Rust vs Python Speedup (Same RunPod Host) ===")
+for k in ("indexed_space_100k_ms", "eq_tea_10k_ms", "stack_1k_ms", "campaign_896_ms"):
+    sp = p[k] / max(r[k], 1e-6)
+    print(f"  {k:24s}: Rust={r[k]:8.3f} ms | Python={p[k]:9.3f} ms | Speedup={sp:6.1f}x")
+PY
+"#;
+
+    let mut ssh_child = Command::new("ssh")
+        .args([
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR",
+            "-p", &port.to_string(),
+            "-i", ssh_key,
+            &format!("root@{ip}"),
+            remote_bench,
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("ssh bench spawn failed: {e}"))?;
+
+    if let Some(mut stdin) = ssh_child.stdin.take() {
+        stdin
+            .write_all(&py_tar.stdout)
+            .map_err(|e| format!("ssh bench stdin failed: {e}"))?;
+    }
+    let status = ssh_child.wait().map_err(|e| format!("ssh bench wait failed: {e}"))?;
+    if !status.success() {
+        return Err(format!("remote bench exited with {}", status.code().unwrap_or(1)));
+    }
+    Ok(())
+}
+
 fn main() {
     let mut dry_run = false;
     let mut include_cantera = false;
     let mut include_cudaq = false;
     let mut include_mlip = false;
+    let mut bench_vs_python: Option<String> = None;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
     let mut ssh_key = default_ssh_key();
 
@@ -532,6 +659,11 @@ fn main() {
             "--include-cantera" => include_cantera = true,
             "--include-cudaq" => include_cudaq = true,
             "--include-mlip" => include_mlip = true,
+            "--bench-vs-python" => {
+                if let Some(v) = args.next() {
+                    bench_vs_python = Some(v);
+                }
+            }
             "--max-cost-per-hr" => {
                 if let Some(v) = args.next().and_then(|s| s.parse::<f64>().ok()) {
                     max_cost = v;
@@ -592,6 +724,13 @@ fn main() {
     };
 
     let result = run_remote_ci_and_campaign(&ip, port, &ssh_key, repo_root, &features);
+    if matches!(result, Ok(0)) {
+        if let Some(py_dir) = bench_vs_python.as_deref() {
+            if let Err(err) = run_remote_bench_vs_python(&ip, port, &ssh_key, Path::new(py_dir)) {
+                eprintln!("[runpod-bench] {err}");
+            }
+        }
+    }
     terminate_pod(&api_key, &pod_id);
 
     match result {
