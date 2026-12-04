@@ -18,18 +18,44 @@ pub struct QEConfig {
     pub degauss_ry: f64,
     pub k_points: [usize; 3],
     pub pseudo_dir: String,
+    pub nspin: u8,
 }
 
 impl Default for QEConfig {
     fn default() -> Self {
+        let pseudo_dir = std::env::var("QE_PSEUDO_DIR")
+            .or_else(|_| std::env::var("ESPRESSO_PSEUDO"))
+            .unwrap_or_else(|_| "./pseudos".to_owned());
+        let calculation = std::env::var("QE_CALCULATION").unwrap_or_else(|_| "relax".to_owned());
+        let ecutwfc_ry = std::env::var("QE_ECUTWFC")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(45.0);
+        let ecutrho_ry = ecutwfc_ry * 8.0;
+        let k_points = std::env::var("QE_KPOINTS")
+            .ok()
+            .and_then(|s| {
+                let parts: Vec<usize> = s
+                    .split_whitespace()
+                    .filter_map(|p| p.parse::<usize>().ok())
+                    .collect();
+                (parts.len() == 3).then(|| [parts[0], parts[1], parts[2]])
+            })
+            .unwrap_or([4, 4, 1]);
+        let nspin = std::env::var("QE_NSPIN")
+            .ok()
+            .and_then(|s| s.parse::<u8>().ok())
+            .filter(|&v| v == 1 || v == 2)
+            .unwrap_or(2);
         Self {
-            calculation: "relax".to_owned(),
+            calculation,
             prefix: "hydrogen_cat".to_owned(),
-            ecutwfc_ry: 45.0,
-            ecutrho_ry: 360.0,
+            ecutwfc_ry,
+            ecutrho_ry,
             degauss_ry: 0.015,
-            k_points: [4, 4, 1],
-            pseudo_dir: "./pseudos".to_owned(),
+            k_points,
+            pseudo_dir,
+            nspin,
         }
     }
 }
@@ -84,6 +110,29 @@ pub fn atomic_mass_amu(symbol: &str) -> f64 {
     }
 }
 
+fn resolve_pseudo_filename(sym: &str, pseudo_dir: &str) -> String {
+    if let Ok(entries) = std::fs::read_dir(pseudo_dir) {
+        let prefix = format!("{sym}.");
+        for entry in entries.flatten() {
+            let fname = entry.file_name();
+            let s = fname.to_string_lossy();
+            if s.starts_with(&prefix) && s.to_ascii_uppercase().ends_with(".UPF") {
+                return s.into_owned();
+            }
+        }
+    }
+    match sym {
+        "H" => "H.pbe-kjpaw_psl.1.0.0.UPF".to_owned(),
+        "C" => "C.pbe-n-kjpaw_psl.1.0.0.UPF".to_owned(),
+        "Fe" => "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF".to_owned(),
+        "Co" => "Co.pbe-spn-kjpaw_psl.0.3.1.UPF".to_owned(),
+        "Ni" => "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF".to_owned(),
+        "Cu" => "Cu.pbe-dn-kjpaw_psl.1.0.0.UPF".to_owned(),
+        "Pt" => "Pt.pbe-n-kjpaw_psl.1.0.0.UPF".to_owned(),
+        _ => format!("{sym}.pbe-n-kjpaw_psl.1.0.0.UPF"),
+    }
+}
+
 /// Generate a Quantum ESPRESSO `pw.x` input file from a `Structure`.
 pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let species: BTreeSet<&str> = structure.atoms.iter().map(|a| a.symbol.as_str()).collect();
@@ -104,20 +153,28 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "  occupations = 'smearing',");
     let _ = writeln!(out, "  smearing = 'mv',");
     let _ = writeln!(out, "  degauss = {:.4},", cfg.degauss_ry);
-    let _ = writeln!(out, "  nspin = 2,");
+    let _ = writeln!(out, "  nspin = {},", cfg.nspin);
+    if cfg.nspin == 2 {
+        for (idx, _) in species.iter().enumerate() {
+            let _ = writeln!(out, "  starting_magnetization({}) = 0.2,", idx + 1);
+        }
+    }
     let _ = writeln!(out, "/");
     let _ = writeln!(out, "&ELECTRONS");
     let _ = writeln!(out, "  conv_thr = 1.0d-6,");
     let _ = writeln!(out, "  mixing_beta = 0.3,");
     let _ = writeln!(out, "/");
-    let _ = writeln!(out, "&IONS\n/");
+    if cfg.calculation != "scf" {
+        let _ = writeln!(out, "&IONS\n/");
+    }
 
     let _ = writeln!(out, "ATOMIC_SPECIES");
     for sym in &species {
         let _ = writeln!(
             out,
-            "  {sym:<3} {:8.4} {sym}.pbe-n-kjpaw_psl.1.0.0.UPF",
-            atomic_mass_amu(sym)
+            "  {sym:<3} {:8.4} {}",
+            atomic_mass_amu(sym),
+            resolve_pseudo_filename(sym, &cfg.pseudo_dir)
         );
     }
 

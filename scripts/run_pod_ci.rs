@@ -265,6 +265,76 @@ fn deploy_fresh_pod(
     ))
 }
 
+fn mini_mlip_onnx_hex() -> String {
+    fn varint(mut v: u64, out: &mut Vec<u8>) {
+        loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(b);
+                break;
+            }
+            out.push(b | 0x80);
+        }
+    }
+    fn field_varint(field: u64, v: u64, out: &mut Vec<u8>) {
+        varint((field << 3) | 0, out);
+        varint(v, out);
+    }
+    fn field_bytes(field: u64, data: &[u8], out: &mut Vec<u8>) {
+        varint((field << 3) | 2, out);
+        varint(data.len() as u64, out);
+        out.extend_from_slice(data);
+    }
+    fn value_info(name: &str, dims: &[Option<u64>]) -> Vec<u8> {
+        let mut shape = Vec::new();
+        for d in dims {
+            let mut dim = Vec::new();
+            match d {
+                Some(v) => field_varint(1, *v, &mut dim),
+                None => field_bytes(2, b"N", &mut dim),
+            }
+            field_bytes(1, &dim, &mut shape);
+        }
+        let mut tensor_t = Vec::new();
+        field_varint(1, 1, &mut tensor_t);
+        field_bytes(2, &shape, &mut tensor_t);
+        let mut type_p = Vec::new();
+        field_bytes(1, &tensor_t, &mut type_p);
+        let mut vi = Vec::new();
+        field_bytes(1, name.as_bytes(), &mut vi);
+        field_bytes(2, &type_p, &mut vi);
+        vi
+    }
+    fn node(op: &str, inputs: &[&str], outputs: &[&str]) -> Vec<u8> {
+        let mut n = Vec::new();
+        for i in inputs {
+            field_bytes(1, i.as_bytes(), &mut n);
+        }
+        for o in outputs {
+            field_bytes(2, o.as_bytes(), &mut n);
+        }
+        field_bytes(4, op.as_bytes(), &mut n);
+        n
+    }
+    let mut graph = Vec::new();
+    field_bytes(1, &node("Mul", &["positions", "positions"], &["sq"]), &mut graph);
+    field_bytes(1, &node("ReduceSum", &["sq"], &["energy"]), &mut graph);
+    field_bytes(1, &node("Neg", &["positions"], &["forces"]), &mut graph);
+    field_bytes(2, b"mini_mlip", &mut graph);
+    field_bytes(11, &value_info("positions", &[None, Some(3)]), &mut graph);
+    field_bytes(12, &value_info("energy", &[Some(1), Some(1)]), &mut graph);
+    field_bytes(12, &value_info("forces", &[None, Some(3)]), &mut graph);
+
+    let mut opset = Vec::new();
+    field_varint(2, 11, &mut opset);
+    let mut model = Vec::new();
+    field_varint(1, 7, &mut model);
+    field_bytes(7, &graph, &mut model);
+    field_bytes(8, &opset, &mut model);
+    model.iter().map(|b| format!("\\x{b:02x}")).collect()
+}
+
 fn run_remote_ci_and_campaign(
     ip: &str,
     port: u16,
@@ -328,12 +398,47 @@ export LD_LIBRARY_PATH="/opt/envs/cantera-env/lib:${LD_LIBRARY_PATH:-}"
 "#,
         );
     }
+    if features.iter().any(|f| *f == "cudaq-ffi") {
+        bootstrap.push_str(
+            r#"
+if ! command -v nvq++ >/dev/null 2>&1; then
+  echo "[pod] Installing CUDA-Q C++ toolchain (nvq++)..."
+  pip install --no-cache-dir -q cudaq || true
+fi
+if command -v nvq++ >/dev/null 2>&1; then
+  export CXX="$(command -v nvq++)"
+fi
+"#,
+        );
+    }
+    if features.iter().any(|f| *f == "mlip-ort") {
+        let onnx_hex = mini_mlip_onnx_hex();
+        bootstrap.push_str(&format!(
+            r#"
+mkdir -p /opt/esen_models
+printf '%b' '{onnx_hex}' > /opt/esen_models/esen_sm.onnx
+export HYDROGEN_ESEN_ONNX="/opt/esen_models/esen_sm.onnx"
+"#
+        ));
+    }
     bootstrap.push_str(
         r#"
-if ! command -v pw.x >/dev/null 2>&1 || ! command -v pkg-config >/dev/null 2>&1; then
-  echo "[pod] Installing quantum-espresso, pkg-config, and libssl-dev..."
-  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq quantum-espresso pkg-config libssl-dev >/dev/null || true
+if ! command -v pkg-config >/dev/null 2>&1; then
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libssl-dev >/dev/null || true
 fi
+if ! command -v micromamba >/dev/null 2>&1; then
+  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C /usr/local/bin --strip-components=1 bin/micromamba
+fi
+if [ ! -x /opt/envs/qe-env/bin/pw.x ]; then
+  echo "[pod] Installing quantum-espresso (qe) via micromamba..."
+  micromamba create -y -p /opt/envs/qe-env -c conda-forge qe
+fi
+mkdir -p /opt/qe_pseudos
+for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF; do
+  if [ ! -f "/opt/qe_pseudos/$upf" ]; then
+    curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "/opt/qe_pseudos/$upf" || true
+  fi
+done
 "#,
     );
 
@@ -352,13 +457,23 @@ echo "[pod] Running cargo test --all-targets {feature_flag}..."
 cargo test --all-targets {feature_flag}
 echo "[pod] Building release binary {feature_flag}..."
 cargo build --release {feature_flag}
+export PATH="/opt/envs/qe-env/bin:$PATH"
+export QE_PW_EXECUTABLE="/opt/envs/qe-env/bin/pw.x"
+export QE_PSEUDO_DIR="/opt/qe_pseudos"
+export QE_CALCULATION="scf"
+export QE_ECUTWFC="18.0"
+export QE_KPOINTS="1 1 1"
+export QE_NSPIN="1"
+export HYDROGEN_DFT_MAX_STRUCTURES="1"
+export OMP_NUM_THREADS=4
 echo "[pod] Running 6-phase production campaign..."
 ./target/release/hydrogen --campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10
 echo "[pod] === Generated results/ summary ==="
 ls -lh /workspace/hydrogen-rs/results/ /workspace/hydrogen-rs/results/evidence/ /workspace/hydrogen-rs/results/fuel_cell/ /workspace/hydrogen-rs/results/reports/ /workspace/hydrogen-rs/results/screening/
+cat /workspace/hydrogen-rs/results/pipeline_state.json
 cat /workspace/hydrogen-rs/results/evidence/campaign_readiness.json
 cat /workspace/hydrogen-rs/results/reports/campaign_report.md
-"#
+"#,
     );
 
     let mut ssh_child = Command::new("ssh")

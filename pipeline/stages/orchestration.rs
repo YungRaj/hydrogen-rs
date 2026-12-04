@@ -179,8 +179,12 @@ pub fn run_full_campaign(
 
     // Phase 3: DFT (invokes live Quantum ESPRESSO `pw.x` when found on PATH/env)
     let t3 = Instant::now();
+    let max_dft = std::env::var("HYDROGEN_DFT_MAX_STRUCTURES")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(3);
     let mut built_slabs = Vec::new();
-    for w in winners.iter().take(3) {
+    for w in winners.iter().take(max_dft) {
         let cid = format!("{}_{}", w.material_class, w.global_index);
         let slab = match w.material_class.as_str() {
             "HEA" => build_hea_slab(&["Fe", "Co", "Ni", "Cu"], 2, 2, 3, 12.0)

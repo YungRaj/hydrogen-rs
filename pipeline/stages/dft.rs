@@ -15,7 +15,11 @@ pub fn run_dft_stage(
     for &(cid, st) in structures {
         match run_pw_x(pw_executable, &work_root.join(cid), st, &QEConfig::default()) {
             Ok(res) if res.converged && res.job_done => n_converged += 1,
-            _ => n_failed += 1,
+            Ok(_) => n_failed += 1,
+            Err(err) => {
+                eprintln!("[dft] {cid} pw.x error: {err}");
+                n_failed += 1;
+            }
         }
     }
     DFTState {
