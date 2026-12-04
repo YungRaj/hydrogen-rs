@@ -67,11 +67,41 @@ fn parallel_exhaustive_shard_sweep_and_scorecard() {
 
 #[test]
 fn cantera_cudaq_and_esen_report_feature_gates_cleanly() {
-    let res = run_pfr_isothermal("mech.yaml", 1073.15, 101_325.0, 1.0, 100.0, 10);
-    assert_eq!(res, Err(CanteraFfiError::NotCompiledWithCanteraFfi));
+    #[cfg(not(feature = "cantera-ffi"))]
+    {
+        let res = run_pfr_isothermal("mech.yaml", 1073.15, 101_325.0, 1.0, 100.0, 10);
+        assert_eq!(res, Err(CanteraFfiError::NotCompiledWithCanteraFfi));
+    }
+    #[cfg(feature = "cantera-ffi")]
+    {
+        let mech_dir = std::env::temp_dir().join("hydrogen_rs_cantera_test");
+        let mech_path = mech_dir.join("surf.yaml");
+        hydrogen::reactors::mechanism_yaml::write_surface_mechanism_yaml(
+            &mech_path,
+            "Ni-Pt",
+            0.85,
+            -0.25,
+            -0.40,
+        )
+        .unwrap();
+        let res = run_pfr_isothermal(
+            &mech_path.display().to_string(),
+            1073.15,
+            101_325.0,
+            1.0,
+            100.0,
+            10,
+        )
+        .unwrap();
+        assert!(res.ch4_conversion >= 0.0 && res.ch4_conversion <= 1.0);
+        let _ = std::fs::remove_dir_all(&mech_dir);
+    }
 
-    let vqe = run_cudaq_cuquantum_vqe("{}", 4, 2, 100, true);
-    assert_eq!(vqe, Err(CudaqFfiError::NotCompiledWithCudaqFfi));
+    #[cfg(not(feature = "cudaq-ffi"))]
+    {
+        let vqe = run_cudaq_cuquantum_vqe("{}", 4, 2, 100, true);
+        assert_eq!(vqe, Err(CudaqFfiError::NotCompiledWithCudaqFfi));
+    }
 
     let slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap();
     let mlip = evaluate_esen_onnx(Path::new("/nonexistent/esen.onnx"), &slab, "eSen-SM");

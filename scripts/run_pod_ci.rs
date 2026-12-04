@@ -313,6 +313,30 @@ fn run_remote_ci_and_campaign(
         format!("--features {}", features.join(","))
     };
 
+    let mut bootstrap = String::new();
+    if features.contains(&"cantera-ffi") {
+        bootstrap.push_str(
+            r#"
+if [ ! -d /opt/envs/cantera-env ]; then
+  echo "[pod] Installing libcantera-devel via micromamba..."
+  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C /usr/local/bin --strip-components=1 bin/micromamba
+  micromamba create -y -p /opt/envs/cantera-env -c conda-forge libcantera-devel
+fi
+export CANTERA_INCLUDE_DIR="/opt/envs/cantera-env/include"
+export CANTERA_LIB_DIR="/opt/envs/cantera-env/lib"
+export LD_LIBRARY_PATH="/opt/envs/cantera-env/lib:${LD_LIBRARY_PATH:-}"
+"#,
+        );
+    }
+    bootstrap.push_str(
+        r#"
+if ! command -v pw.x >/dev/null 2>&1 || ! command -v pkg-config >/dev/null 2>&1; then
+  echo "[pod] Installing quantum-espresso, pkg-config, and libssl-dev..."
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq quantum-espresso pkg-config libssl-dev >/dev/null || true
+fi
+"#,
+    );
+
     let remote_script = format!(
         r#"set -euo pipefail
 mkdir -p /workspace/hydrogen-rs
@@ -322,10 +346,11 @@ if ! command -v cargo >/dev/null 2>&1; then
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 fi
 export PATH="$HOME/.cargo/bin:$PATH"
+{bootstrap}
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
-echo "[pod] Running cargo test --all-targets..."
+echo "[pod] Running cargo test --all-targets {feature_flag}..."
 cargo test --all-targets {feature_flag}
-echo "[pod] Building release binary..."
+echo "[pod] Building release binary {feature_flag}..."
 cargo build --release {feature_flag}
 echo "[pod] Running 6-phase production campaign..."
 ./target/release/hydrogen --campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10

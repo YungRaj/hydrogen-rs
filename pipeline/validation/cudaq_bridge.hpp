@@ -4,16 +4,9 @@
 #include <string>
 #include <vector>
 
-namespace hydrogen::cudaq_bridge {
+#include "hydrogen/pipeline/validation/cudaq_ffi.rs.h"
 
-struct CudaqVqeOutput {
-    double energy_ha;
-    double energy_ev;
-    uint32_t n_qubits;
-    uint32_t n_layers;
-    bool converged;
-    bool gpu_cuquantum;
-};
+namespace hydrogen::cudaq_bridge {
 
 CudaqVqeOutput run_vqe_pauli_hamiltonian(
     const std::string& pauli_terms_json,

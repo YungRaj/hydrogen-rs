@@ -3,16 +3,9 @@
 #include <cstdint>
 #include <string>
 
-namespace hydrogen::cantera_bridge {
+#include "hydrogen/pipeline/reactors/cantera_ffi.rs.h"
 
-struct CanteraPfrOutput {
-    double ch4_conversion;
-    double h2_selectivity;
-    double solid_c_selectivity;
-    double exit_x_ch4;
-    double exit_x_h2;
-    double exit_x_c2h4;
-};
+namespace hydrogen::cantera_bridge {
 
 CanteraPfrOutput run_pfr_isothermal(
     const std::string& mech_path,

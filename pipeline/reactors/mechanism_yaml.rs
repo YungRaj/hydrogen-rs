@@ -1,4 +1,4 @@
-//! YAML mechanism serializer for Cantera gas + catalytic surface phases.
+//! Valid Cantera 3.0 YAML mechanism serializer for gas + catalytic surface phases.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -9,22 +9,107 @@ pub fn render_surface_mechanism_yaml(
     de_h_ev: f64,
     de_c_ev: f64,
 ) -> String {
-    let ea_kj = e_act_ev * 96.4853321233;
+    let ea_kj = (e_act_ev * 96.4853321233).max(5.0);
     let mut out = String::new();
-    let _ = writeln!(out, "# Auto-generated Cantera mechanism for {catalyst_name}");
-    let _ = writeln!(out, "phases:");
-    let _ = writeln!(out, "- name: gas");
-    let _ = writeln!(out, "  thermo: ideal-gas");
-    let _ = writeln!(out, "  elements: [C, H, Ar]");
-    let _ = writeln!(out, "  species: [CH4, H2, C2H4, AR]");
-    let _ = writeln!(out, "  kinetics: gas");
-    let _ = writeln!(out, "- name: surface");
-    let _ = writeln!(out, "  thermo: ideal-surface");
-    let _ = writeln!(out, "  elements: [C, H]");
-    let _ = writeln!(out, "  species: [PT(S), CH3(S), H(S), C(S)]");
-    let _ = writeln!(out, "  kinetics: surface");
-    let _ = writeln!(out, "  site-density: 2.72e-9");
-    let _ = writeln!(out, "# E_act={ea_kj:.3} kJ/mol, dE_H={de_h_ev:.3} eV, dE_C={de_c_ev:.3} eV");
+    let _ = writeln!(out, "# Auto-generated Cantera 3.0 mechanism for {catalyst_name}");
+    let _ = writeln!(out, "# dE_H={de_h_ev:.3} eV, dE_C={de_c_ev:.3} eV");
+    let _ = writeln!(
+        out,
+        r#"units: {{length: cm, time: s, quantity: mol, activation-energy: kJ/mol}}
+
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [C, H, Ar]
+  species: [CH4, H2, C2H4, AR]
+  kinetics: gas
+  reactions: none
+  state: {{T: 1000.0, P: 101325.0, X: {{CH4: 0.95, AR: 0.05}}}}
+- name: surface
+  thermo: ideal-surface
+  adjacent-phases: [gas]
+  elements: [C, H, Pt]
+  species: [PT(S), CH3(S), H(S), C(S)]
+  kinetics: surface
+  reactions: [surface-reactions]
+  site-density: 2.72e-9
+  state: {{T: 1000.0, P: 101325.0, coverages: {{PT(S): 1.0}}}}
+
+species:
+- name: CH4
+  composition: {{C: 1, H: 4}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [200.0, 1000.0, 3500.0]
+    data:
+    - [5.14987613, -0.0136709788, 4.91800599e-05, -4.84743026e-08, 1.66693956e-11, -10246.6476, -4.64130376]
+    - [0.074851495, 0.0133909467, -5.73285809e-06, 1.22292535e-09, -1.0181523e-13, -9468.34459, 18.437318]
+- name: H2
+  composition: {{H: 2}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [200.0, 1000.0, 3500.0]
+    data:
+    - [2.34433112, 7.98052075e-03, -1.9478151e-05, 2.01572094e-08, -7.37611761e-12, -917.935173, 0.683010238]
+    - [3.3372792, -4.94024731e-05, 4.99456778e-07, -1.79566394e-10, 2.00255376e-14, -950.158922, -3.20502331]
+- name: C2H4
+  composition: {{C: 2, H: 4}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [200.0, 1000.0, 3500.0]
+    data:
+    - [3.95920148, -7.57052247e-03, 5.70990292e-05, -6.91588753e-08, 2.69884373e-11, 5089.77593, 4.09733096]
+    - [2.03611116, 0.0146454151, -6.71077915e-06, 1.47222923e-09, -1.25706061e-13, 4939.88614, 10.3053693]
+- name: AR
+  composition: {{Ar: 1}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [200.0, 1000.0, 6000.0]
+    data:
+    - [2.5, 0.0, 0.0, 0.0, 0.0, -745.375, 4.37967491]
+    - [2.5, 0.0, 0.0, 0.0, 0.0, -745.375, 4.37967491]
+- name: PT(S)
+  composition: {{Pt: 1}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [300.0, 1000.0, 3000.0]
+    data:
+    - [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+- name: CH3(S)
+  composition: {{C: 1, H: 3, Pt: 1}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [300.0, 1000.0, 3000.0]
+    data:
+    - [3.0, 0.0, 0.0, 0.0, 0.0, -8000.0, 5.0]
+    - [3.0, 0.0, 0.0, 0.0, 0.0, -8000.0, 5.0]
+- name: H(S)
+  composition: {{H: 1, Pt: 1}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [300.0, 1000.0, 3000.0]
+    data:
+    - [1.5, 0.0, 0.0, 0.0, 0.0, -4000.0, 2.0]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, -4000.0, 2.0]
+- name: C(S)
+  composition: {{C: 1, Pt: 1}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [300.0, 1000.0, 3000.0]
+    data:
+    - [1.5, 0.0, 0.0, 0.0, 0.0, -2000.0, 1.0]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, -2000.0, 1.0]
+
+surface-reactions:
+- equation: CH4 + 2 PT(S) => CH3(S) + H(S)
+  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: {ea_kj:.3}}}
+- equation: CH3(S) + 3 PT(S) => C(S) + 3 H(S)
+  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: 45.0}}
+- equation: 2 H(S) => H2 + 2 PT(S)
+  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: 60.0}}
+"#
+    );
     out
 }
 

@@ -59,7 +59,10 @@ pub fn evaluate_esen_onnx(
             .map(|a| atomic_number(&a.symbol))
             .collect();
         let n_atoms = structure.atoms.len();
-        let session = ort::session::Session::builder()
+        let env = ort::init()
+            .build()
+            .map_err(|e| MlipError::Inference(e.to_string()))?;
+        let session = ort::session::Session::builder(&env)
             .and_then(|mut b| b.commit_from_file(onnx_path))
             .map_err(|e| MlipError::Inference(e.to_string()))?;
         let _ = session;

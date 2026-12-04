@@ -29,17 +29,14 @@ CanteraPfrOutput run_staged_surface_reactors(
 
     const double dt_stage = residence_time_s / std::max<uint32_t>(n_stages, 1);
     for (uint32_t s = 0; s < n_stages; ++s) {
-        Cantera::IdealGasConstPressureReactor reactor;
-        reactor.insert(gas_sol);
-        reactor.setEnergy(false);
+        auto reactor = std::make_shared<Cantera::IdealGasConstPressureReactor>(gas_sol, false);
+        reactor->setEnergy(false);
 
-        Cantera::ReactorSurface rsurf;
-        rsurf.setReactor(&reactor);
-        rsurf.insert(surf_sol);
-        rsurf.setArea(effective_area_per_vol);
+        std::vector<std::shared_ptr<Cantera::ReactorBase>> reactors = {reactor};
+        auto rsurf = std::make_shared<Cantera::ReactorSurface>(surf_sol, reactors, false);
+        rsurf->setArea(effective_area_per_vol);
 
-        Cantera::ReactorNet sim;
-        sim.addReactor(reactor);
+        Cantera::ReactorNet sim(reactor);
         sim.advance(dt_stage);
     }
 
