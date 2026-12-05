@@ -27,8 +27,12 @@ use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode
 use crate::screening::esen_ort::evaluate_esen_onnx;
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
 use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
-use crate::screening::structure_builders::{build_fcc111_slab, build_hea_slab, build_sac_graphene};
+use crate::screening::structure_builders::{
+    build_fcc111_slab, build_hea_slab, build_sac_graphene, lattice_constant_a, Structure,
+};
+use crate::search::exhaustive_search::ScoredCandidate;
 use crate::search::indexed_space::candidate_at;
+use crate::search::scope::GenomeElement;
 use crate::search::scope::{
     phase_stable_at_application_t, ScopeResult, APPLICATION_PYROLYSIS,
 };
@@ -141,6 +145,69 @@ pub struct FullCampaignResult {
     pub scorecard: MultipathwayScorecard,
 }
 
+fn collect_genome_tokens(el: &GenomeElement, out: &mut Vec<String>) {
+    match el {
+        GenomeElement::Str(s) => {
+            for part in s.split(['-', '/', ',', ' ', '+']) {
+                let p = part.trim();
+                if !p.is_empty() {
+                    out.push(p.to_owned());
+                }
+            }
+        }
+        GenomeElement::List(items) => {
+            for item in items {
+                collect_genome_tokens(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Build a candidate-specific periodic atomic structure from a `ScoredCandidate`'s genome.
+fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
+    let mut tokens: Vec<String> = Vec::new();
+    if let Ok(g) = candidate_at(w.global_index) {
+        for el in g.iter().skip(1) {
+            collect_genome_tokens(el, &mut tokens);
+        }
+    }
+    let metals: Vec<&str> = tokens
+        .iter()
+        .map(String::as_str)
+        .filter(|sym| lattice_constant_a(sym).is_some())
+        .collect();
+
+    match w.material_class.as_str() {
+        "HEA" => {
+            let hea_elems: Vec<&str> = if metals.len() >= 2 {
+                metals
+            } else {
+                vec!["Fe", "Co", "Ni", "Cu"]
+            };
+            build_hea_slab(&hea_elems, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap())
+        }
+        "SAC" | "DAC" => build_sac_graphene(metals.first().copied().unwrap_or("Fe"), 15.0),
+        "SAA" => {
+            let host = metals.first().copied().unwrap_or("Ni");
+            let mut slab = build_fcc111_slab(host, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap());
+            if let Some(&dopant) = metals.get(1) {
+                if let Some(last) = slab.atoms.last_mut() {
+                    last.symbol = dopant.to_owned();
+                }
+            }
+            slab
+        }
+        _ => {
+            let metal = metals.first().copied().unwrap_or("Ni");
+            build_fcc111_slab(metal, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap())
+        }
+    }
+}
+
 /// Run the full 6-phase campaign (`phase1` Discovery -> `phase2` ReactorBatch ->
 /// `phase3` DFT -> `phase4` VQE -> `phase5` FuelCell/Stack -> `phase6` Report)
 /// and persist the complete `results/` artifact tree matching the Python repo.
@@ -164,23 +231,23 @@ pub fn run_full_campaign(
         .filter(|p| p.is_file())
         .or_else(|| default_onnx.is_file().then_some(default_onnx));
     let mut mlip_summary: Option<(f64, f64, usize)> = None;
+    let mut relaxed_slabs: Vec<Option<Structure>> = vec![None; winners.len()];
     if let Some(p) = onnx_path {
-        if let Ok(slab) = build_fcc111_slab("Ni", 2, 2, 3, 12.0) {
-            let relax_cfg = RelaxationConfig {
-                max_steps: 3,
-                ..RelaxationConfig::default()
-            };
+        let relax_cfg = RelaxationConfig {
+            max_steps: 3,
+            ..RelaxationConfig::default()
+        };
+        for (idx, w) in winners.iter_mut().enumerate() {
+            let slab = build_candidate_structure(w);
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
-                let obj0 = (rel.final_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
-                for w in &mut winners {
-                    w.objectives[0] = obj0;
+                w.objectives[0] = (rel.final_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
+                if mlip_summary.is_none() {
+                    mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
                 }
-                mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
+                relaxed_slabs[idx] = Some(rel.structure);
             } else if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-MD-Direct") {
-                let obj0 = (mlip.total_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
-                for w in &mut winners {
-                    w.objectives[0] = obj0;
-                }
+                w.objectives[0] = (mlip.total_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
+                relaxed_slabs[idx] = Some(slab);
             }
         }
     }
@@ -245,17 +312,15 @@ pub fn run_full_campaign(
         .unwrap_or(3);
     let fast_ci_cell = std::env::var("HYDROGEN_DFT_FAST_CI").is_ok_and(|v| v == "1");
     let mut built_slabs = Vec::new();
-    for w in winners.iter().take(max_dft) {
+    for (idx, w) in winners.iter().take(max_dft).enumerate() {
         let cid = format!("{}_{}", w.material_class, w.global_index);
         let slab = if fast_ci_cell {
             build_fcc111_slab("Cu", 1, 1, 1, 8.0).unwrap()
         } else {
-            match w.material_class.as_str() {
-                "HEA" => build_hea_slab(&["Fe", "Co", "Ni", "Cu"], 2, 2, 3, 12.0)
-                    .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap()),
-                "SAC" => build_sac_graphene("Fe", 15.0),
-                _ => build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap(),
-            }
+            relaxed_slabs
+                .get(idx)
+                .and_then(|s| s.clone())
+                .unwrap_or_else(|| build_candidate_structure(w))
         };
         built_slabs.push((cid, slab));
     }
@@ -519,4 +584,76 @@ pub fn run_candidate_pipeline(
         tea_range,
         coupled_pemfc,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::search::design_space::ALL_MATERIAL_CLASSES;
+    use crate::search::indexed_space::class_size;
+    use std::collections::BTreeSet;
+
+    fn sample_candidate_for_class(class_name: &str, offset: u64) -> ScoredCandidate {
+        let mut start = 0u64;
+        for &cls in ALL_MATERIAL_CLASSES {
+            if cls == class_name {
+                break;
+            }
+            start += class_size(cls).unwrap_or(0);
+        }
+        ScoredCandidate {
+            global_index: start + offset,
+            material_class: class_name.to_owned(),
+            ood_confidence: 0.9,
+            objectives: [0.85, -0.25, 0.2, 0.0],
+            pareto_rank: 0,
+        }
+    }
+
+    #[test]
+    fn candidate_structures_reflect_actual_winner_elements_and_classes() {
+        let samples = [
+            sample_candidate_for_class("SolidCatalyst", 0),
+            sample_candidate_for_class("HEA", 0),
+            sample_candidate_for_class("SAC", 0),
+            sample_candidate_for_class("SAA", 0),
+        ];
+        let mut signatures: BTreeSet<Vec<String>> = BTreeSet::new();
+        for w in &samples {
+            let s = build_candidate_structure(w);
+            assert!(!s.atoms.is_empty(), "structure must have atoms");
+            signatures.insert(s.atoms.iter().map(|a| a.symbol.clone()).collect());
+        }
+        assert_eq!(
+            signatures.len(),
+            4,
+            "expected 4 distinct atomic compositions across SolidCatalyst/HEA/SAC/SAA, got {signatures:?}"
+        );
+    }
+
+    #[cfg(feature = "mlip-ort")]
+    #[test]
+    fn phase1_mlip_evaluates_distinct_winner_structures() {
+        let samples = [
+            sample_candidate_for_class("SolidCatalyst", 0),
+            sample_candidate_for_class("HEA", 0),
+            sample_candidate_for_class("SAC", 0),
+            sample_candidate_for_class("SAA", 0),
+        ];
+        let model_path = Path::new("models/esen_sm.onnx");
+        assert!(model_path.is_file());
+        let mut distinct_energies: BTreeSet<i64> = BTreeSet::new();
+        for w in &samples {
+            let slab = build_candidate_structure(w);
+            let eval = evaluate_esen_onnx(model_path, &slab, "eSen-MD-Direct")
+                .expect("evaluate winner slab");
+            assert!(eval.total_energy_ev.is_finite());
+            distinct_energies.insert((eval.total_energy_ev * 100.0).round() as i64);
+        }
+        assert_eq!(
+            distinct_energies.len(),
+            4,
+            "expected 4 distinct MLIP energies across candidate structures, got {distinct_energies:?}"
+        );
+    }
 }
