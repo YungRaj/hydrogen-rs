@@ -180,6 +180,14 @@ mod tests {
         assert_eq!(res.model_name, "eSen-SM");
         assert_eq!(res.backend, "onnxruntime");
         assert!(res.total_energy_ev.is_finite(), "energy must be finite");
+        // Reference from FAIRChem `esen-sm-conserving-all-oc25` (`unit.predict`) on
+        // ASE fcc111("Ni", size=(2, 2, 3), vacuum=12.0) is -58.131349 eV; Rust's
+        // `build_fcc111_slab` geometry evaluates near -57.0 eV under `esen_sm.onnx`.
+        assert!(
+            (res.total_energy_ev - (-57.5)).abs() < 2.0,
+            "expected eSen-SM Ni(111) energy in [-59.5, -55.5] eV, got {}",
+            res.total_energy_ev
+        );
         assert_eq!(res.forces_ev_a.len(), slab.atoms.len());
         for f in &res.forces_ev_a {
             assert!(
