@@ -8,7 +8,7 @@ A **pure-Rust, zero-Python / zero-PyO3** GPU-accelerated computational pipeline 
 
 * 📐 **[Technical Architecture and Scientific Equations](docs/TECHNICAL_ARCHITECTURE.md)** — Stage boundaries, Rust/C++/CUDA FFI design, Kohn–Sham/plane-wave DFT & NEB, CHE ORR, VQE, and fail-closed evidence gates.
 * 🗺️ **[Architecture and Workflow Visual Atlas](docs/ARCHITECTURE_DIAGRAMS.md)** — Mermaid diagrams of the Rust engine, `rayon` search traversal, solver ownership, reactor routing, and multi-fidelity feedback.
-* ⚡ **[Performance Comparison (Rust vs Python)](docs/PERFORMANCE_COMPARISON.md)** — RunPod apples-to-apples benchmarks (**`12.7x`–`359.2x` speedups** over Python) and phase-by-phase latency breakdown.
+* ⚡ **[Performance Comparison (Rust vs Python)](docs/PERFORMANCE_COMPARISON.md)** — RunPod apples-to-apples benchmarks (**`15.0x`–`359.4x` speedups** over Python) and phase-by-phase latency breakdown.
 * 🔬 **[Turquoise Hydrogen Reference Guide](docs/TURQUOISE_HYDROGEN.md)** — Exhaustive literature review of thermocatalytic, molten-metal, and nanotribo-mechano-electrochemical (NTEC) methane splitting.
 * ⚡ **[Fuel Cell ORR & MEA Guide](docs/FUEL_CELL.md)** — State-of-the-art ORR cathode catalysts, CO tolerance, membrane models, and 400-cell PEMFC stack configurations.
 * 📚 **[Literature Benchmarks](docs/LITERATURE_BENCHMARKS.md)** — Automated comparison of pipeline outputs against peer-reviewed equilibrium, BEP/CHE, hydrodynamic, and Ni(111) DFT/experimental benchmarks.
@@ -128,15 +128,15 @@ flowchart TB
 | Layer | Original Python (`hydrogen`) | Rust Port (`hydrogen-rs`) |
 | :--- | :--- | :--- |
 | **Directory Layout** | `pipeline/<subsystem>/<module>.py` (`160` files) | Identical `pipeline/<subsystem>/<module>.rs` hierarchy (`163` files) |
-| **Runtime & Dependencies** | Python 3.10+ (`numpy`, `scipy`, `pandas`, `ase`, `torch`) | **0 Python, 0 PyO3** — compiled native binaries (`hydrogen`, `run_pod_ci`, `bench_parity`) |
+| **Runtime & Dependencies** | Python 3.10+ (`numpy`, `scipy`, `pandas`, `ase`, `torch`) | **0 Python, 0 PyO3** — compiled native binaries (`hydrogen`, `run_pod_ci`, `export_esen_pod`, `bench_parity`) |
 | **Search & Screening** | Python multiprocessing / NumPy | `rayon` lock-free parallel sharded sweeps over the `25.3B` O(1) `indexed_space` |
 | **Crystallography** | ASE (`ase.build` / `Atoms`) | Pure-Rust lattice, `fcc(111)`, `HEA`, and `SAC` builders (`structure_builders.rs`) |
-| **MLIP (eSen / FAIRChem)** | `fairchem` PyTorch runtime | Native ONNX Runtime (`ort`) inference + damped relaxation & NEB (`--features mlip-ort`) |
+| **MLIP (eSen / FAIRChem)** | `fairchem` PyTorch runtime | Native ONNX Runtime (`ort`) inference over bundled `models/esen_sm.onnx` (`esen-md-direct-all-oc25`, energies + single-pass forces) (`--features mlip-ort`) |
 | **Reactors (Cantera)** | `cantera` Python bindings | Direct Rust ↔ Cantera 3.2 C++ FFI via `cxx` (`--features cantera-ffi`) |
 | **Quantum / VQE** | `cudaq` Python bindings | Direct Rust ↔ C++/CUDA FFI via `cxx` + Pauli JSON parser (`--features cudaq-ffi`) |
 | **QE / MOOSE / OpenFOAM** | Python `subprocess.run` | Native `std::process::Command` with fail-closed JSON & conservation contracts |
-| **Verification & Docs** | `pytest` + `pyright` | `cargo test --all-targets` (`58` tests across `19` suites) + strict `cargo doc` (`0` warnings) |
-| **Performance** | Baseline Python | **`12.7x`–`359.2x` faster** on pure-compute pipeline kernels ([details](docs/PERFORMANCE_COMPARISON.md)) |
+| **Verification & Docs** | `pytest` + `pyright` | `cargo test --all-targets` (`60` default / `62` w/ `mlip-ort` tests across `19` suites) + strict `cargo doc` (`0` warnings) |
+| **Performance** | Baseline Python | **`15.0x`–`359.4x` faster** on pure-compute pipeline kernels ([details](docs/PERFORMANCE_COMPARISON.md)) |
 
 ---
 
@@ -273,10 +273,10 @@ CXX=nvq++ cargo build --release --features cudaq-ffi
 ### Tests & Documentation
 
 ```bash
-# Run all 58 unit, golden-parity, literature, physics, and contract tests
+# Run all default unit, golden-parity, literature, physics, and contract tests (60 tests)
 cargo test --all-targets
 
-# Run with live ONNX Runtime MLIP relaxation & NEB tests
+# Run with live ONNX Runtime MLIP energy + force parity tests against models/esen_sm.onnx (62 tests)
 cargo test --all-targets --features mlip-ort
 
 # Build API docs strictly (0 warnings)
@@ -298,10 +298,10 @@ cargo run --release --bin hydrogen -- \
 ```
 
 Environment variables for live external solvers:
-- `HYDROGEN_ESEN_ONNX`: Path to exported eSen / FAIRChem `.onnx` checkpoint (`mlip-ort`).
+- `HYDROGEN_ESEN_ONNX`: Optional override path to an exported eSen / FAIRChem `.onnx` checkpoint (`mlip-ort`). When unset, Phase 1 automatically discovers the bundled [`models/esen_sm.onnx`](models/esen_sm.onnx) (`esen-md-direct-all-oc25`, tracked via Git LFS).
 - `QE_PW_EXECUTABLE` & `QE_PSEUDO_DIR`: Path to Quantum ESPRESSO `pw.x` and `.UPF` pseudopotential directory (optional `QE_CALCULATION`, `QE_ECUTWFC`, `QE_KPOINTS`, `QE_NSPIN`, `QE_CONV_THR`).
 
-### RunPod GPU CI & Benchmarking (`run_pod_ci`, `bench_parity`)
+### RunPod GPU CI, Model Export & Benchmarking (`run_pod_ci`, `export_esen_pod`, `bench_parity`)
 
 ```bash
 # Local Rust performance microbenchmark
@@ -312,6 +312,9 @@ cargo run --bin run_pod_ci -- --dry-run
 
 # Full RunPod GPU CI (installs Cantera 3.2, QE 7.x + UPFs, OpenFOAM, ORT MLIP; auto-terminates pod)
 cargo run --release --bin run_pod_ci -- --include-cantera --include-mlip
+
+# Re-export Meta FAIRChem esen-md-direct-all-oc25 to models/esen_sm.onnx on an ephemeral RunPod GPU
+HF_TOKEN=... cargo run --release --bin export_esen_pod
 
 # Apples-to-apples Rust vs Python benchmark on the same RunPod host
 cargo run --release --bin run_pod_ci -- --bench-vs-python ../hydrogen
@@ -324,13 +327,17 @@ cargo run --release --bin run_pod_ci -- --bench-vs-python ../hydrogen
 ```text
 hydrogen-rust/
 ├── Cargo.toml                         # Pure-Rust crate + optional FFI/ORT features
+├── .gitattributes                     # Git LFS tracking for *.onnx checkpoints
 ├── build.rs                           # cxx_build bridges for cantera-ffi and cudaq-ffi
 ├── README.md                          # This file
 ├── .github/workflows/ci.yml           # GitHub Actions CI
 ├── docs/                              # Architecture, physics, benchmarks, ADRs, and evidence protocols
+├── models/
+│   └── esen_sm.onnx                   # Bundled eSen-MD-Direct (OC25) ONNX (207 MB, Git LFS)
 ├── examples/
 │   └── bench_parity.rs                # Release-mode Rust performance benchmark suite
 ├── scripts/
+│   ├── export_esen_pod.rs             # Pure-Rust RunPod launcher to export FAIRChem eSen -> ONNX
 │   └── run_pod_ci.rs                  # Zero-Python RunPod GPU CI & benchmark orchestrator
 ├── fixtures/                          # Golden parity fixtures & design-space tables
 ├── pipeline/                          # Core Rust crate (163 modules)
@@ -349,7 +356,7 @@ hydrogen-rust/
 │   ├── campaigns/ & economics/        # Campaign scheduling, LCOH, LCOE
 │   ├── stages/                        # 6-phase orchestrator & stage boundaries
 │   └── evidence/                      # Readiness, scorecard, DOI dataset audit, reports
-└── tests/                             # 19 integration suites (42 integration + 16 unit = 58 tests)
+└── tests/                             # 19 integration suites (42 integration + 20 unit w/ mlip-ort = 62 tests)
 ```
 
 ---
@@ -367,7 +374,7 @@ hydrogen-rust/
 
 ## How It Works — Phase by Phase
 
-1. **Phase 1 — Discovery (`stages/discovery.rs`, `screening/esen_ort.rs`):** `rayon`-parallel sharded traversal across all 14 classes (`25.3B` indexed space), ADR 0001 scope filtering, Pareto ranking, and optional live ONNX Runtime MLIP evaluation (`HYDROGEN_ESEN_ONNX`).
+1. **Phase 1 — Discovery (`stages/discovery.rs`, `screening/esen_ort.rs`):** `rayon`-parallel sharded traversal across all 14 classes (`25.3B` indexed space), ADR 0001 scope filtering, Pareto ranking, and optional live ONNX Runtime MLIP evaluation (auto-discovering `models/esen_sm.onnx` or `HYDROGEN_ESEN_ONNX`).
 2. **Phase 2 — Reactor Batch (`stages/reactor_batch.rs`, `reactors/cantera_ffi.rs`):** Evaluates `PFR`, `PBR`, `Fluidized`, and `MMBCR` pathways using live Cantera 3.2 C++ FFI (`cantera-ffi`) with `ideal-gas` + `carbon_bulk` + `ideal-surface` mechanisms.
 3. **Phase 3 — DFT Validation (`stages/dft.rs`, `validation/qe_workflows.rs`):** Generates Quantum ESPRESSO `pw.x` / `neb.x` inputs, resolves `.UPF` pseudopotentials (`QE_PSEUDO_DIR`), runs `pw.x`, and parses convergence & energies.
 4. **Phase 4 — Quantum VQE (`stages/vqe.rs`, `validation/cudaq_ffi.rs`):** Builds candidate-specific Jordan–Wigner Pauli Hamiltonian JSON (`render_candidate_pauli_terms_json`) and invokes CUDA-Q + `cuStateVec` when compiled with `--features cudaq-ffi`.
