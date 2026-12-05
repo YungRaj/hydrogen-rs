@@ -5,6 +5,7 @@ use crate::io::hashing::canonical_json_sha256;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// Hash `payload` with SHA-256 and append a new `LedgerEvent` to `doc`.
 pub fn append_ledger_event(
     doc: &mut LedgerDocument,
     event_type: &str,

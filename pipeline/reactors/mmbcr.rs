@@ -3,6 +3,7 @@
 use crate::data_models::reactors::MMBCRHydrodynamicsResult;
 use crate::reactors::cantera_ffi::{run_mmbcr, CanteraFfiError, CanteraPfrResult};
 
+/// Compute bubble rise velocity, gas holdup, and interfacial area for an MMBCR column.
 pub fn mmbcr_hydrodynamics(
     superficial_gas_velocity_m_s: f64,
     bubble_diameter_mm: f64,
@@ -20,6 +21,7 @@ pub fn mmbcr_hydrodynamics(
     }
 }
 
+/// Simulate a molten-metal bubble column reactor via the Cantera C++ FFI bridge.
 pub fn simulate_mmbcr(
     mech_path: Option<&str>,
     temperature_k: f64,

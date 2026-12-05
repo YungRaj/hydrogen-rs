@@ -4,13 +4,18 @@ use crate::search::scope::is_validation_quota_class;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Candidate metadata used to prioritize and quota-balance DFT/MLIP validation batches.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValidationCandidate {
+    /// Unique identifier for the candidate genome.
     pub candidate_id: String,
+    /// Catalyst material class name (e.g., `"SolidCatalyst"`, `"HEA"`).
     pub material_class: String,
+    /// Priority score used to rank candidates within remaining validation budget.
     pub priority_score: f64,
 }
 
+/// Select up to `total_budget` candidates, reserving `min_per_class` slots for eligible quota classes before filling by descending `priority_score`.
 pub fn allocate_validation_batch(
     candidates: &[ValidationCandidate],
     total_budget: usize,

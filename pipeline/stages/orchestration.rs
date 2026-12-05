@@ -45,62 +45,98 @@ use std::path::Path;
 use std::time::Instant;
 use thiserror::Error;
 
+/// Configuration for executing a single-candidate pipeline evaluation.
 #[derive(Debug, Clone)]
 pub struct PipelineRunConfig {
+    /// Zero-based index into the indexed candidate design space.
     pub global_index: u64,
+    /// Reaction pathway mode identifier (e.g., `thermocatalytic`, `ntec`, `electrochemical`).
     pub mode: String,
+    /// Chemical formula or name of the feedstock (e.g., `CH4`).
     pub feedstock: String,
+    /// Optional operating temperature override in Kelvin (`[K]`).
     pub temperature_k: Option<f64>,
+    /// Reactor operating pressure in Pascals (`[Pa]`).
     pub pressure_pa: f64,
 }
 
+/// Summary output from evaluating a single candidate through screening, reactor, TEA, and PEMFC coupling.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PipelineStageSummary {
+    /// Zero-based index into the indexed candidate design space.
     pub global_index: u64,
+    /// Resolved reaction pathway mode name.
     pub mode: String,
+    /// Resolved feedstock chemical formula.
     pub feedstock: String,
+    /// Evaluated operating temperature in Kelvin (`[K]`).
     pub temperature_k: f64,
+    /// Material class label of the candidate.
     pub material_class: String,
+    /// Phase stability and application-temperature scope check result.
     pub scope: ScopeResult,
+    /// Out-of-distribution model confidence score in `[0, 1]`.
     pub ood_confidence: f64,
+    /// Confidence-based penalty applied to the candidate score.
     pub ood_penalty: f64,
+    /// Thermodynamic equilibrium feedstock conversion fraction.
     pub equilibrium_conversion: f64,
+    /// Techno-economic hydrogen production cost scenario range.
     pub tea_range: TEAScenarioRangeResult,
+    /// Optional coupled reactor-to-PEMFC stack performance summary.
     pub coupled_pemfc: Option<CoupledReactorPEMFCResult>,
 }
 
+/// Errors that can occur during single-candidate or full-campaign pipeline orchestration.
 #[derive(Debug, Error)]
 pub enum OrchestrationError {
+    /// Error indexing or decoding a candidate from the search space.
     #[error(transparent)]
     IndexedSpace(#[from] crate::search::indexed_space::IndexedSpaceError),
+    /// Invalid or unsupported reaction pathway mode.
     #[error(transparent)]
     Mode(#[from] crate::reactors::modes::ModeError),
+    /// Invalid or unsupported feedstock specification.
     #[error(transparent)]
     Feedstock(#[from] crate::reactors::feedstocks::FeedstockError),
+    /// Equilibrium solver failure.
     #[error(transparent)]
     Equilibrium(#[from] crate::reactors::equilibrium::EquilibriumError),
+    /// Techno-economic analysis calculation error.
     #[error(transparent)]
     Tea(#[from] crate::economics::tea::TEAError),
+    /// Reactor-to-PEMFC stack coupling error.
     #[error(transparent)]
     Stack(#[from] crate::fuel_cell::stack::StackError),
+    /// Native electrochemistry or NTEC model error.
     #[error(transparent)]
     Native(#[from] crate::electrochemistry::native_models::NativeModelError),
+    /// PEMFC single-cell simulation error.
     #[error(transparent)]
     Pemfc(#[from] crate::fuel_cell::pemfc::PEMFCError),
+    /// Pipeline state schema validation error.
     #[error(transparent)]
     CampaignState(#[from] crate::data_models::campaigns::PipelineStateError),
+    /// Filesystem I/O failure while persisting campaign artifacts.
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+    /// JSON serialization or deserialization failure.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 }
 
+/// Consolidated result returned by [`run_full_campaign`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullCampaignResult {
+    /// Campaign kind identifier (e.g., `production` or `validation`).
     pub campaign_kind: String,
+    /// Root directory path where campaign artifacts were written.
     pub results_root: String,
+    /// Validated 6-phase pipeline state document.
     pub state: PipelineStateDocument,
+    /// Overall campaign readiness assessment report.
     pub readiness: CampaignReadinessReport,
+    /// Coupled multipathway reactor-to-PEMFC champion scorecard.
     pub scorecard: MultipathwayScorecard,
 }
 
@@ -360,6 +396,7 @@ pub fn run_full_campaign(
     })
 }
 
+/// Execute the single-candidate screening, reactor equilibrium, TEA, and PEMFC coupling pipeline.
 pub fn run_candidate_pipeline(
     cfg: &PipelineRunConfig,
 ) -> Result<PipelineStageSummary, OrchestrationError> {

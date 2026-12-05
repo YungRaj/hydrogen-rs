@@ -3,6 +3,7 @@
 use crate::reactors::models::{dispatch_screening_reactor, ReactorDispatchResult};
 use crate::data_models::core::ReactorTypeName;
 
+/// Evaluate a screening reactor across a sequence of stage temperatures `[K]`.
 pub fn run_staged_profile(
     reactor_type: ReactorTypeName,
     e_act_ev: f64,

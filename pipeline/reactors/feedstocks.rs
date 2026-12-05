@@ -3,45 +3,71 @@
 use crate::data_models::core::{FeedstockCategory, FeedstockName};
 use thiserror::Error;
 
+/// Default feedstock used when none is specified (`CH4`).
 pub const DEFAULT_FEEDSTOCK: FeedstockName = FeedstockName::CH4;
+/// Universal gas constant `[J/(mol K)]`.
 pub const R_J_MOL_K: f64 = 8.314462618;
+/// Atomic molar mass of carbon `[g/mol]`.
 pub const MW_C_G_MOL: f64 = 12.011;
+/// Atomic molar mass of hydrogen `[g/mol]`.
 pub const MW_H_G_MOL: f64 = 1.00794;
+/// Atomic molar mass of oxygen `[g/mol]`.
 pub const MW_O_G_MOL: f64 = 15.999;
+/// Molecular molar mass of H2 `[g/mol]`.
 pub const MW_H2_G_MOL: f64 = 2.01588;
 
+/// Stoichiometric, thermochemical, kinetic, and economic specification for a pyrolysis feedstock.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HydrocarbonFeedstockSpec {
+    /// Canonical feedstock identifier.
     pub formula: FeedstockName,
+    /// Human-readable feedstock name and source description.
     pub name: &'static str,
+    /// Carbon atom count per nominal mole of feedstock.
     pub n_c: u32,
+    /// Hydrogen atom count per nominal mole of feedstock.
     pub n_h: u32,
+    /// Oxygen atom count per nominal mole of feedstock.
     pub n_o: u32,
+    /// Standard reaction enthalpy at 298.15 K (`[kJ/mol feed]`).
     pub dh_rxn_298_kj_mol_feed: f64,
+    /// Standard reaction entropy at 298.15 K (`[J/(mol K)]` per mole of feed).
     pub ds_rxn_298_j_mol_k_feed: f64,
+    /// Mean reaction heat-capacity change (`[J/(mol K)]` per mole of feed).
     pub dcp_rxn_j_mol_k_feed: f64,
+    /// Bronsted-Evans-Polanyi activation barrier offset relative to CH4 (`[eV]`).
     pub bep_e_act_offset_ev: f64,
+    /// Homogeneous gas-phase pre-exponential factor (`[1/s]`).
     pub hom_a_1_s: f64,
+    /// Homogeneous gas-phase activation energy (`[kJ/mol]`).
     pub hom_ea_kj_mol: f64,
+    /// Higher heating value (`[MJ/kg]`).
     pub hhv_mj_kg: f64,
+    /// Price multiplier relative to pipeline natural gas (`$/MMBtu` basis).
     pub base_price_usd_mmbtu_multiplier: f64,
+    /// Literature source citation for thermochemistry and kinetics.
     pub literature_reference: &'static str,
+    /// Broad chemical/origin category of the feedstock.
     pub category: FeedstockCategory,
 }
 
 impl HydrocarbonFeedstockSpec {
+    /// Molar H/C atomic ratio of the feedstock.
     pub fn h_to_c_ratio(&self) -> f64 {
         (self.n_h as f64) / (self.n_c as f64).max(1.0)
     }
 
+    /// Stoichiometric moles of H2 produced per mole of feedstock.
     pub fn nu_h2(&self) -> f64 {
         0.5 * (self.n_h as f64)
     }
 
+    /// Stoichiometric moles of CO formed per mole of oxygenated feedstock.
     pub fn nu_co(&self) -> f64 {
         self.n_o as f64
     }
 
+    /// Stoichiometric moles of solid carbon produced per mole of feedstock.
     pub fn nu_c(&self) -> f64 {
         if self.n_o == 0 {
             self.n_c as f64
@@ -50,35 +76,43 @@ impl HydrocarbonFeedstockSpec {
         }
     }
 
+    /// Net change in gas-phase moles per mole of feedstock (`nu_H2 + nu_CO - 1`).
     pub fn gas_expansion_delta_nu(&self) -> f64 {
         self.nu_h2() + self.nu_co() - 1.0
     }
 
+    /// Molecular weight of the nominal feedstock formula `[g/mol]`.
     pub fn molar_mass_g_mol(&self) -> f64 {
         (self.n_c as f64) * MW_C_G_MOL
             + (self.n_h as f64) * MW_H_G_MOL
             + (self.n_o as f64) * MW_O_G_MOL
     }
 
+    /// Stoichiometric mass of feedstock consumed per unit mass of H2 produced (`[kg/kg]`).
     pub fn kg_feed_per_kg_h2(&self) -> f64 {
         self.molar_mass_g_mol() / (self.nu_h2() * MW_H2_G_MOL)
     }
 
+    /// Stoichiometric mass of solid carbon co-produced per unit mass of H2 (`[kg/kg]`).
     pub fn kg_c_per_kg_h2(&self) -> f64 {
         (self.nu_c() * MW_C_G_MOL) / (self.nu_h2() * MW_H2_G_MOL)
     }
 
+    /// Standard reaction enthalpy at 298.15 K normalized per mole of H2 (`[kJ/mol H2]`).
     pub fn dh_rxn_298_kj_mol_h2(&self) -> f64 {
         self.dh_rxn_298_kj_mol_feed / self.nu_h2()
     }
 }
 
+/// Errors raised when looking up a feedstock identifier.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum FeedstockError {
+    /// Supplied feedstock string did not match any known canonical name or alias.
     #[error("Unsupported hydrocarbon feedstock {0:?}")]
     UnsupportedFeedstock(String),
 }
 
+/// Registry of all supported hydrocarbon, plastic, and biogenic pyrolysis feedstocks.
 pub const HYDROCARBON_FEEDSTOCKS: &[HydrocarbonFeedstockSpec] = &[
     HydrocarbonFeedstockSpec {
         formula: FeedstockName::CH4,
@@ -388,6 +422,7 @@ pub const HYDROCARBON_FEEDSTOCKS: &[HydrocarbonFeedstockSpec] = &[
     },
 ];
 
+/// Look up the static [`HydrocarbonFeedstockSpec`] for `name`.
 pub const fn feedstock_spec(name: FeedstockName) -> &'static HydrocarbonFeedstockSpec {
     let idx = match name {
         FeedstockName::CH4 => 0,
@@ -412,6 +447,7 @@ pub const fn feedstock_spec(name: FeedstockName) -> &'static HydrocarbonFeedstoc
     &HYDROCARBON_FEEDSTOCKS[idx]
 }
 
+/// Resolve an optional feedstock name or alias (defaulting to CH4) to its spec.
 pub fn resolve_feedstock(
     feedstock: Option<&str>,
 ) -> Result<&'static HydrocarbonFeedstockSpec, FeedstockError> {
@@ -455,6 +491,7 @@ pub fn resolve_feedstock(
     Ok(feedstock_spec(canonical))
 }
 
+/// Compute Kirchhoff-adjusted reaction enthalpy `[kJ/mol feed]` at `t_k`.
 pub fn feedstock_reaction_enthalpy_kj_mol(
     t_k: f64,
     spec: &HydrocarbonFeedstockSpec,
@@ -463,6 +500,7 @@ pub fn feedstock_reaction_enthalpy_kj_mol(
     spec.dh_rxn_298_kj_mol_feed + 1e-3 * spec.dcp_rxn_j_mol_k_feed * dt
 }
 
+/// Solve thermodynamic equilibrium conversion for `spec` at `t_k`, `p_pa`, and `y_feed_inlet`.
 pub fn feedstock_equilibrium_conversion(
     t_k: f64,
     p_pa: f64,
@@ -497,6 +535,7 @@ pub fn feedstock_equilibrium_conversion(
     (0.5 * (lo + hi)).clamp(0.0, 0.999)
 }
 
+/// Adjust a CH4-referenced catalyst barrier `[eV]` for `spec` via its BEP offset.
 pub fn effective_catalyst_barrier_for_feedstock(
     catalyst_e_act_ch4_ev: f64,
     spec: &HydrocarbonFeedstockSpec,

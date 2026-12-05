@@ -1,3 +1,5 @@
+//! Multiphysics solver orchestration, handoff contracts, and case management.
+
 pub mod artifact_store;
 pub mod case_preparation;
 pub mod executables;

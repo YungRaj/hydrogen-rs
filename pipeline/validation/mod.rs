@@ -1,3 +1,5 @@
+//! Quantum-chemical, DFT/NEB, VQE, and benchmark validation workflows.
+
 pub mod candidate_hamiltonian;
 pub mod cudaq_ffi;
 pub mod dft_fuel_cell;

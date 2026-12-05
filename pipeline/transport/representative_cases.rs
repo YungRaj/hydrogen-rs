@@ -3,6 +3,7 @@
 use crate::data_models::multifidelity::RepresentativeCase;
 use std::collections::BTreeMap;
 
+/// Construct the default temperature-stratified representative cases for a pathway and reactor.
 pub fn default_representative_cases(pathway_mode: &str, reactor_type: &str) -> Vec<RepresentativeCase> {
     let temps = [873.15, 973.15, 1073.15, 1173.15, 1273.15];
     temps

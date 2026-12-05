@@ -4,20 +4,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
+/// Errors produced when evaluating sensitivity bands.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SensitivityError {
+    /// No sensitivity parameter cases were supplied.
     #[error("sensitivity cases cannot be empty")]
     EmptyCases,
 }
 
+/// Aggregated deterministic sensitivity outcomes across named parameter cases.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SensitivityBand {
+    /// Evaluated scalar output keyed by case name.
     pub values: BTreeMap<String, f64>,
+    /// Minimum evaluated output across all cases.
     pub minimum: f64,
+    /// Maximum evaluated output across all cases.
     pub maximum: f64,
+    /// Evaluated output for the `"nominal"` case, if present.
     pub nominal: Option<f64>,
 }
 
+/// Evaluate `evaluate` over each named case and summarize min, max, and nominal values.
 pub fn sensitivity_band<F>(
     evaluate: F,
     cases: &BTreeMap<String, BTreeMap<String, f64>>,

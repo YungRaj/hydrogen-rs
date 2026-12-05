@@ -4,6 +4,7 @@ use crate::data_models::campaigns::{
     ApplicationReadinessReport, CampaignReadinessReport, SixPointReadinessStatus,
 };
 
+/// Assemble the overall [`CampaignReadinessReport`] from application reports and six-point status.
 pub fn build_readiness_report(
     turquoise_hydrogen: ApplicationReadinessReport,
     fuel_cell: ApplicationReadinessReport,

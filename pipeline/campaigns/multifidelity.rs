@@ -2,6 +2,7 @@
 
 use crate::data_models::multifidelity::{FullPhysicsSelection, ScreeningQuery};
 
+/// Select up to `budget` screening queries ranked by `uncertainty + expected_improvement`.
 pub fn select_referrals(queries: &[ScreeningQuery], budget: usize) -> Vec<FullPhysicsSelection> {
     let mut sorted: Vec<&ScreeningQuery> = queries.iter().collect();
     sorted.sort_by(|a, b| {

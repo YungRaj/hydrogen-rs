@@ -6,19 +6,30 @@ use crate::reactors::electrochemical_models::{run_electrochemical_reactor, run_n
 use crate::reactors::pbr::{ergun_pressure_drop, pellet_effectiveness};
 use serde::{Deserialize, Serialize};
 
+/// Screening-level reactor simulation result returned by [`dispatch_screening_reactor`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReactorDispatchResult {
+    /// Reactor topology evaluated.
     pub reactor_type: ReactorTypeName,
+    /// Operating temperature `[K]`.
     pub temperature_k: f64,
+    /// Operating pressure `[Pa]`.
     pub pressure_pa: f64,
+    /// Fractional methane conversion in `[0, 1]`.
     pub ch4_conversion: f64,
+    /// Fractional selectivity toward molecular hydrogen.
     pub h2_selectivity: f64,
+    /// Fractional selectivity toward solid carbon.
     pub solid_c_selectivity: f64,
+    /// Specific electrical/process energy consumption `[kWh/kg H2]`, when applicable.
     pub specific_energy_kwh_kg_h2: Option<f64>,
+    /// Packed-bed Ergun pressure drop `[bar]` (populated for [`ReactorTypeName::PBR`]).
     pub ergun_delta_p_bar: Option<f64>,
+    /// Pellet effectiveness factor (populated for [`ReactorTypeName::PBR`]).
     pub effectiveness_factor: Option<f64>,
 }
 
+/// Dispatch a screening-level reactor evaluation for `reactor_type` at the given barrier and T/P.
 pub fn dispatch_screening_reactor(
     reactor_type: ReactorTypeName,
     e_act_ev: f64,

@@ -2,37 +2,56 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Paired-control measurements and process parameters for NTEC assistance.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct NTECConditions {
+    /// Applied shear rate in inverse seconds (`[1/s]`).
     pub shear_rate_s: Option<f64>,
+    /// Interfacial electric field strength in volts per meter (`[V/m]`).
     #[serde(rename = "interfacial_field_V_m")]
     pub interfacial_field_v_m: Option<f64>,
+    /// Specific mechanical power input in watts per kilogram (`[W/kg]`).
     #[serde(rename = "mechanical_power_W_kg")]
     pub mechanical_power_w_kg: Option<f64>,
+    /// Measured fraction of deposited carbon detached in `[0, 1]`.
     pub carbon_detachment_fraction: Option<f64>,
+    /// Provenance identifier for interfacial field measurements.
     pub field_measurement_source: Option<String>,
+    /// Provenance identifier for paired control runs.
     pub paired_control_source: Option<String>,
+    /// Number of paired control replicates supporting the transfer model.
     pub paired_control_count: Option<i64>,
+    /// Measured activation barrier reduction in electronvolts (`[eV]`).
     #[serde(rename = "measured_barrier_reduction_eV")]
     pub measured_barrier_reduction_ev: Option<f64>,
+    /// Measured coking-resistance delta in electronvolts (`[eV]`).
     #[serde(rename = "measured_coking_delta_eV")]
     pub measured_coking_delta_ev: Option<f64>,
 }
 
+/// Calibrated NTEC assistance outcome evaluated from [`NTECConditions`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NTECAssistanceResult {
+    /// Calibration status (`"unknown"`, `"invalid"`, or `"paired_control_calibrated"`).
     pub status: String,
+    /// Effective activation barrier reduction in electronvolts (`[eV]`).
     #[serde(rename = "barrier_reduction_eV")]
     pub barrier_reduction_ev: f64,
+    /// Effective coking resistance bonus in electronvolts (`[eV]`).
     pub coking_bonus: f64,
+    /// Missing required field names when `status` is `"unknown"`.
     pub missing: Vec<String>,
+    /// Echoed NTEC operating conditions.
     pub conditions: NTECConditions,
+    /// Whether additional paired-control calibration is still required.
     #[serde(default)]
     pub calibration_required: Option<bool>,
+    /// Evidence tier assigned to calibrated results.
     #[serde(default)]
     pub evidence_level: Option<String>,
 }
 
+/// Load [`NTECConditions`] from `NTEC_CONDITIONS_JSON`, or return defaults.
 pub fn conditions_from_environment() -> NTECConditions {
     std::env::var("NTEC_CONDITIONS_JSON")
         .ok()
@@ -40,6 +59,7 @@ pub fn conditions_from_environment() -> NTECConditions {
         .unwrap_or_default()
 }
 
+/// Evaluate calibrated NTEC barrier reduction and coking bonus from paired controls.
 pub fn ntec_assistance(conditions: &NTECConditions) -> NTECAssistanceResult {
     let mut missing = Vec::new();
     let checks: [(&str, Option<f64>); 7] = [

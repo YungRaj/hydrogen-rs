@@ -2,6 +2,7 @@
 
 use crate::screening::structure_builders::Structure;
 
+/// Linearly interpolate `n_images` (minimum 2) atomic structures between `initial` and `final_st`.
 pub fn interpolate_linear_neb_path(
     initial: &Structure,
     final_st: &Structure,

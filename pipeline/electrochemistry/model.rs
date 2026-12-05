@@ -2,38 +2,57 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Critical temperature of water in kelvin (`[K]`).
 pub const WATER_CRITICAL_TEMPERATURE_K: f64 = 647.096;
 
+/// Measured operating conditions and provenance for electrochemical methane conversion.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ElectrochemicalConditions {
+    /// Electrolyte phase identifier (`"aqueous"` or `"molten"`).
     pub electrolyte_phase: Option<String>,
+    /// Chemical identity of the electrolyte medium.
     pub electrolyte_identity: Option<String>,
+    /// Applied cell potential in volts (`[V]`).
     #[serde(rename = "applied_potential_V")]
     pub applied_potential_v: Option<f64>,
+    /// Operating current density in `[A/cm^2]`.
     #[serde(rename = "current_density_A_cm2")]
     pub current_density_a_cm2: Option<f64>,
+    /// Faradaic efficiency toward hydrogen in `[0, 1]`.
     #[serde(rename = "faradaic_efficiency_H2")]
     pub faradaic_efficiency_h2: Option<f64>,
+    /// Fractional methane conversion in `[0, 1]`.
     pub methane_conversion: Option<f64>,
+    /// Operating temperature in kelvin (`[K]`).
     #[serde(rename = "temperature_K")]
     pub temperature_k: Option<f64>,
+    /// Operating pressure in pascals (`[Pa]`).
     #[serde(rename = "pressure_Pa")]
     pub pressure_pa: Option<f64>,
+    /// Citation or identifier for the experimental measurement source.
     pub measurement_source: Option<String>,
+    /// Citation or identifier for the paired control experiment.
     pub paired_control_source: Option<String>,
 }
 
+/// Fail-closed validation outcome for [`ElectrochemicalConditions`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ElectrochemicalEvidenceResult {
+    /// Evidence classification (`"unknown"`, `"invalid"`, or `"measured_paired_control"`).
     pub status: String,
+    /// Names of required condition fields that were absent.
     pub missing: Vec<String>,
+    /// Echoed operating conditions evaluated by the contract.
     pub conditions: ElectrochemicalConditions,
+    /// Explanation when `status` is `"invalid"`.
     #[serde(default)]
     pub reason: Option<String>,
+    /// Assigned evidence tier when conditions pass all checks.
     #[serde(default)]
     pub evidence_level: Option<String>,
 }
 
+/// Load [`ElectrochemicalConditions`] from `ELECTROCHEMICAL_CONDITIONS_JSON`, or return defaults.
 pub fn conditions_from_environment() -> ElectrochemicalConditions {
     std::env::var("ELECTROCHEMICAL_CONDITIONS_JSON")
         .ok()
@@ -41,6 +60,7 @@ pub fn conditions_from_environment() -> ElectrochemicalConditions {
         .unwrap_or_default()
 }
 
+/// Evaluate fail-closed electrochemical evidence status for `conditions`.
 pub fn electrochemical_evidence(conditions: &ElectrochemicalConditions) -> ElectrochemicalEvidenceResult {
     let phase = conditions
         .electrolyte_phase

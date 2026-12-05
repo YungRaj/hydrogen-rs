@@ -2,20 +2,32 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Result of evaluating the supported Ni(111)/SiO2 filament closure authority gate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SupportedNiFilamentClosureGateResult {
+    /// Whether solids ranking authority is accepted across all gate checks.
     pub solids_ranking_authority_accepted: bool,
+    /// Whether the reference judge catalyst passed its baseline check.
     pub judge_ok: bool,
+    /// Plug-flow reactor conversion in the region of interest.
     pub pfr_roi_conversion: f64,
+    /// Packed-bed reactor conversion in the region of interest.
     pub pbr_roi_conversion: f64,
+    /// Fluidized-bed reactor conversion in the region of interest.
     pub fluidized_roi_conversion: f64,
+    /// Whether PFR conversion met `min_roi_conversion` with `judge_ok`.
     pub pfr_conversion_ok: bool,
+    /// Whether PBR conversion met `min_roi_conversion` with `judge_ok`.
     pub pbr_conversion_ok: bool,
+    /// Whether fluidized-bed conversion met `min_roi_conversion` with `judge_ok`.
     pub fluidized_conversion_ok: bool,
+    /// Whether Baker-Helveg carbon encapsulation criteria passed.
     pub baker_helveg_carbon_criteria_ok: bool,
+    /// Whether Ermakova-Takenaka joint yield-lifetime ROI criteria passed.
     pub ermakova_takenaka_joint_roi_ok: bool,
 }
 
+/// Evaluate the multi-reactor supported-Ni(111)/SiO2 filament closure gate.
 pub fn evaluate_supported_ni_filament_closure_gate(
     judge_ok: bool,
     pfr_x: f64,

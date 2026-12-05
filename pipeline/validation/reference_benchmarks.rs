@@ -2,6 +2,7 @@
 
 use crate::data_models::reference_validation::{ComputedObservation, ReferenceComparison, ReferenceObservation};
 
+/// Compare a [`ComputedObservation`] against a [`ReferenceObservation`] and return a [`ReferenceComparison`].
 pub fn compare_observation(
     reference: &ReferenceObservation,
     computed: &ComputedObservation,

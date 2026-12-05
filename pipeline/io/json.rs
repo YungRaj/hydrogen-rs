@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::io::Write as _;
 use std::path::Path;
 
+/// Pretty-print `payload` to a temporary file, sync to disk, and atomically rename to `path`.
 pub fn write_atomic_json<T: Serialize>(path: impl AsRef<Path>, payload: &T) -> std::io::Result<()> {
     let dest = path.as_ref();
     if let Some(parent) = dest.parent() {

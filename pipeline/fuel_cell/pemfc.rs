@@ -3,12 +3,18 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// Universal gas constant (`J / (mol * K)`).
 pub const R_GAS: f64 = 8.314462618;
+/// Faraday constant (`C / mol`).
 pub const F_CONST: f64 = 96485.33212;
+/// Lower heating value of hydrogen (`J / mol`).
 pub const H2_LHV_J_MOL: f64 = 241_800.0;
+/// Thermoneutral LHV-equivalent hydrogen cell voltage (`V`).
 pub const LHV_VOLTAGE_V: f64 = H2_LHV_J_MOL / (2.0 * F_CONST);
+/// Nominal rated cell voltage used to evaluate rated power (`V`).
 pub const RATED_VOLTAGE_V: f64 = 0.6;
 
+/// Returns the default ORR Tafel slope (`mV / dec`) for a catalyst material class.
 pub fn tafel_slope_by_class(material_class: &str) -> f64 {
     match material_class {
         "SolidCatalyst" => 65.0,
@@ -31,36 +37,66 @@ pub fn tafel_slope_by_class(material_class: &str) -> f64 {
     }
 }
 
+/// Operating conditions and material parameters for a 1D through-MEA PEMFC simulation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PEMFCConfig {
+    /// Cell operating temperature (`[K]`).
     pub t_k: f64,
+    /// Anode gas channel total pressure (`Pa`).
     pub p_anode_pa: f64,
+    /// Cathode gas channel total pressure (`Pa`).
     pub p_cathode_pa: f64,
+    /// Anode inlet relative humidity in `[0, 1]`.
     pub rh_anode: f64,
+    /// Cathode inlet relative humidity in `[0, 1]`.
     pub rh_cathode: f64,
+    /// Polymer electrolyte membrane identifier.
     pub membrane_name: String,
+    /// Membrane thickness (`m`).
     pub membrane_thickness_m: f64,
+    /// Reference membrane proton conductivity at 353.15 K and RH = 1 (`S / m`).
     pub membrane_conductivity_s_m: f64,
+    /// Cathode ORR catalyst identifier.
     pub cathode_catalyst: String,
+    /// Cathode PGM catalyst loading (`mg / cm2`).
     pub cathode_loading_mg_cm2: f64,
+    /// Cathode electrochemical roughness factor (`cm2_ECSA / cm2_geo`).
     pub cathode_roughness_factor: f64,
+    /// Cathode catalyst layer thickness (`m`).
     pub catalyst_layer_thickness_m: f64,
+    /// Cathode catalyst layer oxygen transport resistance (`s / m`).
     pub catalyst_layer_oxygen_resistance_s_m: f64,
+    /// Catalyst layer ionomer volume fraction.
     pub ionomer_fraction: f64,
+    /// Nominal ORR kinetic overpotential (`V`).
     pub orr_overpotential_v: f64,
+    /// ORR Tafel slope (`mV / dec`).
     pub orr_tafel_slope_mv_dec: f64,
+    /// Anode HOR catalyst identifier.
     pub anode_catalyst: String,
+    /// Anode PGM catalyst loading (`mg / cm2`).
     pub anode_loading_mg_cm2: f64,
+    /// Anode HOR exchange current density (`A / cm2`).
     pub hor_exchange_current_a_cm2: f64,
+    /// Anode hydrogen feed purity mole fraction in `(0, 1]`.
     pub hydrogen_purity: f64,
+    /// Carbon monoxide impurity concentration in hydrogen feed (`ppm`).
     pub co_ppm: f64,
+    /// Sulfur impurity concentration in hydrogen feed (`ppb`).
     pub sulfur_ppb: f64,
+    /// Parasitic hydrogen crossover current density (`A / cm2`).
     pub h2_crossover_current_a_cm2: f64,
+    /// Optional voltage degradation rate (`uV / h`).
     pub voltage_degradation_uv_h: Option<f64>,
+    /// Gas diffusion layer (GDL) thickness (`m`).
     pub gdl_thickness_m: f64,
+    /// Gas diffusion layer porosity in `(0, 1]`.
     pub gdl_porosity: f64,
+    /// Gas diffusion layer tortuosity factor.
     pub gdl_tortuosity: f64,
+    /// Maximum current density for polarization curve sweep (`A / cm2`).
     pub i_max_a_cm2: f64,
+    /// Number of current density points in the polarization curve (must be >= 2).
     pub n_points: usize,
 }
 
@@ -100,60 +136,93 @@ impl Default for PEMFCConfig {
     }
 }
 
+/// Polarization curve and performance metrics from a 1D PEMFC simulation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PEMFCResult {
+    /// Cathode catalyst identifier.
     pub cathode_catalyst: String,
+    /// Membrane identifier.
     pub membrane: String,
+    /// Cell operating temperature (`[K]`).
     #[serde(rename = "T_K")]
     pub t_k: f64,
+    /// Dry-gas Nernst open-circuit voltage (`V`).
     #[serde(rename = "OCV_V")]
     pub ocv_v: f64,
+    /// Humidified-gas Nernst open-circuit voltage (`V`).
     #[serde(rename = "OCV_wet_V")]
     pub ocv_wet_v: f64,
+    /// Effective membrane proton conductivity at nominal humidity (`S / m`).
     #[serde(rename = "effective_membrane_conductivity_S_m")]
     pub effective_membrane_conductivity_s_m: f64,
+    /// Total PGM catalyst loading across cathode and anode (`mg / cm2`).
     pub pgm_loading_mg_cm2: f64,
+    /// Peak electrical power density across the sweep (`W / cm2`).
     #[serde(rename = "peak_power_W_cm2")]
     pub peak_power_w_cm2: f64,
+    /// Current density at peak power (`A / cm2`).
     #[serde(rename = "peak_current_A_cm2")]
     pub peak_current_a_cm2: f64,
+    /// Cell voltage at peak power (`V`).
     #[serde(rename = "peak_voltage_V")]
     pub peak_voltage_v: f64,
+    /// Whether peak power occurred at the upper sweep bound `i_max_a_cm2`.
     pub peak_power_limited_by_sweep: bool,
+    /// LHV electrical efficiency at peak power.
     pub efficiency_at_peak: f64,
+    /// Heating-value basis used for efficiency calculations (`"LHV"`).
     pub efficiency_basis: String,
+    /// Multiplicative anode HOR exchange-current retention factor after impurity poisoning.
     pub hydrogen_impurity_factor: f64,
+    /// Total through-MEA oxygen mass-transport resistance (`s / m`).
     pub oxygen_transport_resistance_s_m: f64,
+    /// Optional voltage degradation rate (`uV / h`).
     #[serde(rename = "voltage_degradation_uV_h")]
     pub voltage_degradation_uv_h: Option<f64>,
+    /// Epistemic evidence classification label (`"modeled"`).
     pub evidence_level: String,
+    /// Whether experimental MEA validation is required.
     pub requires_mea_validation: bool,
+    /// Electrical power density at nominal rated voltage (`0.6 V`, `W / cm2`).
     #[serde(rename = "rated_power_W_cm2")]
     pub rated_power_w_cm2: Option<f64>,
+    /// Current density at nominal rated voltage (`0.6 V`, `A / cm2`).
     #[serde(rename = "rated_current_A_cm2")]
     pub rated_current_a_cm2: Option<f64>,
+    /// LHV electrical efficiency at nominal rated voltage.
     pub efficiency_at_rated: Option<f64>,
+    /// Mass-transport-limited cathode current density (`A / cm2`).
     #[serde(rename = "limiting_current_A_cm2")]
     pub limiting_current_a_cm2: f64,
+    /// Nominal total area-specific ohmic resistance (`ohm * cm2`).
     #[serde(rename = "R_ohmic_ohm_cm2")]
     pub r_ohmic_ohm_cm2: f64,
+    /// Configured ORR kinetic overpotential (`V`).
     #[serde(rename = "orr_overpotential_V")]
     pub orr_overpotential_v: f64,
+    /// Configured ORR Tafel slope (`mV / dec`).
     #[serde(rename = "tafel_slope_mV_dec")]
     pub tafel_slope_mv_dec: f64,
+    /// Simulated current density grid (`A / cm2`).
     pub current_density: Vec<f64>,
+    /// Simulated cell voltage curve (`V`).
     pub voltage: Vec<f64>,
+    /// Simulated power density curve (`W / cm2`).
     pub power_density: Vec<f64>,
 }
 
+/// Errors returned by PEMFC polarization simulations.
 #[derive(Debug, Error, PartialEq)]
 pub enum PEMFCError {
+    /// Hydrogen purity or impurity concentrations are outside valid bounds.
     #[error("invalid hydrogen impurity specification")]
     InvalidImpuritySpec,
+    /// Number of polarization grid points is less than 2.
     #[error("n_points must be at least 2")]
     InvalidGridPoints,
 }
 
+/// Computes water vapor saturation pressure (`Pa`) at temperature `t_k` (`[K]`) using Springer's correlation.
 pub fn water_saturation_pressure_pa(t_k: f64) -> f64 {
     let t_c = t_k - 273.15;
     let log10_p_atm =
@@ -161,6 +230,7 @@ pub fn water_saturation_pressure_pa(t_k: f64) -> f64 {
     10.0_f64.powf(log10_p_atm) * 101_325.0
 }
 
+/// Computes the dimensionless Springer membrane conductivity multiplier relative to 353.15 K and RH = 1.
 pub fn springer_conductivity_multiplier(t_k: f64, rh_anode: f64, rh_cathode: f64) -> f64 {
     let a_w = (0.5 * (rh_anode + rh_cathode)).clamp(0.0, 1.0);
     let lam = 0.043 + 17.81 * a_w - 39.85 * a_w.powi(2) + 36.0 * a_w.powi(3);
@@ -172,11 +242,13 @@ pub fn springer_conductivity_multiplier(t_k: f64, rh_anode: f64, rh_cathode: f64
     sigma_raw / sigma_ref
 }
 
+/// Computes the reversible Nernst potential (`V`) for H2/O2 at temperature `t_k` (`[K]`) and partial pressures (`atm`).
 pub fn nernst_voltage(t_k: f64, p_h2_atm: f64, p_o2_atm: f64) -> f64 {
     let e0 = 1.229 - 0.85e-3 * (t_k - 298.15);
     e0 + (R_GAS * t_k / (2.0 * F_CONST)) * (p_h2_atm * p_o2_atm.sqrt()).ln()
 }
 
+/// Computes cathode ORR activation overpotential (`V`) using a Butler-Volmer `asinh` form.
 pub fn cathode_activation_loss(j: f64, j0_cathode: f64, tafel_slope_v: f64) -> f64 {
     if j <= 0.0 || j0_cathode <= 0.0 {
         return 0.0;
@@ -185,15 +257,18 @@ pub fn cathode_activation_loss(j: f64, j0_cathode: f64, tafel_slope_v: f64) -> f
     b_natural * (j / (2.0 * j0_cathode)).asinh()
 }
 
+/// Computes anode HOR activation overpotential (`V`) using a symmetric Butler-Volmer `asinh` form.
 pub fn anode_activation_loss(j: f64, j0_anode: f64, t_k: f64) -> f64 {
     let alpha = 0.5;
     (R_GAS * t_k / (alpha * F_CONST)) * (j / (2.0 * j0_anode)).asinh()
 }
 
+/// Computes ohmic voltage loss (`V`) from current density (`A / cm2`) and area-specific resistance (`ohm * cm2`).
 pub fn ohmic_loss(j: f64, r_ohmic_ohm_cm2: f64) -> f64 {
     j * r_ohmic_ohm_cm2
 }
 
+/// Computes concentration/mass-transport voltage loss (`V`) relative to limiting current density `j_l` (`A / cm2`).
 pub fn mass_transport_loss(j: f64, j_l: f64, t_k: f64) -> f64 {
     if j <= 0.0 || j_l <= 0.0 {
         return 0.0;
@@ -202,6 +277,7 @@ pub fn mass_transport_loss(j: f64, j_l: f64, t_k: f64) -> f64 {
     -c * (1.0 - j / j_l).max(0.01).ln()
 }
 
+/// Computes total cathode oxygen transport resistance (`s / m`) through GDL and catalyst layer.
 pub fn oxygen_transport_resistance_s_m(config: &PEMFCConfig) -> f64 {
     let d_o2_bulk =
         2.1e-5 * (config.t_k / 293.15).powf(1.75) * (101_325.0 / config.p_cathode_pa);
@@ -209,6 +285,7 @@ pub fn oxygen_transport_resistance_s_m(config: &PEMFCConfig) -> f64 {
     config.gdl_thickness_m / d_o2_eff + config.catalyst_layer_oxygen_resistance_s_m
 }
 
+/// Computes cathode oxygen-transport limiting current density (`A / cm2`).
 pub fn compute_limiting_current(config: &PEMFCConfig) -> f64 {
     let x_o2 = 0.21;
     let c_o2 = x_o2 * config.p_cathode_pa / (R_GAS * config.t_k);
@@ -240,6 +317,7 @@ fn rated_point(j_array: &[f64], v_array: &[f64], voltage: f64) -> (Option<f64>, 
     (Some(current), Some(current * voltage), Some(voltage / LHV_VOLTAGE_V))
 }
 
+/// Runs a 1D through-MEA PEMFC polarization curve simulation and returns cell performance metrics.
 pub fn simulate_pemfc(config: &PEMFCConfig) -> Result<PEMFCResult, PEMFCError> {
     if config.hydrogen_purity <= 0.0
         || config.hydrogen_purity > 1.0

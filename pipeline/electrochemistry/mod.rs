@@ -1,3 +1,5 @@
+//! Electrochemical, kinetics, transport, and NTEC screening models.
+
 pub mod attribution;
 pub mod cantera_coupling;
 pub mod cell;

@@ -1,3 +1,5 @@
+//! Microbenchmark comparing pure-Rust pipeline stages against Python parity baselines.
+
 use hydrogen::economics::tea::{estimate_scenario_range, TEAOptions};
 use hydrogen::fuel_cell::stack::{
     couple_reactor_to_pemfc_stack, CoupledReactorInput, CouplingOptions,

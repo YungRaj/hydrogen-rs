@@ -3,8 +3,10 @@
 use crate::data_models::core::{PathwayModeName, ReactorTypeName};
 use thiserror::Error;
 
+/// Default pathway mode used when none is specified (`Thermocatalytic`).
 pub const DEFAULT_MODE: PathwayModeName = PathwayModeName::Thermocatalytic;
 
+/// Canonical ordered list of all supported methane-conversion pathway modes.
 pub const MODE_CHOICES: &[PathwayModeName] = &[
     PathwayModeName::Thermocatalytic,
     PathwayModeName::ThermocatalyticPfr,
@@ -15,9 +17,12 @@ pub const MODE_CHOICES: &[PathwayModeName] = &[
     PathwayModeName::Electrochemical,
 ];
 
+/// Standard screening temperature grid `[K]` for thermal pyrolysis reactors.
 pub const THERMAL_REACTOR_TEMPERATURES_K: &[f64] =
     &[773.15, 900.0, 923.15, 973.15, 1100.0, 1300.0];
+/// Standard screening temperature grid `[K]` for NTEC reactors.
 pub const NTEC_REACTOR_TEMPERATURES_K: &[f64] = &[423.15, 473.15];
+/// Standard screening temperature grid `[K]` for electrochemical reactors.
 pub const ELECTROCHEMICAL_REACTOR_TEMPERATURES_K: &[f64] = &[353.15, 823.15];
 
 const SOLID_CLASSES: &[&str] = &[
@@ -39,39 +44,58 @@ const SOLID_CLASSES: &[&str] = &[
 
 const MOLTEN_CLASSES: &[&str] = &["MoltenMetal"];
 
+/// Specification of a methane-conversion pathway mode and its permitted reactors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PathwayMode {
+    /// Canonical pathway mode identifier.
     pub name: PathwayModeName,
+    /// Reactor topologies associated with this pathway mode.
     pub reactor_types: &'static [ReactorTypeName],
+    /// Whether this mode requires a specialized multiphysics validation artifact.
     pub requires_specialized_validation: bool,
 }
 
+/// Metadata describing a reactor topology's physical domain and material compatibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReactorModel {
+    /// Reactor topology identifier.
     pub reactor_type: ReactorTypeName,
+    /// Physical bed or interfacial configuration label.
     pub bed_or_interface: &'static str,
+    /// Underlying Cantera reactor representation, if applicable.
     pub cantera_model: Option<&'static str>,
+    /// Reaction domain classification label.
     pub reaction_domain: &'static str,
+    /// Material classes compatible with this reactor, or `None` if unrestricted.
     pub compatible_material_classes: Option<&'static [&'static str]>,
+    /// Screening or validation fidelity tier label.
     pub fidelity: &'static str,
 }
 
+/// Errors raised when resolving or validating pathway modes and reactor lists.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ModeError {
+    /// Supplied pathway mode name is not recognized.
     #[error("unknown pathway mode {0:?}")]
     UnknownPathwayMode(String),
 
+    /// One or more supplied reactor type names are not recognized.
     #[error("unknown reactor type(s): {0:?}")]
     UnknownReactorTypes(Vec<String>),
 
+    /// Supplied reactor list is incompatible with the selected pathway mode.
     #[error("mode '{mode}' requires reactors {expected:?}, received {received:?}")]
     IncompatibleModeReactors {
+        /// Canonical name of the selected pathway mode.
         mode: &'static str,
+        /// Reactor types expected for `mode`.
         expected: &'static [ReactorTypeName],
+        /// Parsed reactor types that failed compatibility validation.
         received: Vec<ReactorTypeName>,
     },
 }
 
+/// Parse an optional mode string into its canonical [`PathwayMode`] specification.
 pub fn resolve_pathway_mode(mode: Option<&str>) -> Result<PathwayMode, ModeError> {
     let normalized = mode
         .map(str::trim)
@@ -85,6 +109,7 @@ pub fn resolve_pathway_mode(mode: Option<&str>) -> Result<PathwayMode, ModeError
     Ok(pathway_mode_spec(name))
 }
 
+/// Return the static [`PathwayMode`] specification for `name`.
 pub const fn pathway_mode_spec(name: PathwayModeName) -> PathwayMode {
     use ReactorTypeName::*;
     match name {
@@ -126,6 +151,7 @@ pub const fn pathway_mode_spec(name: PathwayModeName) -> PathwayMode {
     }
 }
 
+/// Return the static [`ReactorModel`] metadata for `reactor_type`.
 pub const fn reactor_model(reactor_type: ReactorTypeName) -> ReactorModel {
     match reactor_type {
         ReactorTypeName::PFR => ReactorModel {
@@ -179,6 +205,7 @@ pub const fn reactor_model(reactor_type: ReactorTypeName) -> ReactorModel {
     }
 }
 
+/// Return the standard screening temperature grid `[K]` for the given pathway mode.
 pub fn reactor_temperatures_for_mode(mode: Option<&str>) -> Result<&'static [f64], ModeError> {
     let resolved = resolve_pathway_mode(mode)?;
     Ok(match resolved.name {
@@ -188,12 +215,14 @@ pub fn reactor_temperatures_for_mode(mode: Option<&str>) -> Result<&'static [f64
     })
 }
 
+/// Return the slice of reactor topologies associated with the given pathway mode.
 pub fn reactor_types_for_mode(
     mode: Option<&str>,
 ) -> Result<&'static [ReactorTypeName], ModeError> {
     Ok(resolve_pathway_mode(mode)?.reactor_types)
 }
 
+/// Validate that `reactor_types` are known and compatible with `mode`.
 pub fn validate_mode_reactors(
     mode: Option<&str>,
     reactor_types: &[&str],
@@ -235,6 +264,7 @@ pub fn validate_mode_reactors(
     Ok(())
 }
 
+/// Check whether `material_class` is compatible with `reactor_type`, returning an optional reason.
 pub fn reactor_applicability(
     reactor_type: ReactorTypeName,
     material_class: Option<&str>,

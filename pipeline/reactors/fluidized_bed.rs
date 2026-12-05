@@ -3,6 +3,7 @@
 use crate::data_models::reactors::KuniiLevenspielExchangeMetrics;
 use crate::reactors::cantera_ffi::{run_fluidized_bed, CanteraFfiError, CanteraPfrResult};
 
+/// Compute Kunii-Levenspiel two-phase fluidized-bed bubble-emulsion exchange metrics.
 pub fn kunii_levenspiel_metrics(
     superficial_velocity_m_s: f64,
     u_mf_m_s: f64,
@@ -24,6 +25,7 @@ pub fn kunii_levenspiel_metrics(
     }
 }
 
+/// Simulate a fluidized-bed reactor via the Cantera C++ FFI bridge.
 pub fn simulate_fluidized_bed(
     mech_path: Option<&str>,
     temperature_k: f64,

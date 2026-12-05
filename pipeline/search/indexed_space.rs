@@ -4,22 +4,37 @@ use crate::search::design_space as ds;
 use crate::search::scope::GenomeElement;
 use thiserror::Error;
 
+/// Version tag for the canonical chemistry admissibility policy.
 pub const ADMISSIBILITY_POLICY_VERSION: &str = "canonical-chemistry-v1";
 
+/// Errors returned when indexing or partitioning the catalyst design space.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum IndexedSpaceError {
+    /// Material class name is not part of the registered design space.
     #[error("unknown material class {0:?}")]
     UnknownMaterialClass(String),
+    /// Per-class candidate index exceeded the class cardinality.
     #[error("{material_class} index {index} outside [0, {size})")]
     ClassIndexOutOfBounds {
+        /// Material class name.
         material_class: String,
+        /// Requested per-class index.
         index: u64,
+        /// Total cardinality of the material class.
         size: u64,
     },
+    /// Global candidate index exceeded the total design-space cardinality.
     #[error("global index {index} outside [0, {total})")]
-    GlobalIndexOutOfBounds { index: u64, total: u64 },
+    GlobalIndexOutOfBounds {
+        /// Requested global index.
+        index: u64,
+        /// Total number of candidates across all classes.
+        total: u64,
+    },
+    /// Shard bounds satisfy `start > stop` or `stop > total_size()`.
     #[error("invalid shard bounds")]
     InvalidShardBounds,
+    /// Worker sharding parameters are invalid.
     #[error("invalid worker assignment")]
     InvalidWorkerAssignment,
 }
@@ -63,6 +78,7 @@ fn decode_radix(mut index: u64, lengths: &[usize]) -> Vec<usize> {
     digits
 }
 
+/// Return the 20 uniformly spaced strain grid values over `SOLID_STRAIN_RANGE`.
 pub fn solid_strains() -> [f64; 20] {
     let lo = ds::SOLID_STRAIN_RANGE[0];
     let hi = ds::SOLID_STRAIN_RANGE[1];
@@ -73,6 +89,7 @@ pub fn solid_strains() -> [f64; 20] {
     out
 }
 
+/// Return the combinatorial size of `material_class`, or `None` if unknown.
 pub fn class_size(material_class: &str) -> Option<u64> {
     match material_class {
         "MoltenMetal" => Some(
@@ -174,6 +191,7 @@ pub fn class_size(material_class: &str) -> Option<u64> {
     }
 }
 
+/// Return the total number of encoded candidates across all 14 material classes.
 pub fn total_size() -> u64 {
     ds::ALL_MATERIAL_CLASSES
         .iter()
@@ -185,6 +203,7 @@ fn s(v: &str) -> GenomeElement {
     GenomeElement::Str(v.to_owned())
 }
 
+/// Deterministically decode the candidate genome at `index` within `material_class`.
 pub fn candidate_at_class(
     material_class: &str,
     index: u64,
@@ -508,6 +527,7 @@ pub fn candidate_at_class(
     Ok(genome)
 }
 
+/// Deterministically decode the candidate genome at `global_index` across all material classes.
 pub fn candidate_at(global_index: u64) -> Result<Vec<GenomeElement>, IndexedSpaceError> {
     let total = total_size();
     if global_index >= total {

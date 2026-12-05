@@ -4,6 +4,7 @@ use crate::data_models::core::ReactorTypeName;
 use crate::reactors::models::{dispatch_screening_reactor, ReactorDispatchResult};
 use crate::reactors::modes::reactor_temperatures_for_mode;
 
+/// Sweep `reactor_type` over the standard temperature grid for `mode` at fixed `e_act_ev` and `pressure_pa`.
 pub fn sweep_reactor_grid(
     mode: &str,
     reactor_type: ReactorTypeName,

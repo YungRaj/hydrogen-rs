@@ -7,25 +7,36 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+/// Manifest metadata indexing a published content-addressed transport surrogate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryManifest {
+    /// Registry manifest schema version.
     pub schema_version: u32,
+    /// Reactor pathway mode key (e.g., `"thermal"`).
     pub pathway_mode: String,
+    /// Reactor type identifier (e.g., `"Fluidized"` or `"MMBCR"`).
     pub reactor_type: String,
+    /// Canonical JSON SHA-256 digest of the published surrogate.
     pub model_sha256: String,
+    /// Filesystem path to the serialized surrogate artifact.
     pub model_path: String,
 }
 
+/// Errors raised when validating or publishing a transport surrogate to the registry.
 #[derive(Debug, Error)]
 pub enum RegistryError {
+    /// Surrogate validation failed prior to publication.
     #[error(transparent)]
     Surrogate(#[from] SurrogateError),
+    /// Filesystem I/O failure writing the surrogate or manifest.
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+    /// JSON serialization or canonical-hashing failure.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 }
 
+/// Validate and atomically publish `model` and its manifest under `root`.
 pub fn publish_surrogate(
     root: &Path,
     model: &TransportSurrogate,

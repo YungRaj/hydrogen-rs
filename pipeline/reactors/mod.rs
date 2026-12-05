@@ -1,3 +1,5 @@
+//! Reactor models, thermochemistry, Cantera FFI bridges, and parameter sweep modules.
+
 pub mod cantera_ffi;
 pub mod carbon_accounting;
 pub mod electrochemical_models;

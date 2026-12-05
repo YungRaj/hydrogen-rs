@@ -3,18 +3,24 @@
 use crate::electrochemistry::kinetics::{FARADAY_C_MOL, R_J_MOL_K};
 use thiserror::Error;
 
+/// Validation errors for first-tier electrolyte transport equations.
 #[derive(Debug, Error, PartialEq)]
 pub enum TransportError {
+    /// Electrode gap, conductivity, or area was non-positive.
     #[error("gap, conductivity, and area must be positive")]
     NonPositiveOhmicInputs,
+    /// Diffusivity, concentration, area, boundary layer, or electron count was non-positive.
     #[error("transport inputs must be positive")]
     NonPositiveLimitingInputs,
+    /// Limiting current, temperature, or electron count was non-positive.
     #[error("limiting current, temperature, and electrons are invalid")]
     InvalidConcentrationInputs,
+    /// Operating current lay outside `[0, I_lim)`.
     #[error("current must satisfy 0 <= I < I_lim")]
     CurrentOutOfRange,
 }
 
+/// Compute planar electrolyte ohmic resistance in ohms (`[Ohm]`).
 pub fn ohmic_resistance_ohm(
     gap_m: f64,
     conductivity_s_m: f64,
@@ -26,6 +32,7 @@ pub fn ohmic_resistance_ohm(
     Ok(gap_m / (conductivity_s_m * area_m2))
 }
 
+/// Compute mass-transfer limiting current in amperes (`[A]`).
 pub fn limiting_current_a(
     electrons: u32,
     diffusivity_m2_s: f64,
@@ -49,6 +56,7 @@ pub fn limiting_current_a(
         / boundary_layer_m)
 }
 
+/// Compute concentration overpotential in volts (`[V]`).
 pub fn concentration_overpotential_v(
     current_a: f64,
     limiting_current_a_value: f64,

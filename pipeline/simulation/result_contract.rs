@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+/// Version of the external multiphysics result contract schema.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// Return the required external solver stack for a pathway `mode`, or `None` if unknown.
 pub fn mode_solvers(mode: &str) -> Option<&'static [&'static str]> {
     match mode {
         "thermocatalytic" => Some(&["cantera", "openfoam"]),
@@ -17,6 +19,7 @@ pub fn mode_solvers(mode: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Return the required scalar output keys for `reactor_type`, or `None` if unknown.
 pub fn required_outputs(reactor_type: &str) -> Option<&'static [&'static str]> {
     match reactor_type {
         "Fluidized" => Some(&["gas_velocity_m_s", "u_mf_m_s", "bubble_fraction"]),
@@ -39,6 +42,7 @@ pub fn required_outputs(reactor_type: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Return the required conservation balance names for `reactor_type`, or `None` if unknown.
 pub fn required_balances(reactor_type: &str) -> Option<&'static [&'static str]> {
     match reactor_type {
         "Fluidized" | "MMBCR" => Some(&["mass", "carbon", "hydrogen", "energy"]),
@@ -48,33 +52,49 @@ pub fn required_balances(reactor_type: &str) -> Option<&'static [&'static str]> 
     }
 }
 
+/// Single mesh-refinement sample recording cell count and target observable value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeshPoint {
+    /// Number of computational mesh cells in this refinement level.
     pub cells: usize,
+    /// Target physical observable evaluated on this mesh.
     pub observable: f64,
 }
 
+/// Inlet and outlet totals used to evaluate a domain conservation residual.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConservationBudget {
+    /// Total conserved quantity entering the domain.
     pub inlet: f64,
+    /// Total conserved quantity leaving the domain.
     pub outlet: f64,
 }
 
+/// Input payload describing mesh-independence series and conservation budgets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConvergenceInput {
+    /// Ordered sequence of mesh refinement points from coarsest to finest.
     pub mesh_series: Vec<MeshPoint>,
+    /// Maximum allowed relative change between the two finest meshes.
     pub mesh_tolerance_relative: f64,
+    /// Conservation budgets keyed by balance name (e.g., `"mass"`, `"carbon"`).
     pub conservation_budgets: BTreeMap<String, ConservationBudget>,
 }
 
+/// Verification outcome for mesh independence and conservation balance residuals.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NumericsVerification {
+    /// Whether the mesh refinement study passed the relative change tolerance.
     pub mesh_independent: bool,
+    /// Relative change in the observable between the two finest meshes.
     pub mesh_relative_change: f64,
+    /// Relative conservation residuals keyed by balance name.
     pub conservation_relative_residuals: BTreeMap<String, f64>,
+    /// Whether all required conservation balances are present and within `1e-5`.
     pub conservation_satisfied: bool,
 }
 
+/// Verify mesh independence (at least 3 strictly finer meshes) and conservation residuals.
 pub fn verify_numerics(
     convergence: &ConvergenceInput,
     reactor_type: Option<&str>,
@@ -119,6 +139,7 @@ pub fn verify_numerics(
     }
 }
 
+/// Validate reactor-specific physical bounds and identities on scalar `outputs`, returning failed check names.
 pub fn verify_physical_outputs(
     reactor_type: &str,
     outputs: &BTreeMap<String, f64>,
@@ -191,12 +212,15 @@ pub fn verify_physical_outputs(
     failed
 }
 
+/// Errors arising from invalid or unsafe result contract inputs.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ContractError {
+    /// Candidate identifier contains path separators or traversal components.
     #[error("candidate_id is not a safe path component")]
     UnsafeCandidateId,
 }
 
+/// Build the canonical JSON artifact path under `root` after validating `candidate_id` as a safe filename component.
 pub fn artifact_path(
     root: impl AsRef<Path>,
     candidate_id: &str,

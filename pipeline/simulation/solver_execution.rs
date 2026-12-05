@@ -2,6 +2,7 @@
 
 use crate::data_models::quantum::SolverExecution;
 
+/// Build a default [`SolverExecution`] descriptor clamped to at least 1 MPI rank and 1 OpenMP thread.
 pub fn default_solver_execution(mpi_ranks: usize, omp_threads: usize) -> SolverExecution {
     SolverExecution {
         mpi_ranks: mpi_ranks.max(1),

@@ -2,6 +2,7 @@
 
 use crate::data_models::campaigns::{SixPointCriteriaStatus, SixPointReadinessStatus};
 
+/// Evaluate campaign readiness from `criteria` and `evidence_errors`, listing any missing gates.
 pub fn assess_campaign(
     criteria: SixPointCriteriaStatus,
     evidence_errors: Vec<String>,

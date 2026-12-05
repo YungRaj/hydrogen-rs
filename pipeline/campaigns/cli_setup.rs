@@ -2,6 +2,7 @@
 
 use crate::stages::orchestration::PipelineRunConfig;
 
+/// Return the default `PipelineRunConfig` for a thermocatalytic CH4 campaign at 1 atm.
 pub fn default_campaign_config() -> PipelineRunConfig {
     PipelineRunConfig {
         global_index: 0,

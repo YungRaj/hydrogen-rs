@@ -3,6 +3,7 @@
 use crate::data_models::core::ReactorTypeName;
 use crate::reactors::models::{dispatch_screening_reactor, ReactorDispatchResult};
 
+/// Evaluate a single candidate reactor operating point via screening dispatch.
 pub fn run_reactor_stage(
     reactor_type: ReactorTypeName,
     e_act_ev: f64,

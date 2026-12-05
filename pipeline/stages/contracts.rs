@@ -2,6 +2,7 @@
 
 use crate::data_models::stages::{DFTState, DiscoveryState, FuelCellState, ReactorBatchState};
 
+/// Verify that discovery, reactor, DFT, and fuel-cell stage states satisfy progression invariants.
 pub fn verify_stage_progression(
     disc: &DiscoveryState,
     reactor: &ReactorBatchState,

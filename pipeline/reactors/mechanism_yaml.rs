@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+/// Render a Cantera 3.0 YAML mechanism string for ideal-gas + catalytic surface phases.
 pub fn render_surface_mechanism_yaml(
     catalyst_name: &str,
     e_act_ev: f64,
@@ -113,6 +114,7 @@ surface-reactions:
     out
 }
 
+/// Render and write a Cantera 3.0 surface mechanism YAML file to `path`.
 pub fn write_surface_mechanism_yaml(
     path: &Path,
     catalyst_name: &str,

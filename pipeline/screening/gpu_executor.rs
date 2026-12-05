@@ -2,6 +2,7 @@
 
 use rayon::prelude::*;
 
+/// Execute `f` in parallel across `items` using `rayon` and collect the results in order.
 pub fn execute_parallel<T, R, F>(items: &[T], f: F) -> Vec<R>
 where
     T: Sync,

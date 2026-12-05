@@ -5,6 +5,7 @@ use crate::screening::structure_builders::Structure;
 use crate::validation::qe_workflows::{run_pw_x, QEConfig};
 use std::path::Path;
 
+/// Run Quantum ESPRESSO `pw.x` over `structures` under `work_root` and summarize convergence counts.
 pub fn run_dft_stage(
     pw_executable: &str,
     work_root: &Path,

@@ -5,6 +5,7 @@ use crate::screening::structure_builders::{default_magmom, Structure};
 use crate::validation::qe_workflows::{run_pw_x, QEConfig};
 use std::path::Path;
 
+/// Execute Quantum ESPRESSO `pw.x` on `structure` in `work_dir` and package the outcome as a [`DFTResult`].
 pub fn validate_candidate_dft(
     pw_executable: &str,
     work_dir: &Path,

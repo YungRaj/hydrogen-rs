@@ -4,6 +4,7 @@ use crate::data_models::core::ReactorTypeName;
 use crate::reactors::models::ReactorDispatchResult;
 use crate::reactors::reactor_core::sweep_reactor_grid;
 
+/// Sweep a reactor over all activation barriers in `barriers_ev` and mode temperatures.
 pub fn run_parameter_sweep(
     mode: &str,
     reactor_type: ReactorTypeName,

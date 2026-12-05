@@ -5,6 +5,7 @@ use crate::data_models::stages::ReactorBatchState;
 use crate::reactors::models::ReactorDispatchResult;
 use crate::reactors::reactor_core::sweep_reactor_grid;
 
+/// Sweep reactor operating grids across `barriers_ev` (`[eV]`) and aggregate batch statistics.
 pub fn run_reactor_batch_stage(
     mode: &str,
     reactor_type: ReactorTypeName,

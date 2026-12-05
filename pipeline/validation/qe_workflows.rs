@@ -7,19 +7,31 @@ use std::path::Path;
 use std::process::Command;
 use thiserror::Error;
 
+/// Conversion factor from Rydberg (`[Ry]`) to electronvolt (`[eV]`).
 pub const RY_TO_EV: f64 = 13.605693122994;
 
+/// Configuration parameters for generating Quantum ESPRESSO `pw.x` input decks.
 #[derive(Debug, Clone)]
 pub struct QEConfig {
+    /// QE calculation mode (e.g., `"scf"`, `"relax"`).
     pub calculation: String,
+    /// Prefix used for scratch and wavefunction files.
     pub prefix: String,
+    /// Plane-wave kinetic energy cutoff for wavefunctions in `[Ry]`.
     pub ecutwfc_ry: f64,
+    /// Kinetic energy cutoff for charge density and potential in `[Ry]`.
     pub ecutrho_ry: f64,
+    /// Marzari-Vanderbilt smearing width in `[Ry]`.
     pub degauss_ry: f64,
+    /// Monkhorst-Pack k-point grid dimensions `[kx, ky, kz]`.
     pub k_points: [usize; 3],
+    /// Directory containing UPF pseudopotential files.
     pub pseudo_dir: String,
+    /// Spin polarization flag (`1` for non-spin-polarized, `2` for collinear spin-polarized).
     pub nspin: u8,
+    /// Self-consistent field convergence threshold in `[Ry]`.
     pub conv_thr: f64,
+    /// SCF charge-density mixing factor.
     pub mixing_beta: f64,
 }
 
@@ -72,23 +84,38 @@ impl Default for QEConfig {
     }
 }
 
+/// Parsed convergence flags and energies extracted from Quantum ESPRESSO `pw.x` stdout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QEParseResult {
+    /// Whether electronic SCF convergence was reported.
     pub converged: bool,
+    /// Whether `JOB DONE.` was observed in output.
     pub job_done: bool,
+    /// Final total energy in `[Ry]`, if present.
     pub total_energy_ry: Option<f64>,
+    /// Final total energy converted to `[eV]`, if present.
     pub total_energy_ev: Option<f64>,
+    /// Fermi energy in `[eV]`, if present.
     pub fermi_energy_ev: Option<f64>,
 }
 
+/// Errors returned when preparing or executing Quantum ESPRESSO `pw.x` jobs.
 #[derive(Debug, Error)]
 pub enum QEError {
+    /// Filesystem or subprocess I/O failure.
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+    /// `pw.x` process exited with a non-zero exit status.
     #[error("pw.x exited with code {code}: {stderr}")]
-    ExecutionFailed { code: i32, stderr: String },
+    ExecutionFailed {
+        /// Process exit code (or `-1` if unavailable).
+        code: i32,
+        /// Standard error output captured from `pw.x`.
+        stderr: String,
+    },
 }
 
+/// Return the standard atomic mass in `[amu]` for chemical `symbol` (defaulting to `50.0` if unlisted).
 pub fn atomic_mass_amu(symbol: &str) -> f64 {
     match symbol {
         "H" => 1.008,

@@ -4,6 +4,7 @@ use crate::search::design_space::ALL_MATERIAL_CLASSES;
 use crate::search::exhaustive_search::{sweep_shard_parallel, ScoredCandidate};
 use crate::search::indexed_space::{class_size, IndexedSpaceError};
 
+/// Sweep up to `samples_per_class` candidates per material class and return the top `top_k` Pareto-ranked results.
 pub fn run_branch_search(
     samples_per_class: u64,
     top_k: usize,

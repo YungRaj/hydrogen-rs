@@ -3,14 +3,20 @@
 use crate::fuel_cell::pemfc::{simulate_pemfc, tafel_slope_by_class, PEMFCConfig, PEMFCError, PEMFCResult};
 use serde::{Deserialize, Serialize};
 
+/// Proton-exchange membrane specification for PEMFC cathode screening.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MembraneSpec {
+    /// Commercial or standard membrane identifier.
     pub name: &'static str,
+    /// Membrane thickness `[um]`.
     pub thickness_um: f64,
+    /// Proton conductivity `[S/cm]`.
     pub conductivity_s_cm: f64,
+    /// Estimated membrane areal cost `[USD/cm^2]`.
     pub cost_usd_cm2: f64,
 }
 
+/// Registered baseline proton-exchange membranes evaluated during cathode screening.
 pub const MEMBRANE_TYPES: &[MembraneSpec] = &[
     MembraneSpec { name: "Nafion_211", thickness_um: 25.4, conductivity_s_cm: 0.10, cost_usd_cm2: 0.020 },
     MembraneSpec { name: "Nafion_212", thickness_um: 50.8, conductivity_s_cm: 0.10, cost_usd_cm2: 0.025 },
@@ -18,6 +24,7 @@ pub const MEMBRANE_TYPES: &[MembraneSpec] = &[
     MembraneSpec { name: "Aquivion_E87", thickness_um: 30.0, conductivity_s_cm: 0.14, cost_usd_cm2: 0.025 },
 ];
 
+/// Simulate `cathode_name` with ORR overpotential `orr_eta_v` `[V]` across all `MEMBRANE_TYPES`.
 pub fn screen_cathode_across_membranes(
     cathode_name: &str,
     orr_eta_v: f64,

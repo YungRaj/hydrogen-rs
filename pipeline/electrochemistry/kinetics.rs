@@ -2,22 +2,31 @@
 
 use thiserror::Error;
 
+/// Faraday constant in coulombs per mole (`[C/mol]`).
 pub const FARADAY_C_MOL: f64 = 96485.33212;
+/// Boltzmann constant in electronvolts per kelvin (`[eV/K]`).
 pub const K_B_EV_K: f64 = 8.617333262e-5;
+/// Universal gas constant in joules per mole-kelvin (`[J/(mol*K)]`).
 pub const R_J_MOL_K: f64 = 8.314462618;
 
+/// Validation errors for electrochemical kinetic rate expressions.
 #[derive(Debug, Error, PartialEq)]
 pub enum KineticsError {
+    /// Reference current density or temperature was non-positive.
     #[error("reference current and temperature must be positive")]
     NonPositiveReferenceOrTemp,
+    /// Adsorption or binding descriptor value was non-finite.
     #[error("descriptor values must be finite")]
     NonFiniteDescriptor,
+    /// Exchange current, temperature, or electron count was invalid.
     #[error("current, temperature, and electron count are invalid")]
     InvalidButlerVolmerInputs,
+    /// Charge-transfer symmetry factor was outside the open interval `(0, 1)`.
     #[error("symmetry_factor must lie strictly between zero and one")]
     InvalidSymmetryFactor,
 }
 
+/// Compute volcano-scaled exchange current density in `[A/cm^2]`.
 pub fn exchange_current_density(
     descriptor_ev: f64,
     optimum_ev: f64,
@@ -33,6 +42,7 @@ pub fn exchange_current_density(
     Ok(reference_a_cm2 * (-(descriptor_ev - optimum_ev).abs() / (K_B_EV_K * temperature_k)).exp())
 }
 
+/// Compute net Butler-Volmer current density in `[A/cm^2]`.
 pub fn butler_volmer_current_density(
     exchange_current_a_cm2: f64,
     overpotential_v: f64,

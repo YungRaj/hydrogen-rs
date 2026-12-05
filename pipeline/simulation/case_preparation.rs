@@ -4,6 +4,7 @@ use crate::data_models::artifacts::PhysicalCaseDocument;
 use crate::io::json::write_atomic_json;
 use std::path::{Path, PathBuf};
 
+/// Create `case_dir` if missing and write `physical_case.json` inside it, returning the written path.
 pub fn prepare_case_directory(
     case_dir: &Path,
     physical_case: &PhysicalCaseDocument,

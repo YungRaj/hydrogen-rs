@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use thiserror::Error;
 
+/// Supported document schema version for serialized [`TransportSurrogate`] artifacts.
 pub const MODEL_SCHEMA_VERSION: u32 = 1;
 
+/// Return the canonical transport closure target names for a given reactor type.
 pub fn transport_closure_targets(reactor_type: &str) -> Option<&'static [&'static str]> {
     match reactor_type {
         "Fluidized" => Some(&["gas_velocity_m_s", "u_mf_m_s", "bubble_fraction"]),
@@ -14,6 +16,7 @@ pub fn transport_closure_targets(reactor_type: &str) -> Option<&'static [&'stati
     }
 }
 
+/// Verify that predicted transport closure values satisfy reactor-specific physical bounds.
 pub fn physical_closure(
     reactor: &str,
     predictions: &BTreeMap<String, f64>,
@@ -65,56 +68,90 @@ pub fn physical_closure(
     }
 }
 
+/// Validated ensemble surrogate model for reactor transport closure predictions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransportSurrogate {
+    /// Surrogate document schema version.
     pub schema_version: u32,
+    /// Pathway mode identifier for this surrogate.
     pub pathway_mode: String,
+    /// Reactor type identifier (e.g., `"Fluidized"` or `"MMBCR"`).
     pub reactor_type: String,
+    /// Ordered input feature names expected at inference time.
     pub feature_names: Vec<String>,
+    /// Ordered transport closure target names produced by the model.
     pub target_names: Vec<String>,
+    /// Per-feature standardization centers (training means).
     pub center: Vec<f64>,
+    /// Per-feature standardization scales (positive standard deviations).
     pub scale: Vec<f64>,
+    /// Minimum training domain value per feature.
     pub feature_min: Vec<f64>,
+    /// Maximum training domain value per feature.
     pub feature_max: Vec<f64>,
+    /// Ensemble regression coefficients indexed as `[member][design_term][target]`.
     pub coefficients: Vec<Vec<Vec<f64>>>,
+    /// Holdout validation RMSE per target.
     pub validation_rmse: Vec<f64>,
+    /// Maximum allowable ensemble 1-sigma uncertainty per target.
     pub uncertainty_limits: Vec<f64>,
+    /// Unique identifiers of cases used for training.
     pub training_case_ids: Vec<String>,
+    /// Unique identifiers of disjoint cases used for validation.
     pub validation_case_ids: Vec<String>,
+    /// Authorized model scope (must be `"transport_closure_only"`).
     pub scope: String,
+    /// Guard flag prohibiting direct candidate exclusion by surrogate outputs.
     pub candidate_exclusion_authorized: bool,
 }
 
+/// Inference output and fail-closed usability decision from [`TransportSurrogate::predict`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransportPrediction {
+    /// Whether the surrogate prediction passed all domain, uncertainty, and physics checks.
     pub usable: bool,
+    /// Routing decision (`"surrogate_closure"` or `"full_physics_required"`).
     pub decision: String,
+    /// Rejection reason code when `usable` is `false`.
     pub reason: Option<String>,
+    /// Mean predicted target values keyed by target name, if schema matched.
     pub predictions: Option<BTreeMap<String, f64>>,
+    /// Ensemble 1-sigma standard deviation keyed by target name, if schema matched.
     pub uncertainty_1sigma: Option<BTreeMap<String, f64>>,
+    /// Validation RMSE keyed by target name, if schema matched.
     pub validation_rmse: Option<BTreeMap<String, f64>>,
+    /// Always `false`; surrogate predictions never authorize candidate exclusion.
     pub candidate_exclusion_authorized: bool,
 }
 
+/// Structural and physical-metadata validation errors for [`TransportSurrogate`].
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SurrogateError {
+    /// Pathway mode or reactor type string was empty.
     #[error("transport surrogate identity is required")]
     MissingIdentity,
+    /// Feature or target names were empty or contained duplicates.
     #[error("model feature and target schemas must be nonempty and unique")]
     InvalidSchema,
+    /// Target list included names unsupported for the declared reactor type.
     #[error("serialized model contains unsupported transport targets")]
     UnsupportedTargets,
+    /// Parameter vector or coefficient tensor had mismatched length or non-finite entries.
     #[error("model {0} has an invalid shape or value")]
     InvalidArray(&'static str),
+    /// Scales, feature bounds, RMSEs, or uncertainty limits violated physical constraints.
     #[error("model scales, domains, and errors must be physical")]
     NonPhysicalMetadata,
+    /// Training and validation case sets were empty, duplicated, or overlapping.
     #[error("model case identities must be unique and split-disjoint")]
     InvalidCaseSplit,
+    /// Schema version, scope, or candidate-exclusion flag was unsupported.
     #[error("unsupported surrogate document header")]
     UnsupportedDocument,
 }
 
 impl TransportSurrogate {
+    /// Validate surrogate schema, dimensions, physical metadata, and train/validation split.
     pub fn validate(&self) -> Result<(), SurrogateError> {
         if self.schema_version != MODEL_SCHEMA_VERSION
             || self.scope != "transport_closure_only"
@@ -191,6 +228,7 @@ impl TransportSurrogate {
         Ok(())
     }
 
+    /// Evaluate the ensemble surrogate on `features` with domain, uncertainty, and physics guards.
     pub fn predict(&self, features: &BTreeMap<String, f64>) -> TransportPrediction {
         let fail = |reason: &str| TransportPrediction {
             usable: false,

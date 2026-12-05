@@ -2,10 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Application identifier for turquoise methane pyrolysis.
 pub const APPLICATION_PYROLYSIS: &str = "turquoise_pyrolysis";
+/// Application identifier for PEM fuel cell cathode ORR catalysis.
 pub const APPLICATION_PEMFC: &str = "pemfc_cathode";
+/// Minimum operating temperature `[K]` for the turquoise pyrolysis regime.
 pub const TURQUOISE_PYROLYSIS_MIN_T_K: f64 = 700.0;
 
+/// Material classes directly realizable as solid PEMFC cathode catalyst layers.
 pub const DIRECT_PEMFC_CATHODE_CLASSES: &[&str] = &[
     "SolidCatalyst",
     "HEA",
@@ -21,8 +25,10 @@ pub const DIRECT_PEMFC_CATHODE_CLASSES: &[&str] = &[
     "MXene",
 ];
 
+/// Material classes excluded from direct PEMFC cathode catalyst-layer screening.
 pub const OUT_OF_SCOPE_PEMFC_CATHODE_CLASSES: &[&str] = &["MetalHydride", "MoltenMetal"];
 
+/// Material classes eligible for the slab coking index descriptor (`ΔE_C - 2ΔE_H`).
 pub const SLAB_COKING_INDEX_CLASSES: &[&str] = &[
     "SolidCatalyst",
     "HEA",
@@ -40,11 +46,15 @@ pub const SLAB_COKING_INDEX_CLASSES: &[&str] = &[
     "SupportedNanoparticle",
 ];
 
+/// Material classes without a solid slab where the slab coking index does not apply.
 pub const OUT_OF_SCOPE_SLAB_COKING_CLASSES: &[&str] = &["MoltenMetal"];
+/// Material classes exempt from per-class validation batch quotas.
 pub const VALIDATION_QUOTA_EXEMPT_CLASSES: &[&str] = &["MetalHydride"];
+/// Material classes whose encoded phases do not survive turquoise pyrolysis conditions.
 pub const OUT_OF_SCOPE_TURQUOISE_PYROLYSIS_CLASSES: &[&str] =
     &["MetalHydride", "MOF", "COF", "MXene", "Perovskite"];
 
+/// Host metals and their melting points `[K]` that may liquefy under operating temperatures.
 pub const LOW_MELTING_HOST_METALS_K: &[(&str, f64)] = &[
     ("Ga", 302.9),
     ("In", 429.8),
@@ -64,27 +74,36 @@ pub const LOW_MELTING_HOST_METALS_K: &[(&str, f64)] = &[
     ("Pr", 1208.0),
 ];
 
+/// Elements that volatilize or form toxic hydrides at methane pyrolysis temperatures.
 pub const PYROLYSIS_VOLATILE_ELEMENTS: &[&str] = &[
     "Zn", "Te", "Cd", "Hg", "Se", "As", "Br", "Cl", "F", "I", "Li", "Na", "K", "Rb", "Cs",
 ];
 
+/// Single-atom metals prone to demetallation and volatilization under reducing pyrolysis conditions.
 pub const PYROLYSIS_DEMETALLATING_SINGLE_ATOMS: &[&str] =
     &["Zn", "Cd", "Hg", "Ga", "In", "Tl", "Pb", "Bi"];
 
 const SAC_DESORBING_AXIAL_LIGANDS: &[&str] =
     &["CO", "NO", "CN", "OH", "OOH", "SH", "NH2", "H2O", "py"];
 
+/// Physical admissibility classification from ADR 0001 scope checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScopeStatus {
+    /// Candidate is physically plausible within the target application regime.
     Candidate,
+    /// Candidate is excluded due to phase instability, melting, or volatilization.
     OutOfScope,
+    /// Applicability could not be determined (e.g., unrecognized class or application).
     Unknown,
 }
 
+/// Outcome of an application-specific physical scope evaluation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopeResult {
+    /// Classification status for the candidate genome.
     pub status: ScopeStatus,
+    /// Human-readable explanation when `status` is `OutOfScope` or `Unknown`.
     pub reason: Option<String>,
 }
 
@@ -115,15 +134,22 @@ impl ScopeResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum GenomeElement {
+    /// String token (e.g., material class, element symbol, facet, or support).
     Str(String),
+    /// Signed 64-bit integer parameter (e.g., temperature `[K]` or loading `[ppm]`).
     Int(i64),
+    /// Floating-point parameter (e.g., strain, fraction, or pore size).
     Float(f64),
+    /// Boolean flag.
     Bool(bool),
+    /// Nested list of genome elements (e.g., dopants or HEA components).
     List(Vec<GenomeElement>),
+    /// Null / absent value.
     Null,
 }
 
 impl GenomeElement {
+    /// Convert the element to a string representation, returning `""` for lists and `"None"` for null.
     pub fn as_str_lossy(&self) -> String {
         match self {
             Self::Str(s) => s.clone(),
@@ -135,6 +161,7 @@ impl GenomeElement {
         }
     }
 
+    /// Extract the numeric value as `f64` when the element is `Int` or `Float`.
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Self::Int(i) => Some(*i as f64),
@@ -143,6 +170,7 @@ impl GenomeElement {
         }
     }
 
+    /// Extract the numeric value as `i64` when the element is `Int` or `Float`.
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             Self::Int(i) => Some(*i),
@@ -180,6 +208,7 @@ fn pyrolysis_class_status(material_class: &str) -> Option<&'static str> {
     }
 }
 
+/// Evaluate whether `genome` is within scope for PEMFC cathode ORR catalysis.
 pub fn pemfc_cathode_scope(genome: &[GenomeElement]) -> ScopeResult {
     let material_class = genome.first().map(GenomeElement::as_str_lossy).unwrap_or_default();
     if OUT_OF_SCOPE_PEMFC_CATHODE_CLASSES.contains(&material_class.as_str()) {
@@ -207,6 +236,7 @@ pub fn pemfc_cathode_scope(genome: &[GenomeElement]) -> ScopeResult {
     ScopeResult::candidate()
 }
 
+/// Evaluate whether `genome` supports the solid-slab coking index descriptor.
 pub fn slab_coking_index_scope(genome: &[GenomeElement]) -> ScopeResult {
     let Some(first) = genome.first() else {
         return ScopeResult::unknown("unrecognized material class");
@@ -223,6 +253,7 @@ pub fn slab_coking_index_scope(genome: &[GenomeElement]) -> ScopeResult {
     ScopeResult::candidate()
 }
 
+/// Check whether `genome` remains phase-stable at temperature `t_k` `[K]` for `application`.
 pub fn phase_stable_at_application_t(
     genome: &[GenomeElement],
     t_k: Option<f64>,
@@ -418,6 +449,7 @@ pub fn phase_stable_at_application_t(
     ScopeResult::candidate()
 }
 
+/// Return `true` if `material_class` participates in per-class validation quota reservation.
 pub fn is_validation_quota_class(material_class: &str, application: Option<&str>) -> bool {
     if VALIDATION_QUOTA_EXEMPT_CLASSES.contains(&material_class) {
         return false;
@@ -433,6 +465,7 @@ pub fn is_validation_quota_class(material_class: &str, application: Option<&str>
     }
 }
 
+/// Count how many classes in `material_classes` are eligible for validation quotas under `application`.
 pub fn validation_quota_class_count(
     material_classes: &[&str],
     application: Option<&str>,

@@ -9,14 +9,18 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use thiserror::Error;
 
+/// Errors produced while writing or hashing Cantera coupling exchange artifacts.
 #[derive(Debug, Error)]
 pub enum CanteraCouplingError {
+    /// Filesystem I/O failure while persisting feedback JSON.
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+    /// Serialization or canonical-hashing failure.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 }
 
+/// Persist an interface exchange feedback step and compute its relative residual.
 pub fn exchange_interface_step(
     case_dir: &Path,
     candidate_id: &str,

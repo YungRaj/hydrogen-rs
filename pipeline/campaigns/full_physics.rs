@@ -4,6 +4,7 @@ use crate::data_models::multifidelity::DesignedCase;
 use crate::simulation::external_runner::{run_external_solver, RunnerError};
 use std::path::Path;
 
+/// Execute an external full-physics solver for `case` and report whether it succeeded.
 pub fn execute_designed_case(
     executable: &str,
     case: &DesignedCase,

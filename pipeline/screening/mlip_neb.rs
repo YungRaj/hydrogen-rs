@@ -2,14 +2,20 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Summary of an elastic-band (NEB) transition-state barrier evaluation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MlipNebSummary {
+    /// Whether the NEB barrier evaluation converged.
     pub converged: bool,
+    /// Forward activation barrier relative to the initial state `[eV]`.
     pub forward_barrier_ev: f64,
+    /// Reverse activation barrier relative to the final state `[eV]`.
     pub reverse_barrier_ev: f64,
+    /// Identifier of the NEB evaluation backend.
     pub backend: String,
 }
 
+/// Compute forward and reverse NEB barriers `[eV]` from a discrete image energy profile (`len >= 3`).
 pub fn interpolate_neb_barrier(energies_ev: &[f64]) -> Option<MlipNebSummary> {
     if energies_ev.len() < 3 || energies_ev.iter().any(|e| !e.is_finite()) {
         return None;

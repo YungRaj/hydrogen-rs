@@ -6,6 +6,7 @@ use crate::search::exhaustive_search::ScoredCandidate;
 use crate::search::indexed_space::IndexedSpaceError;
 use std::collections::BTreeMap;
 
+/// Run parallel branch search across all 14 material classes, returning discovery state and top `top_k` candidates.
 pub fn run_discovery_stage(
     samples_per_class: u64,
     top_k: usize,

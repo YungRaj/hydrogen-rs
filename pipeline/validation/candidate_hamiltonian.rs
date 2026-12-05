@@ -2,15 +2,22 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Active-space Hamiltonian specification for a catalyst transition-state VQE run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateHamiltonianSpec {
+    /// Name of the catalyst candidate.
     pub catalyst_name: String,
+    /// Number of spin-orbital qubits in the active space.
     pub n_qubits: usize,
+    /// Number of active-space electrons.
     pub n_electrons: usize,
+    /// Gaussian basis set identifier (e.g., `"def2-svp"`).
     pub basis: String,
+    /// Target reaction pathway label.
     pub reaction_type: String,
 }
 
+/// Construct a [`CandidateHamiltonianSpec`] with `n_qubits` clamped to at least 4 and `"def2-svp"` basis.
 pub fn build_candidate_hamiltonian_spec(
     catalyst_name: &str,
     n_qubits: usize,

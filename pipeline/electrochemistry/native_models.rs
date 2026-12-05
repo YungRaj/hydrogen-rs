@@ -7,29 +7,46 @@ use crate::electrochemistry::ntec_mechanics::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// Standard enthalpy of methane pyrolysis in joules per mole (`[J/mol]`).
 pub const CH4_PYROLYSIS_DELTA_H_J_MOL: f64 = 74850.0;
+/// Standard entropy of methane pyrolysis in joules per mole-kelvin (`[J/(mol*K)]`).
 pub const CH4_PYROLYSIS_DELTA_S_J_MOL_K: f64 = 80.6;
+/// Molar mass of molecular hydrogen (`H2`) in kilograms per mole (`[kg/mol]`).
 pub const MOLAR_MASS_H2_KG_MOL: f64 = 0.00201588;
+/// Molar mass of two moles of `H2` produced per mole of `CH4` (`[kg/mol]`).
 pub const MOLAR_MASS_2H2_KG_MOL: f64 = 0.00403188;
 
+/// Compute thermodynamic reversible voltage in volts (`[V]`) for turquoise methane pyrolysis.
 pub fn turquoise_reversible_voltage_v(temperature_k: f64, electrons: u32) -> f64 {
     let n_e = electrons.max(1) as f64;
     let delta_g_j_mol = CH4_PYROLYSIS_DELTA_H_J_MOL - temperature_k * CH4_PYROLYSIS_DELTA_S_J_MOL_K;
     delta_g_j_mol / (n_e * FARADAY_C_MOL)
 }
 
+/// Operating conditions for coupled NTEC screening evaluation.
 #[derive(Debug, Clone, Copy)]
 pub struct CoupledNtecConditions {
+    /// Baseline catalytic activation energy in electronvolts (`[eV]`).
     pub e_act_ev: f64,
+    /// Reactor operating temperature in kelvin (`[K]`).
     pub temperature_k: f64,
+    /// Reactor operating pressure in pascals (`[Pa]`).
     pub pressure_pa: f64,
+    /// Active gas-liquid interfacial area in square meters (`[m^2]`).
     pub interface_area_m2: f64,
+    /// Effective boundary film thickness in meters (`[m]`).
     pub film_thickness_m: f64,
+    /// Methane diffusivity in the liquid medium (`[m^2/s]`).
     pub diffusivity_m2_s: f64,
+    /// Henry's law solubility constant (`[mol/(m^3*Pa)]`).
     pub henry_mol_m3_pa: f64,
+    /// Wall shear rate in inverse seconds (`[1/s]`).
     pub shear_rate_s: f64,
+    /// Field-induced activation barrier reduction in electronvolts (`[eV]`).
     pub field_barrier_reduction_ev: f64,
+    /// Molar methane feed rate (`[mol/s]`).
     pub ch4_feed_mol_s: f64,
+    /// Dynamic viscosity of the liquid medium (`[Pa*s]`).
     pub liquid_viscosity_pa_s: f64,
 }
 
@@ -51,39 +68,59 @@ impl Default for CoupledNtecConditions {
     }
 }
 
+/// Coupled NTEC screening metrics returned by [`coupled_ntec_operating_point`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoupledNtecResult {
+    /// Execution status indicator (e.g., `"complete"`).
     pub status: String,
+    /// Particle collision frequency per unit volume (`[1/(m^3*s)]`).
     pub collision_events_per_volume_s: f64,
+    /// Characteristic particle impact energy in joules (`[J]`).
     #[serde(rename = "impact_energy_J")]
     pub impact_energy_j: f64,
+    /// Probability of carbon detachment per collision in `[0, 1]`.
     pub detachment_probability: f64,
+    /// Effective carbon surface regeneration rate constant (`[1/s]`).
     pub carbon_regeneration_rate_1_s: f64,
+    /// Fractional methane conversion in `[0, 1]`.
     #[serde(rename = "CH4_conversion")]
     pub ch4_conversion: f64,
+    /// Molar selectivity toward hydrogen in `[0, 1]`.
     #[serde(rename = "H2_selectivity")]
     pub h2_selectivity: f64,
+    /// Molar selectivity toward solid carbon in `[0, 1]`.
     #[serde(rename = "solid_C_selectivity")]
     pub solid_c_selectivity: f64,
+    /// Carbon detachment probability duplicate metric for schema compatibility.
     pub carbon_detachment_probability: f64,
+    /// Qualitative detachment regime (`"detaching"` or `"fouling"`).
     pub detachment_regime: String,
+    /// Arrhenius rate enhancement factor from interfacial electric field.
     pub field_rate_enhancement: f64,
+    /// Nominal interfacial surface charge density (`[C/m^2]`).
     #[serde(rename = "interface_charge_C_m2")]
     pub interface_charge_c_m2: f64,
+    /// Nominal interfacial electric field strength (`[V/m]`).
     #[serde(rename = "interface_field_V_m")]
     pub interface_field_v_m: f64,
+    /// Applied wall shear rate (`[1/s]`).
     pub wall_shear_rate_s_inv: f64,
+    /// Dimensionless Damkohler number comparing reaction and diffusion rates.
     pub damkohler_number: f64,
+    /// Specific energy consumption per kilogram of hydrogen produced (`[kWh/kg_H2]`).
     #[serde(rename = "specific_energy_kWh_kg_H2")]
     pub specific_energy_kwh_kg_h2: f64,
 }
 
+/// Errors produced by native coupled NTEC operating-point models.
 #[derive(Debug, Error)]
 pub enum NativeModelError {
+    /// Underlying NTEC mechanics input validation failure.
     #[error(transparent)]
     NtecMechanics(#[from] NtecMechanicsError),
 }
 
+/// Evaluate a coupled NTEC transport, kinetics, and carbon-detachment operating point.
 pub fn coupled_ntec_operating_point(
     cond: CoupledNtecConditions,
 ) -> Result<CoupledNtecResult, NativeModelError> {
@@ -151,19 +188,32 @@ pub fn coupled_ntec_operating_point(
     })
 }
 
+/// Operating conditions for coupled electrochemical screening evaluation.
 #[derive(Debug, Clone, Copy)]
 pub struct CoupledElectrochemicalConditions {
+    /// Baseline catalytic activation energy in electronvolts (`[eV]`).
     pub e_act_ev: f64,
+    /// Cell operating temperature in kelvin (`[K]`).
     pub temperature_k: f64,
+    /// Optional applied cell voltage override in volts (`[V]`).
     pub applied_potential_v: Option<f64>,
+    /// Optional active electrode area override in square meters (`[m^2]`).
     pub electrode_area_m2: Option<f64>,
+    /// Electrolyte gap thickness in meters (`[m]`).
     pub electrolyte_thickness_m: f64,
+    /// Optional methane diffusivity override (`[m^2/s]`).
     pub diffusivity_m2_s: Option<f64>,
+    /// Optional Henry's law solubility constant override (`[mol/(m^3*Pa)]`).
     pub henry_mol_m3_pa: Option<f64>,
+    /// Optional operating pressure override in pascals (`[Pa]`).
     pub pressure_pa: Option<f64>,
+    /// Optional ionic conductivity override (`[S/m]`).
     pub conductivity_s_m: Option<f64>,
+    /// Optional molar methane feed rate override (`[mol/s]`).
     pub ch4_feed_mol_s: Option<f64>,
+    /// Optional gas-diffusion electrode roughness factor override.
     pub gde_roughness_factor: Option<f64>,
+    /// Optional mass-transfer boundary layer thickness override (`[m]`).
     pub boundary_layer_m: Option<f64>,
 }
 
@@ -186,33 +236,48 @@ impl Default for CoupledElectrochemicalConditions {
     }
 }
 
+/// Coupled electrochemical screening metrics returned by [`coupled_electrochemical_operating_point`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoupledElectrochemicalResult {
+    /// Execution status indicator (e.g., `"complete"`).
     pub status: String,
+    /// Inferred electrolyte phase (`"aqueous"` or `"molten"`).
     pub electrolyte_phase: String,
+    /// Fractional methane conversion in `[0, 1]`.
     #[serde(rename = "CH4_conversion")]
     pub ch4_conversion: f64,
+    /// Molar selectivity toward hydrogen in `[0, 1]`.
     #[serde(rename = "H2_selectivity")]
     pub h2_selectivity: f64,
+    /// Faradaic efficiency toward hydrogen in `[0, 1]`.
     #[serde(rename = "faradaic_efficiency_H2")]
     pub faradaic_efficiency_h2: f64,
+    /// Anode activation overpotential in volts (`[V]`).
     #[serde(rename = "anode_overpotential_V")]
     pub anode_overpotential_v: f64,
+    /// Dissolved methane concentration at the anode surface (`[mol/m^3]`).
     pub anode_surface_ch4_mol_m3: f64,
+    /// Cathode overpotential in volts (`[V]`).
     #[serde(rename = "cathode_overpotential_V")]
     pub cathode_overpotential_v: f64,
+    /// Operating current density in `[A/cm^2]`.
     #[serde(rename = "current_density_A_cm2")]
     pub current_density_a_cm2: f64,
+    /// Total cell voltage including ohmic and concentration losses (`[V]`).
     #[serde(rename = "cell_voltage_V")]
     pub cell_voltage_v: f64,
+    /// Electrical power density in `[W/cm^2]`.
     #[serde(rename = "electrical_power_density_W_cm2")]
     pub electrical_power_density_w_cm2: f64,
+    /// Specific electrical energy consumption per kilogram of hydrogen (`[kWh/kg_H2]`).
     #[serde(rename = "specific_energy_kWh_kg_H2")]
     pub specific_energy_kwh_kg_h2: f64,
+    /// Electrolyte ohmic voltage drop in volts (`[V]`).
     #[serde(rename = "ohmic_drop_V")]
     pub ohmic_drop_v: f64,
 }
 
+/// Evaluate a coupled electrochemical methane-conversion screening operating point.
 pub fn coupled_electrochemical_operating_point(
     cond: CoupledElectrochemicalConditions,
 ) -> CoupledElectrochemicalResult {

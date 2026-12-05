@@ -3,7 +3,7 @@
 use crate::data_models::reactors::{PBRErgunDiagnosticsSummary, PBRPelletEffectivenessMetrics};
 use crate::reactors::cantera_ffi::{run_pbr_isothermal, CanteraFfiError, CanteraPfrResult};
 
-/// Compute Ergun packed-bed pressure drop [bar] and particle Reynolds number.
+/// Compute Ergun packed-bed pressure drop `[bar]` and particle Reynolds number.
 pub fn ergun_pressure_drop(
     bed_length_m: f64,
     particle_diameter_m: f64,
@@ -50,6 +50,7 @@ pub fn pellet_effectiveness(
     }
 }
 
+/// Simulate an isothermal packed-bed reactor via the Cantera C++ FFI bridge.
 pub fn simulate_pbr(
     mech_path: Option<&str>,
     temperature_k: f64,

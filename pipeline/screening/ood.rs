@@ -1,5 +1,6 @@
 //! Out-of-Distribution (OOD) detection and confidence scoring for GNN screening.
 
+/// Prior model confidence score in `[0.0, 1.0]` for a catalyst `material_class`.
 pub fn class_confidence(material_class: &str) -> f64 {
     match material_class {
         "SolidCatalyst" => 0.95,
@@ -27,6 +28,7 @@ const TIER2_ELEMENTS: &[&str] = &[
     "Rb", "Cs", "Eu", "Gd", "Dy", "Er", "Yb",
 ];
 
+/// Element-level training-set coverage score (`1.0` for tier-1, `0.6` for tier-2, `0.1` otherwise).
 pub fn element_coverage(symbol: &str) -> f64 {
     if TIER1_ELEMENTS.contains(&symbol) {
         1.0
@@ -37,6 +39,7 @@ pub fn element_coverage(symbol: &str) -> f64 {
     }
 }
 
+/// Geometric mean of element coverage scores across `elements`, ignoring `"None"`.
 pub fn element_coverage_score(elements: &[&str]) -> f64 {
     let mut sum_ln = 0.0_f64;
     let mut count = 0usize;
@@ -53,12 +56,14 @@ pub fn element_coverage_score(elements: &[&str]) -> f64 {
     (sum_ln / (count as f64)).exp()
 }
 
+/// Combined OOD model confidence in `[0.0, 1.0]` weighted across `material_class` and `elements`.
 pub fn compute_model_confidence(material_class: &str, elements: &[&str]) -> f64 {
     let cls_conf = class_confidence(material_class);
     let elem_conf = element_coverage_score(elements);
     (0.65 * cls_conf + 0.35 * elem_conf).clamp(0.0, 1.0)
 }
 
+/// Convert a confidence score in `[0.0, 1.0]` into an additive penalty `1.0 - confidence`.
 pub fn confidence_penalty(confidence: f64) -> f64 {
     1.0 - confidence
 }

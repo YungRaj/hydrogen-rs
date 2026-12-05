@@ -1,3 +1,5 @@
+//! Build script compiling optional Cantera and CUDA-Q C++ FFI bridges when enabled.
+
 fn main() {
     #[cfg(feature = "cantera-ffi")]
     {

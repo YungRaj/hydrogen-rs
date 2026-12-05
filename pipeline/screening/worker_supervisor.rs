@@ -3,6 +3,7 @@
 use crate::search::exhaustive_search::{sweep_shard_parallel, ShardSweepSummary};
 use crate::search::indexed_space::IndexedSpaceError;
 
+/// Partition `total_items` across `num_workers` and run `sweep_shard_parallel` for `worker_id`.
 pub fn supervise_worker_shard(
     worker_id: u64,
     num_workers: u64,

@@ -4,30 +4,49 @@ use std::fmt::Write as _;
 use std::path::Path;
 use thiserror::Error;
 
+/// Single atom within an atomic `Structure`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Atom {
+    /// Chemical element symbol (e.g., `"Ni"`, `"C"`).
     pub symbol: String,
+    /// Cartesian coordinates `[x, y, z]` in `[Angstrom]`.
     pub position: [f64; 3],
+    /// Whether the atom is constrained during structural relaxation.
     pub fixed: bool,
+    /// Initial collinear magnetic moment `[mu_B]`.
     pub magmom: f64,
 }
 
+/// Periodic or non-periodic atomic structure with lattice vectors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Structure {
+    /// Atoms comprising the simulation cell.
     pub atoms: Vec<Atom>,
+    /// 3x3 simulation cell matrix with row lattice vectors `[Angstrom]`.
     pub cell: [[f64; 3]; 3],
+    /// Periodic boundary condition flags along `[a, b, c]`.
     pub pbc: [bool; 3],
 }
 
+/// Errors returned when constructing catalyst crystal or slab structures.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum StructureError {
+    /// Element symbol has no registered equilibrium lattice constant.
     #[error("unknown element symbol for lattice builder: {0}")]
     UnknownElement(String),
+    /// Slab supercell repeat counts or layer count are zero.
     #[error("invalid slab dimensions ({nx}, {ny}, {layers})")]
-    InvalidDimensions { nx: usize, ny: usize, layers: usize },
+    InvalidDimensions {
+        /// Supercell repeat count along the first surface vector.
+        nx: usize,
+        /// Supercell repeat count along the second surface vector.
+        ny: usize,
+        /// Number of atomic layers along the surface normal.
+        layers: usize,
+    },
 }
 
-/// Experimental/DFT equilibrium lattice constant `a` [Angstrom] and crystal type.
+/// Experimental/DFT equilibrium lattice constant `a` `[Angstrom]` and crystal type.
 pub fn lattice_constant_a(symbol: &str) -> Option<(f64, &'static str)> {
     match symbol {
         "Ni" => Some((3.524, "fcc")),
@@ -59,6 +78,7 @@ pub fn lattice_constant_a(symbol: &str) -> Option<(f64, &'static str)> {
     }
 }
 
+/// Return the default initial magnetic moment `[mu_B]` for element `symbol`.
 pub fn default_magmom(symbol: &str) -> f64 {
     match symbol {
         "Fe" => 2.2,
@@ -228,6 +248,7 @@ impl Structure {
         out
     }
 
+    /// Write the structure in extended XYZ format to `path`.
     pub fn write_xyz(&self, path: &Path) -> std::io::Result<()> {
         std::fs::write(path, self.to_xyz())
     }

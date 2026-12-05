@@ -2,16 +2,24 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Pass/fail breakdown for carbon encapsulation, yield, and catalyst lifetime criteria.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CarbonCriteriaSummary {
+    /// Whether encapsulation coverage meets the lower threshold (`>= 0.30`).
     pub flat_pass: bool,
+    /// Whether carbon yield meets the linear growth regime threshold (`>= 5.0` g/g).
     pub linearity_pass: bool,
+    /// Whether encapsulation coverage remains below the deactivation onset limit (`<= 0.85`).
     pub encapsulation_onset_pass: bool,
+    /// Whether catalyst lifetime meets the minimum duration (`>= 2.0` h).
     pub lifetime_pass: bool,
+    /// Whether carbon yield meets the target yield threshold (`>= 10.0` g/g).
     pub yield_pass: bool,
+    /// Whether all five individual carbon criteria passed.
     pub all_pass: bool,
 }
 
+/// Evaluate carbon encapsulation, yield, and lifetime criteria against threshold bounds.
 pub fn evaluate_carbon_criteria(
     encapsulation_coverage: f64,
     carbon_yield_g_g: f64,

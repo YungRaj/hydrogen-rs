@@ -6,10 +6,14 @@ use crate::transport::surrogate::{TransportSurrogate, MODEL_SCHEMA_VERSION};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Labeled reactor simulation sample used to train or validate a transport surrogate.
 #[derive(Debug, Clone)]
 pub struct TrainingSample {
+    /// Unique identifier for the simulation case.
     pub case_id: String,
+    /// Input feature map keyed by feature name.
     pub features: BTreeMap<String, f64>,
+    /// Target closure outputs keyed by target name.
     pub outputs: BTreeMap<String, f64>,
 }
 

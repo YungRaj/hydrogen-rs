@@ -1,13 +1,20 @@
 //! Shared physical constants, kinetics, ORR CHE overpotential, and element safety filters.
 
+/// Ideal gas constant in `J/(mol*K)`.
 pub const R_J_MOL_K: f64 = 8.314462618;
+/// Boltzmann constant in `eV/K`.
 pub const K_B_EV_K: f64 = 8.617333262e-5;
+/// Planck constant in `eV*s`.
 pub const H_EV_S: f64 = 4.135667696e-15;
+/// Faraday constant in `C/mol`.
 pub const FARADAY_C_MOL: f64 = 96485.33212;
+/// Lower heating value of molecular hydrogen in `kWh/kg`.
 pub const LHV_H2_KWH_KG: f64 = 33.33;
 
+/// Element symbols excluded due to toxicity or radioactivity concerns.
 pub const TOXIC_ELEMENTS: &[&str] = &["Os", "Tl", "Po", "Tc", "Pm", "Cd", "Hg", "Be", "As"];
 
+/// Validate that `value` is finite, returning an error message labeled with `label` otherwise.
 pub fn finite_float(value: f64, label: &str) -> Result<f64, String> {
     if value.is_finite() {
         Ok(value)
@@ -16,6 +23,7 @@ pub fn finite_float(value: f64, label: &str) -> Result<f64, String> {
     }
 }
 
+/// Check whether all element symbols in `elements` pass the toxic/radioactive filter.
 pub fn check_element_safety(elements: &[&str]) -> (bool, String) {
     let toxic: Vec<&str> = elements
         .iter()
@@ -32,6 +40,7 @@ pub fn check_element_safety(elements: &[&str]) -> (bool, String) {
     }
 }
 
+/// Evaluate the Arrhenius rate constant from prefactor `a`, activation energy `e_act_ev` (`[eV]`), and temperature `t_k` (`[K]`).
 pub fn arrhenius_rate(a: f64, e_act_ev: f64, t_k: f64) -> f64 {
     if t_k <= 0.0 {
         return 0.0;
@@ -39,6 +48,7 @@ pub fn arrhenius_rate(a: f64, e_act_ev: f64, t_k: f64) -> f64 {
     a * (-e_act_ev / (K_B_EV_K * t_k)).exp()
 }
 
+/// Compute the Eyring transition-state theory prefactor at temperature `t_k` (`[K]`) with optional activation entropy `delta_s_ev_k` (`[eV/K]`).
 pub fn tst_prefactor(t_k: f64, delta_s_ev_k: f64) -> f64 {
     let mut a_tst = (K_B_EV_K * t_k) / H_EV_S;
     if delta_s_ev_k != 0.0 {
@@ -47,6 +57,7 @@ pub fn tst_prefactor(t_k: f64, delta_s_ev_k: f64) -> f64 {
     a_tst
 }
 
+/// Estimate activation energy (`[eV]`) via Brønsted-Evans-Polanyi scaling for `material_class` (or fallback `alpha`, `beta`).
 pub fn bep_activation_energy(
     delta_e_rxn: f64,
     alpha: f64,

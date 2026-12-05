@@ -3,6 +3,7 @@
 use crate::stages::orchestration::PipelineStageSummary;
 use std::fmt::Write as _;
 
+/// Render a Markdown summary report for a single [`PipelineStageSummary`].
 pub fn render_markdown_report(summary: &PipelineStageSummary) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "# Hydrogen Campaign Report");

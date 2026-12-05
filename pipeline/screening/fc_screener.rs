@@ -3,6 +3,7 @@
 use crate::data_models::fuel_cells::GrandCanonicalORRRecord;
 use crate::utils::orr_overpotential;
 
+/// Compute grand-canonical ORR overpotential, limiting potential, and Pourbaix acid-stability margin.
 pub fn evaluate_orr_candidate(dg_oh: f64, dg_o: f64, dg_ooh: f64, dissolution_onset_v: f64) -> GrandCanonicalORRRecord {
     let (eta, rds) = orr_overpotential(dg_oh, dg_o, dg_ooh);
     let u_lim = (1.229 - eta).max(0.0);

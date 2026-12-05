@@ -6,12 +6,14 @@ use crate::data_models::artifacts::{
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
+/// Load and deserialize a [`PhysicalCaseDocument`] from a JSON file at `path`.
 pub fn load_physical_case(path: &Path) -> Result<PhysicalCaseDocument, Box<dyn std::error::Error>> {
     let raw = std::fs::read_to_string(path)?;
     let doc: PhysicalCaseDocument = serde_json::from_str(&raw)?;
     Ok(doc)
 }
 
+/// Summarize provenance sources and calibration/holdout split integrity for a [`PhysicalCaseDocument`].
 pub fn case_summary(doc: &PhysicalCaseDocument) -> PhysicalCaseSummary {
     let train: HashSet<&str> = doc.calibration.training_ids.iter().map(String::as_str).collect();
     let val: HashSet<&str> = doc.calibration.validation_ids.iter().map(String::as_str).collect();
@@ -26,6 +28,7 @@ pub fn case_summary(doc: &PhysicalCaseDocument) -> PhysicalCaseSummary {
     }
 }
 
+/// Flatten geometry, operating, and property maps from `doc` into a [`SurrogateInputDocument`].
 pub fn surrogate_inputs(doc: &PhysicalCaseDocument) -> SurrogateInputDocument {
     let mut values = BTreeMap::new();
     for (k, &v) in &doc.geometry {

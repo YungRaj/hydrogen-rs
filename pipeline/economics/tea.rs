@@ -9,23 +9,37 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
+/// Stoichiometric mass of methane consumed per kilogram of hydrogen produced (`kg CH4 / kg H2`).
 pub const KG_CH4_PER_KG_H2: f64 = 16.043 / (2.0 * 2.016);
+/// Stoichiometric lower-heating-value energy of methane per kilogram of hydrogen (`MMBtu / kg H2`).
 pub const MMBTU_CH4_PER_KG_H2: f64 = KG_CH4_PER_KG_H2 * 55.5 / 1055.06;
+/// Default pressure-swing adsorption (PSA) unreacted feedstock recovery fraction.
 pub const PSA_FEEDSTOCK_RECOVERY: f64 = 0.96;
+/// Fractional energy penalty factor applied per unit recycle ratio.
 pub const RECYCLE_ENERGY_FRACTION: f64 = 0.25;
+/// Fractional capital expenditure scaling factor applied per unit recycle ratio.
 pub const RECYCLE_CAPEX_SCALING: f64 = 0.12;
+/// Lower heating value of hydrogen (`kWh / kg H2`).
 pub const LHV_H2_KWH_PER_KG: f64 = 33.33;
 
+/// Economic and energy input assumptions for a screening TEA scenario.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TEAAssumptions {
+    /// Natural gas feedstock price (`USD / MMBtu`).
     pub natural_gas_usd_mmbtu: f64,
+    /// Grid or process electricity price (`USD / kWh`).
     pub electricity_usd_kwh: f64,
+    /// Baseline process energy requirement (`kWh / kg H2`).
     pub base_energy_kwh_kg_h2: f64,
+    /// Baseline annualized capital cost contribution (`USD / kg H2`).
     pub capex_usd_kg_h2: f64,
+    /// Solid carbon co-product credit basis (`USD / kg H2` at CH4 stoichiometry).
     pub carbon_value_usd_kg_h2: f64,
+    /// Identifier of the parameter source or scenario version.
     pub source_id: String,
 }
 
+/// Returns the screening TEA assumptions for `"optimistic"`, `"base"`, or `"conservative"` scenarios.
 pub fn scenario_assumptions(scenario: &str) -> Option<TEAAssumptions> {
     match scenario {
         "optimistic" => Some(TEAAssumptions {
@@ -56,55 +70,92 @@ pub fn scenario_assumptions(scenario: &str) -> Option<TEAAssumptions> {
     }
 }
 
+/// Screening-level hydrogen production cost estimate for a single TEA scenario.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TEAScenarioEstimate {
+    /// Scenario name (e.g. `"optimistic"`, `"base"`, `"conservative"`).
     pub scenario: String,
+    /// Feedstock chemical identifier.
     pub feedstock: FeedstockName,
+    /// Human-readable feedstock name.
     pub feedstock_name: String,
+    /// Stoichiometric feedstock mass required per kilogram of hydrogen (`kg / kg H2`).
     pub kg_feed_per_kg_h2: f64,
+    /// Stoichiometric solid carbon co-product mass per kilogram of hydrogen (`kg C / kg H2`).
     pub kg_c_per_kg_h2: f64,
+    /// Gross levelized hydrogen production cost before carbon credit (`USD / kg H2`).
     pub gross_h2_cost_usd_kg: f64,
+    /// Net levelized hydrogen production cost after carbon credit (`USD / kg H2`).
     pub h2_cost_usd_kg: f64,
+    /// Single-pass feedstock conversion fraction in `(0, 1]`.
     pub conversion: f64,
+    /// Unreacted feedstock recycle ratio `(1 - conversion) / conversion`.
     pub recycle_ratio: f64,
+    /// Net overall feedstock utilization accounting for PSA recycle recovery.
     pub net_feedstock_utilization: f64,
+    /// Effective PSA unreacted feedstock recovery fraction.
     pub psa_feedstock_recovery: f64,
+    /// Legacy alias for net feedstock utilization (`net_feedstock_utilization`).
     pub net_ch4_utilization: f64,
+    /// Legacy alias for PSA feedstock recovery (`psa_feedstock_recovery`).
     pub psa_ch4_recovery: f64,
+    /// Effective solid carbon selectivity clamped to `[0, 1]`.
     pub solid_c_selectivity: f64,
+    /// Carbon co-product revenue credit (`USD / kg H2`).
     pub carbon_credit_usd_kg_h2: f64,
+    /// Total electrical/thermal energy input (`kWh / kg H2`).
     pub energy_input_kwh_kg_h2: f64,
+    /// Recycle- and yield-adjusted capital cost contribution (`USD / kg H2`).
     pub effective_capex_usd_kg_h2: f64,
+    /// Scenario assumptions used for this estimate.
     pub assumptions: TEAAssumptions,
+    /// Epistemic evidence classification label.
     pub evidence_level: String,
 }
 
+/// Aggregated hydrogen cost estimates across all screening TEA scenarios.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TEAScenarioRangeResult {
+    /// Map of scenario name to its individual TEA estimate.
     pub estimates: BTreeMap<String, TEAScenarioEstimate>,
+    /// Minimum net hydrogen cost across scenarios (`USD / kg H2`).
     pub min_usd_kg: f64,
+    /// Maximum net hydrogen cost across scenarios (`USD / kg H2`).
     pub max_usd_kg: f64,
+    /// Epistemic evidence classification label.
     pub evidence_level: String,
 }
 
+/// Errors returned during screening TEA evaluation.
 #[derive(Debug, Error, PartialEq)]
 pub enum TEAError {
+    /// Requested scenario name is not recognized.
     #[error("unknown TEA scenario: {0}")]
     UnknownScenario(String),
+    /// Single-pass conversion is non-finite or outside `(0, 1]`.
     #[error("conversion must be in (0, 1]")]
     InvalidConversion,
+    /// Feedstock lookup or validation failed.
     #[error(transparent)]
     Feedstock(#[from] FeedstockError),
 }
 
+/// Optional reactor and separation parameters for screening TEA calculations.
 #[derive(Debug, Clone, Copy)]
 pub struct TEAOptions<'a> {
+    /// PSA recovery fraction for unreacted feedstock.
     pub psa_feedstock_recovery: f64,
+    /// Optional reactor operating temperature in Kelvin (`[K]`).
     pub temperature_k: Option<f64>,
+    /// Selectivity toward solid carbon co-product in `[0, 1]`.
     pub solid_c_selectivity: f64,
+    /// Selectivity toward hydrogen product in `[0.05, 1]`.
     pub h2_selectivity: f64,
+    /// Optional explicit specific energy input (`kWh / kg H2`).
     pub specific_energy_kwh_kg_h2: Option<f64>,
+    /// Optional feedstock identifier (defaults to CH4 when `None`).
     pub feedstock: Option<&'a str>,
+    /// Feedstock compression or reactor pressure drop (`bar`).
     pub compression_delta_p_bar: f64,
 }
 
@@ -127,6 +178,7 @@ fn round_n(v: f64, decimals: i32) -> f64 {
     (v * factor).round() / factor
 }
 
+/// Estimates screening-level levelized hydrogen production cost for a single scenario.
 pub fn estimate_hydrogen_cost(
     conversion: f64,
     scenario: &str,
@@ -217,6 +269,7 @@ pub fn estimate_hydrogen_cost(
     })
 }
 
+/// Evaluates hydrogen cost across `"optimistic"`, `"base"`, and `"conservative"` scenarios.
 pub fn estimate_scenario_range(
     conversion: f64,
     opts: TEAOptions<'_>,

@@ -8,25 +8,41 @@ use std::path::Path;
 use std::process::Command;
 use thiserror::Error;
 
+/// Errors returned when invoking or validating an external multiphysics solver.
 #[derive(Debug, Error)]
 pub enum RunnerError {
+    /// Required solver binary could not be located.
     #[error("required solver executable not found: {0}")]
     MissingExecutable(String),
+    /// Expected solver output file was not produced.
     #[error("required solver output is missing: {0}")]
     MissingOutput(String),
+    /// External solver subprocess exited with a non-zero status.
     #[error("solver exited with status {code}: {stderr}")]
-    SolverFailed { code: i32, stderr: String },
+    SolverFailed {
+        /// Process exit code (or `-1` if terminated by signal).
+        code: i32,
+        /// Captured standard error output from the solver process.
+        stderr: String,
+    },
+    /// Filesystem or process I/O failure.
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+    /// JSON deserialization failure for solver output or convergence files.
     #[error("JSON parse error: {0}")]
     Json(#[from] serde_json::Error),
 }
 
+/// Captured outputs and convergence metadata from an external solver invocation.
 #[derive(Debug, Clone)]
 pub struct ExternalRunOutput {
+    /// Standard output captured from the solver process.
     pub stdout: String,
+    /// Standard error captured from the solver process.
     pub stderr: String,
+    /// Scalar physical outputs parsed from `hydrogen_outputs.json`.
     pub outputs: BTreeMap<String, f64>,
+    /// Mesh convergence and conservation budget data parsed from `hydrogen_convergence.json`.
     pub convergence: ConvergenceInput,
 }
 

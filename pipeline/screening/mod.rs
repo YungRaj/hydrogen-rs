@@ -1,3 +1,5 @@
+//! Catalyst structure construction, MLIP inference, OOD scoring, and multi-objective screening.
+
 pub mod batched_calculator;
 pub mod branch_discovery;
 pub mod esen_ort;

@@ -15,20 +15,38 @@ pub const TABULATED_X_CH4_1BAR: &[(f64, f64)] = &[
 
 const X_EQ_RANGE_TOL_K: f64 = 1e-6;
 
+/// Validation errors for thermodynamic equilibrium and tracer-conversion calculations.
 #[derive(Debug, Error, PartialEq)]
 pub enum EquilibriumError {
+    /// Temperature falls outside the tabulated `[t_low, t_high]` range or is non-finite.
     #[error(
         "T={t_k} K is outside the tabulated X_eq range [{t_low}, {t_high}] K; \
          extend TABULATED_X_CH4_1BAR rather than extrapolating"
     )]
-    TemperatureOutOfRange { t_k: f64, t_low: f64, t_high: f64 },
+    TemperatureOutOfRange {
+        /// Requested temperature `[K]`.
+        t_k: f64,
+        /// Lower bound of the tabulated range `[K]`.
+        t_low: f64,
+        /// Upper bound of the tabulated range `[K]`.
+        t_high: f64,
+    },
 
+    /// Pressure is non-positive or non-finite.
     #[error("P_Pa={p_pa} must be positive")]
-    NonPositivePressure { p_pa: f64 },
+    NonPositivePressure {
+        /// Supplied pressure `[Pa]`.
+        p_pa: f64,
+    },
 
+    /// Inlet methane mole fraction is outside `(0, 1]` or non-finite.
     #[error("y_ch4_0={y_ch4_0} must lie in (0, 1]")]
-    InvalidInletMoleFraction { y_ch4_0: f64 },
+    InvalidInletMoleFraction {
+        /// Supplied inlet methane mole fraction.
+        y_ch4_0: f64,
+    },
 
+    /// Argon tracer is absent or non-positive in the feed or outlet gas.
     #[error(
         "Ar tracer conversion requires Ar in the feed and the current gas; \
          solids reactors must keep an inert mole-fraction tracer"

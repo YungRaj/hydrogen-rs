@@ -8,26 +8,46 @@ use crate::reactors::feedstocks::resolve_feedstock;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// Geometric, electrochemical, balance-of-plant, and cost inputs for a PEMFC stack.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StackConfig {
+    /// Number of series-connected cells in the stack.
     pub n_cells: usize,
+    /// Active geometric area per cell (`cm2`).
     pub active_area_cm2: f64,
+    /// Operating voltage per cell (`V`).
     pub cell_voltage_v: f64,
+    /// Operating current density (`A / cm2`).
     pub current_density_a_cm2: f64,
+    /// Mass of one membrane electrode assembly (`g`).
     pub mea_mass_g: f64,
+    /// Mass of one bipolar plate (`g`).
     pub bipolar_plate_mass_g: f64,
+    /// Combined mass of stack endplates (`g`).
     pub endplate_mass_g: f64,
+    /// Mass of seals/gaskets per cell (`g`).
     pub gasket_mass_g: f64,
+    /// Cell-to-cell pitch (`mm`).
     pub cell_pitch_mm: f64,
+    /// Total PGM catalyst loading per unit area (`mg / cm2`).
     pub pgm_loading_mg_cm2: f64,
+    /// PGM catalyst market price (`USD / g`).
     pub pgm_price_usd_g: f64,
+    /// Membrane cost per unit active area (`USD / cm2`).
     pub membrane_cost_usd_cm2: f64,
+    /// Cathode air compressor isentropic efficiency in `(0, 1]`.
     pub compressor_efficiency: f64,
+    /// Cathode air compressor pressure ratio.
     pub compressor_pressure_ratio: f64,
+    /// Balance-of-plant coolant pump parasitic power (`W`).
     pub coolant_pump_power_w: f64,
+    /// Balance-of-plant radiator blower parasitic power (`W`).
     pub blower_power_w: f64,
+    /// Balance-of-plant controller parasitic power (`W`).
     pub controller_power_w: f64,
+    /// Nominal cell operating temperature (`[K]`).
     pub t_cell_k: f64,
+    /// Ambient air temperature (`[K]`).
     pub t_ambient_k: f64,
 }
 
@@ -57,89 +77,143 @@ impl Default for StackConfig {
     }
 }
 
+/// Modeled electrical, thermal, gravimetric, volumetric, and cost outputs for a PEMFC stack.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StackResult {
+    /// Number of series-connected cells.
     pub n_cells: usize,
+    /// Total stack terminal voltage (`V`).
     #[serde(rename = "stack_voltage_V")]
     pub stack_voltage_v: f64,
+    /// Total stack current (`A`).
     #[serde(rename = "stack_current_A")]
     pub stack_current_a: f64,
+    /// Gross electrical stack power before BoP loads (`kW`).
     #[serde(rename = "stack_power_kW")]
     pub stack_power_kw: f64,
+    /// Net electrical system power after BoP parasitic loads (`kW`).
     #[serde(rename = "net_power_kW")]
     pub net_power_kw: f64,
+    /// Total balance-of-plant parasitic power (`kW`).
     #[serde(rename = "bop_power_kW")]
     pub bop_power_kw: f64,
+    /// Waste heat rejection rate (`kW`).
     #[serde(rename = "heat_rejection_kW")]
     pub heat_rejection_kw: f64,
+    /// Estimated radiator frontal cooling area (`m2`).
     pub radiator_area_m2: f64,
+    /// Gross stack LHV electrical efficiency.
     pub stack_efficiency: f64,
+    /// Net system LHV electrical efficiency after BoP losses.
     pub system_efficiency: f64,
+    /// Hydrogen mass consumption rate (`g / s`).
     #[serde(rename = "H2_consumption_g_s")]
     pub h2_consumption_g_s: f64,
+    /// Bare stack mass excluding BoP (`kg`).
     pub stack_mass_kg: f64,
+    /// Total system mass including BoP (`kg`).
     pub total_mass_kg: f64,
+    /// Bare stack volume (`L`).
     #[serde(rename = "stack_volume_L")]
     pub stack_volume_l: f64,
+    /// Total system volume including BoP (`L`).
     #[serde(rename = "total_volume_L")]
     pub total_volume_l: f64,
+    /// Net system gravimetric power density (`W / kg`).
     #[serde(rename = "gravimetric_W_kg")]
     pub gravimetric_w_kg: f64,
+    /// Net system volumetric power density (`W / L`).
     #[serde(rename = "volumetric_W_L")]
     pub volumetric_w_l: f64,
+    /// Stack PGM catalyst cost (`USD`).
     pub catalyst_cost_usd: f64,
+    /// Stack membrane cost (`USD`).
     pub membrane_cost_usd: f64,
+    /// Total stack and BoP capital cost (`USD`).
     pub total_cost_usd: f64,
+    /// Specific capital cost per net kilowatt (`USD / kW`).
     #[serde(rename = "cost_per_kW")]
     pub cost_per_kw: f64,
 }
 
+/// Upstream pyrolysis/reforming reactor output fields consumed by coupled well-to-power modeling.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoupledReactorInput {
+    /// Optional feedstock identifier (e.g. `"CH4"`).
     pub feedstock: Option<String>,
+    /// Optional reactor configuration label (e.g. `"PFR"`).
     pub reactor_type: Option<String>,
+    /// Optional champion catalyst identifier.
     pub champion_catalyst: Option<String>,
+    /// Optional catalyst name fallback.
     pub catalyst_name: Option<String>,
+    /// Optional DFT-calibrated single-pass CH4 conversion fraction.
     #[serde(rename = "dft_calibrated_single_pass_CH4_conversion")]
     pub dft_calibrated_single_pass_ch4_conversion: Option<f64>,
+    /// Optional single-pass feedstock conversion fraction.
     pub single_pass_feedstock_conversion: Option<f64>,
+    /// Optional single-pass CH4 conversion fraction.
     #[serde(rename = "single_pass_CH4_conversion")]
     pub single_pass_ch4_conversion: Option<f64>,
+    /// Optional overall CH4 conversion fraction.
     #[serde(rename = "CH4_conversion")]
     pub ch4_conversion: Option<f64>,
+    /// Optional hydrogen selectivity fraction.
     #[serde(rename = "H2_selectivity")]
     pub h2_selectivity: Option<f64>,
+    /// Optional C2 hydrocarbon carbon selectivity fraction.
     #[serde(rename = "C2_carbon_selectivity")]
     pub c2_carbon_selectivity: Option<f64>,
+    /// Optional solid carbon selectivity fraction.
     #[serde(rename = "solid_C_selectivity")]
     pub solid_c_selectivity: Option<f64>,
+    /// Optional reactor exit hydrogen mole fraction.
     #[serde(rename = "exit_x_H2")]
     pub exit_x_h2: Option<f64>,
+    /// Optional reactor exit carbon monoxide mole fraction.
     #[serde(rename = "exit_x_CO")]
     pub exit_x_co: Option<f64>,
+    /// Optional reactor exit ethylene mole fraction.
     #[serde(rename = "exit_x_C2H4")]
     pub exit_x_c2h4: Option<f64>,
+    /// Optional reactor operating temperature (`[K]`).
     #[serde(rename = "T_K")]
     pub t_k: Option<f64>,
+    /// Optional reactor specific energy input (`kWh / kg H2`).
     #[serde(rename = "specific_energy_kWh_kg_H2")]
     pub specific_energy_kwh_kg_h2: Option<f64>,
+    /// Optional DFT-calibrated base scenario energy input (`kWh / kg H2`).
     pub dft_calibrated_energy_input_kwh_kg_h2_base: Option<f64>,
+    /// Optional packed-bed Ergun pressure drop (`bar`).
     pub ergun_delta_p_bar: Option<f64>,
+    /// Optional DFT-calibrated base LCOH override (`USD / kg H2`).
     pub dft_calibrated_tea_base_h2_usd_kg: Option<f64>,
+    /// Optional DFT-calibrated optimistic LCOH override (`USD / kg H2`).
     pub dft_calibrated_tea_optimistic_h2_usd_kg: Option<f64>,
 }
 
+/// PSA separation and PEMFC stack parameters for coupled reactor-to-power analysis.
 #[derive(Debug, Clone, Copy)]
 pub struct CouplingOptions<'a> {
+    /// Cathode ORR catalyst identifier.
     pub cathode_catalyst: &'a str,
+    /// Cathode ORR kinetic overpotential (`V`).
     pub orr_overpotential_v: f64,
+    /// Cathode ORR Tafel slope (`mV / dec`).
     pub orr_tafel_slope_mv_dec: f64,
+    /// Cathode PGM loading (`mg / cm2`).
     pub cathode_loading_mg_cm2: f64,
+    /// Anode PGM loading (`mg / cm2`).
     pub anode_loading_mg_cm2: f64,
+    /// Number of cells in the coupled PEMFC stack.
     pub n_cells: usize,
+    /// PSA hydrogen recovery fraction.
     pub psa_h2_recovery: f64,
+    /// PSA carbon monoxide rejection fraction.
     pub psa_co_rejection: f64,
+    /// PSA ethylene rejection fraction.
     pub psa_c2h4_rejection: f64,
+    /// Optional feedstock override (takes precedence over reactor input).
     pub feedstock: Option<&'a str>,
 }
 
@@ -160,44 +234,74 @@ impl Default for CouplingOptions<'_> {
     }
 }
 
+/// End-to-end well-to-power metrics coupling reactor, PSA, TEA, and PEMFC stack models.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoupledReactorPEMFCResult {
+    /// Feedstock chemical formula.
     pub feedstock: String,
+    /// Reactor type label.
     pub reactor_type: String,
+    /// Upstream reactor catalyst name.
     pub catalyst_name: String,
+    /// Single-pass feedstock conversion fraction.
     pub single_pass_conversion: f64,
+    /// Reactor hydrogen selectivity fraction.
     pub h2_selectivity: f64,
+    /// Single-pass hydrogen yield (`conversion * h2_selectivity`).
     pub h2_yield: f64,
+    /// PSA hydrogen recovery fraction.
     pub psa_h2_recovery: f64,
+    /// Post-PSA hydrogen stream purity mole fraction.
     pub post_psa_h2_purity: f64,
+    /// Post-PSA residual carbon monoxide concentration (`ppm`).
     pub post_psa_co_ppm: f64,
+    /// Post-PSA residual ethylene concentration (`ppm`).
     pub post_psa_c2h4_ppm: f64,
+    /// Retained anode HOR exchange-current fraction under post-PSA impurities.
     pub anode_hor_activity_retention: f64,
+    /// Fuel cell cathode catalyst identifier.
     pub cathode_catalyst: String,
+    /// Single-cell peak electrical power density (`W / cm2`).
     #[serde(rename = "cell_peak_power_W_cm2")]
     pub cell_peak_power_w_cm2: f64,
+    /// Single-cell electrical power density at nominal rated voltage (`W / cm2`).
     #[serde(rename = "cell_rated_power_W_cm2")]
     pub cell_rated_power_w_cm2: Option<f64>,
+    /// Number of cells in the PEMFC stack.
     pub stack_cells: usize,
+    /// Net stack electrical output after BoP parasitic loads (`kW`).
     #[serde(rename = "stack_net_power_kW")]
     pub stack_net_power_kw: f64,
+    /// Net PEMFC stack LHV system efficiency.
     pub stack_system_efficiency: f64,
+    /// Well-to-hydrogen LHV efficiency accounting for feedstock, process energy, and carbon credit.
     pub well_to_hydrogen_lhv_efficiency: f64,
+    /// Overall well-to-power LHV efficiency (`well_to_hydrogen * stack_system_efficiency`).
     pub well_to_power_lhv_efficiency: f64,
+    /// Base-scenario levelized cost of hydrogen (`USD / kg H2`).
     pub lcoh_base_usd_kg: f64,
+    /// Optimistic-scenario levelized cost of hydrogen (`USD / kg H2`).
     pub lcoh_optimistic_usd_kg: f64,
+    /// Fuel component of levelized cost of electricity (`USD / kWh_e`).
     pub lcoe_fuel_usd_kwh_e: f64,
+    /// Stack CapEx component of levelized cost of electricity (`USD / kWh_e`).
     pub lcoe_stack_capex_usd_kwh_e: f64,
+    /// Base-scenario total levelized cost of electricity (`USD / kWh_e`).
     pub lcoe_total_usd_kwh_e: f64,
+    /// Optimistic-scenario total levelized cost of electricity (`USD / kWh_e`).
     pub lcoe_optimistic_total_usd_kwh_e: f64,
 }
 
+/// Errors returned by coupled reactor-PSA-PEMFC stack calculations.
 #[derive(Debug, Error)]
 pub enum StackError {
+    /// Error from single-cell PEMFC simulation.
     #[error(transparent)]
     Pemfc(#[from] PEMFCError),
+    /// Error resolving or validating feedstock properties.
     #[error(transparent)]
     Feedstock(#[from] crate::reactors::feedstocks::FeedstockError),
+    /// Error from screening TEA cost estimation.
     #[error(transparent)]
     Tea(#[from] crate::economics::tea::TEAError),
 }
@@ -207,6 +311,7 @@ fn round_n(v: f64, decimals: i32) -> f64 {
     (v * factor).round() / factor
 }
 
+/// Scales single-cell operating conditions to a full PEMFC stack with BoP loads, mass, volume, and cost.
 pub fn model_stack(config: &StackConfig) -> StackResult {
     let n_cells_f = config.n_cells as f64;
     let cell_current_a = config.current_density_a_cm2 * config.active_area_cm2;
@@ -317,6 +422,7 @@ pub fn model_stack(config: &StackConfig) -> StackResult {
     }
 }
 
+/// Couples an upstream reactor result through PSA purification and TEA into a PEMFC stack simulation.
 pub fn couple_reactor_to_pemfc_stack(
     reactor_result: &CoupledReactorInput,
     opts: CouplingOptions<'_>,

@@ -5,6 +5,7 @@ use crate::io::hashing::canonical_json_sha256;
 use crate::transport::surrogate::TransportSurrogate;
 use std::collections::BTreeMap;
 
+/// Resolve reactor transport closure using an optional calibrated surrogate, failing closed to full physics.
 pub fn resolve_transport_closure(
     surrogate: Option<&TransportSurrogate>,
     features: &BTreeMap<String, f64>,

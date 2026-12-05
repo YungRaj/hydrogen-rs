@@ -2,6 +2,7 @@
 
 use crate::reactors::cantera_ffi::{run_pfr_isothermal, CanteraFfiError, CanteraPfrResult};
 
+/// Simulate an isothermal plug-flow reactor via the Cantera C++ FFI bridge.
 pub fn simulate_pfr(
     mech_path: Option<&str>,
     temperature_k: f64,

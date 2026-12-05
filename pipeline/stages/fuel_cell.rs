@@ -4,6 +4,7 @@ use crate::data_models::stages::FuelCellState;
 use crate::fuel_cell::pemfc::{simulate_pemfc, PEMFCConfig, PEMFCError};
 use crate::fuel_cell::stack::{model_stack, StackConfig, StackResult};
 
+/// Simulate a PEMFC single cell and 400-cell stack for `cathode_name` at `orr_overpotential_v` (`[V]`).
 pub fn run_fuel_cell_stage(
     cathode_name: &str,
     orr_overpotential_v: f64,

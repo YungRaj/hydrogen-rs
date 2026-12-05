@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+/// Resolve a solver executable path via `env_var`, `/opt/envs/<conda_env>/bin`, or `PATH`.
 pub fn resolve_executable(
     name: &str,
     env_var: Option<&str>,

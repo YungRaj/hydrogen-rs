@@ -2,9 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Summary of whether a catalyst candidate passes thermodynamic and kinetic viability gates.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViabilityReport {
+    /// Whether all viability gates passed.
     pub viable: bool,
+    /// Human-readable descriptions of any failed viability gates.
     pub reasons: Vec<String>,
 }
 

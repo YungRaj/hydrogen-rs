@@ -3,8 +3,10 @@
 use crate::data_models::reactors::SolidsScorecard;
 use crate::reactors::eligibility::{rankable_results, ReactorEligibilityRecord};
 
+/// Canonical reference catalyst identifier used as the solids reactor benchmark judge.
 pub const NI_JUDGE_CATALYST: &str = "Ni(111)/SiO2";
 
+/// Aggregate conversion and selectivity summary metrics across rankable solids reactor records.
 pub fn build_solids_scorecard(records: &[ReactorEligibilityRecord]) -> SolidsScorecard {
     let rankable = rankable_results(records);
     let n = rankable.len();

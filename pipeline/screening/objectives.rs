@@ -2,17 +2,26 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Specification of a single screening optimization objective.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectiveSpec {
+    /// Machine-readable objective name.
     pub name: &'static str,
+    /// Optimization direction (`"minimize"` or `"maximize"`).
     pub direction: &'static str,
+    /// Underlying descriptor or formula identifier.
     pub source: &'static str,
+    /// Physical unit string (e.g., `"eV"`, `"V"`, `"dimensionless"`).
     pub unit: &'static str,
+    /// Whether the objective is predicted by an ML/surrogate model.
     pub model_predicted: bool,
+    /// Whether the objective specification has been validated against reference protocols.
     pub validated: bool,
+    /// Whether the objective is active in multi-objective ranking.
     pub active: bool,
 }
 
+/// Four-objective specification vector for turquoise methane pyrolysis screening.
 pub const TURQUOISE_OBJECTIVES: &[ObjectiveSpec] = &[
     ObjectiveSpec {
         name: "activation_barrier_eV",
@@ -52,6 +61,7 @@ pub const TURQUOISE_OBJECTIVES: &[ObjectiveSpec] = &[
     },
 ];
 
+/// Four-objective specification vector for PEMFC cathode ORR screening.
 pub const ORR_OBJECTIVES: &[ObjectiveSpec] = &[
     ObjectiveSpec {
         name: "orr_overpotential_V",

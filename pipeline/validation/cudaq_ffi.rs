@@ -3,10 +3,13 @@
 use crate::data_models::quantum::VQEResult;
 use thiserror::Error;
 
+/// Errors returned by the CUDA-Q + cuQuantum C++ FFI VQE bridge.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CudaqFfiError {
+    /// Binary was built without the `cudaq-ffi` Cargo feature.
     #[error("hydrogen was compiled without `--features cudaq-ffi` (CUDA-Q + cuQuantum C++ FFI)")]
     NotCompiledWithCudaqFfi,
+    /// Error raised across the `cxx` boundary from C++/CUDA-Q.
     #[error("CUDA-Q C++ FFI error: {0}")]
     Cxx(String),
 }
@@ -36,6 +39,7 @@ mod ffi {
     }
 }
 
+/// Run a Pauli-Hamiltonian VQE optimization via the CUDA-Q C++ FFI bridge (requires `cudaq-ffi` feature).
 pub fn run_cudaq_cuquantum_vqe(
     pauli_terms_json: &str,
     n_qubits: u32,

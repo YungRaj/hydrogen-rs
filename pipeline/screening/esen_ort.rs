@@ -1,32 +1,42 @@
 //! Native Rust/C++/CUDA MLIP inference for eSen & FAIRChem models exported to ONNX (`ort`).
 //!
 //! Zero Python / zero PyO3: loads an exported `.onnx` eSen/FAIRChem checkpoint
-//! via ONNX Runtime (`--features mlip-ort`) and evaluates total energy [eV] and
-//! atomic forces [eV/A] from `Structure` atomic numbers, positions, and cell.
+//! via ONNX Runtime (`--features mlip-ort`) and evaluates total energy `[eV]` and
+//! atomic forces `[eV/A]` from `Structure` atomic numbers, positions, and cell.
 
 use crate::screening::structure_builders::Structure;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use thiserror::Error;
 
+/// Output of an MLIP single-point energy and force evaluation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MlipEvaluation {
+    /// Predicted total potential energy `[eV]`.
     pub total_energy_ev: f64,
+    /// Predicted per-atom force vectors `[eV/A]`.
     pub forces_ev_a: Vec<[f64; 3]>,
+    /// Name or identifier of the evaluated MLIP model.
     pub model_name: String,
+    /// Inference backend identifier (e.g., `"onnxruntime"`).
     pub backend: String,
 }
 
+/// Errors produced during ONNX Runtime MLIP loading or inference.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum MlipError {
+    /// Crate was built without the `mlip-ort` feature flag.
     #[error("hydrogen was compiled without `--features mlip-ort` (ONNX Runtime eSen/FAIRChem backend)")]
     NotCompiledWithMlipOrt,
+    /// ONNX checkpoint file does not exist at the specified path.
     #[error("MLIP checkpoint not found: {0}")]
     CheckpointNotFound(String),
+    /// Runtime error returned by ONNX Runtime or tensor extraction.
     #[error("MLIP inference error: {0}")]
     Inference(String),
 }
 
+/// Map a chemical element `symbol` to its atomic number (`0` if unmapped).
 pub fn atomic_number(symbol: &str) -> i64 {
     match symbol {
         "H" => 1, "C" => 6, "N" => 7, "O" => 8, "Al" => 13, "Si" => 14,

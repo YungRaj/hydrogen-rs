@@ -5,6 +5,7 @@ use crate::evidence::report_generator::render_markdown_report;
 use crate::stages::orchestration::PipelineStageSummary;
 use std::path::Path;
 
+/// Render the pipeline stage summary as Markdown and write it to `report_path`.
 pub fn run_report_stage(
     report_path: &Path,
     summary: &PipelineStageSummary,

@@ -5,11 +5,16 @@ use crate::fuel_cell::stack::{
 };
 use serde::{Deserialize, Serialize};
 
+/// Coupled reactor, PEMFC stack, and TEA comparison scorecard across reactor pathways.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MultipathwayScorecard {
+    /// Number of PEMFC cells modeled in the coupled stack.
     pub stack_cells: usize,
+    /// Per-pathway coupled results sorted by ascending total LCOE (`[USD/kWh_e]`).
     pub pathways: Vec<CoupledReactorPEMFCResult>,
+    /// Reactor type name achieving the lowest total LCOE, if any pathways were evaluated.
     pub best_lcoe_pathway: Option<String>,
+    /// Lowest total levelized cost of electricity (`[USD/kWh_e]`) among evaluated pathways.
     pub best_lcoe_total_usd_kwh_e: Option<f64>,
 }
 

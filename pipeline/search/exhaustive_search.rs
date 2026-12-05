@@ -8,21 +8,33 @@ use crate::search::scope::{phase_stable_at_application_t, ScopeStatus, APPLICATI
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// Evaluated catalyst candidate with OOD confidence, multi-objective scores, and Pareto rank.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScoredCandidate {
+    /// Deterministic global index in the full catalyst design space.
     pub global_index: u64,
+    /// Catalyst material class name.
     pub material_class: String,
+    /// Out-of-distribution model confidence score in `[0.0, 1.0]`.
     pub ood_confidence: f64,
+    /// Four-element minimization objective vector matching `TURQUOISE_OBJECTIVES`.
     pub objectives: [f64; 4],
+    /// Zero-based non-dominated Pareto front rank.
     pub pareto_rank: usize,
 }
 
+/// Summary statistics and top ranked candidates from a parallel shard sweep.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShardSweepSummary {
+    /// Inclusive lower global index bound of the swept shard.
     pub start: u64,
+    /// Exclusive upper global index bound of the swept shard.
     pub stop: u64,
+    /// Total number of global indices evaluated in `[start, stop)`.
     pub evaluated: u64,
+    /// Number of candidates passing ADR 0001 scope gating.
     pub admissible: u64,
+    /// Top Pareto-ranked admissible candidates up to `top_k`.
     pub top_candidates: Vec<ScoredCandidate>,
 }
 

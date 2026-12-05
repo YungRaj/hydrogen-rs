@@ -2,6 +2,7 @@
 
 use crate::data_models::evidence::CalibrationBucketStats;
 
+/// Compute count, MAE, and RMSE calibration statistics from prediction `residuals`.
 pub fn compute_calibration_stats(residuals: &[f64]) -> CalibrationBucketStats {
     if residuals.is_empty() {
         return CalibrationBucketStats {

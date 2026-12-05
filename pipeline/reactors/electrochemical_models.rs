@@ -6,6 +6,7 @@ use crate::electrochemistry::native_models::{
     CoupledNtecResult, NativeModelError,
 };
 
+/// Evaluate the coupled NTEC reactor operating point for the given barrier and conditions.
 pub fn run_ntec_reactor(
     e_act_ev: f64,
     temperature_k: f64,
@@ -18,6 +19,7 @@ pub fn run_ntec_reactor(
     coupled_ntec_operating_point(cond)
 }
 
+/// Evaluate the coupled electrochemical reactor operating point for the given conditions.
 pub fn run_electrochemical_reactor(
     e_act_ev: f64,
     temperature_k: f64,
