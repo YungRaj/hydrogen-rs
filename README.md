@@ -22,7 +22,7 @@ A **pure-Rust, zero-Python / zero-PyO3** GPU-accelerated computational pipeline 
 ## Table of Contents
 
 - [Overview](#overview)
-- [Architecture & Key Differences from Python](#architecture--key-differences-from-python)
+- [Native Rust Architecture](#native-rust-architecture)
 - [Current Reactor-Mode Readiness](#current-reactor-mode-readiness)
 - [Design Space](#design-space)
 - [Simulation Software Stack](#simulation-software-stack)
@@ -123,20 +123,21 @@ flowchart TB
 
 ---
 
-## Architecture & Key Differences from Python
+## Native Rust Architecture
 
-| Layer | Original Python (`hydrogen`) | Rust Port (`hydrogen-rs`) |
+`hydrogen-rs` is a **zero-Python / zero-PyO3** native workspace compiled with `rustc` (`--release`):
+
+| Layer | Native Implementation (`hydrogen-rs`) | Crate / Feature |
 | :--- | :--- | :--- |
-| **Directory Layout** | `pipeline/<subsystem>/<module>.py` (`160` files) | Identical `pipeline/<subsystem>/<module>.rs` hierarchy (`163` files) |
-| **Runtime & Dependencies** | Python 3.10+ (`numpy`, `scipy`, `pandas`, `ase`, `torch`) | **0 Python, 0 PyO3** — compiled native binaries (`hydrogen`, `run_pod_ci`, `export_esen_pod`, `bench_parity`) |
-| **Search & Screening** | Python multiprocessing / NumPy | `rayon` lock-free parallel sharded sweeps over the `25.3B` O(1) `indexed_space` |
-| **Crystallography** | ASE (`ase.build` / `Atoms`) | Pure-Rust lattice, `fcc(111)`, `HEA`, and `SAC` builders (`structure_builders.rs`) |
-| **MLIP (eSen / FAIRChem)** | `fairchem` PyTorch runtime | Native ONNX Runtime (`ort`) inference over bundled `models/esen_sm.onnx` (`esen-md-direct-all-oc25`, energies + single-pass forces) (`--features mlip-ort`) |
-| **Reactors (Cantera)** | `cantera` Python bindings | Direct Rust ↔ Cantera 3.2 C++ FFI via `cxx` (`--features cantera-ffi`) |
-| **Quantum / VQE** | `cudaq` Python bindings | Direct Rust ↔ C++/CUDA FFI via `cxx` + Pauli JSON parser (`--features cudaq-ffi`) |
-| **QE / MOOSE / OpenFOAM** | Python `subprocess.run` | Native `std::process::Command` with fail-closed JSON & conservation contracts |
-| **Verification & Docs** | `pytest` + `pyright` | `cargo test --all-targets` (`60` default / `62` w/ `mlip-ort` tests across `19` suites) + strict `cargo doc` (`0` warnings) |
-| **Performance** | Baseline Python | **`15.0x`–`359.4x` faster** on pure-compute pipeline kernels ([details](docs/PERFORMANCE_COMPARISON.md)) |
+| **Binaries & Core** | Compiled native binaries (`hydrogen`, `run_pod_ci`, `export_esen_pod`, `bench_parity`) across `163` Rust modules | `hydrogen` (default) |
+| **Search & Screening** | `rayon` lock-free parallel branch-and-bound & sharded sweeps over the `25.3B` O(1) `indexed_space` | `rayon` |
+| **Crystallography** | Pure-Rust lattice, `fcc(111)`, `HEA`, and `SAC` slab/adsorbate builders (`structure_builders.rs`) | Pure Rust |
+| **MLIP (eSen / OC25)** | Native ONNX Runtime (`ort`) inference over bundled `models/esen_sm.onnx` (`esen-md-direct-all-oc25`, energies + single-pass forces), relaxation & NEB | `--features mlip-ort` |
+| **Reactors (Cantera)** | Direct Rust ↔ Cantera 3.2 C++ FFI via `cxx` + YAML mechanism serializer | `--features cantera-ffi` |
+| **Quantum / VQE** | Direct Rust ↔ CUDA-Q / `cuStateVec` C++/CUDA FFI via `cxx` + Pauli Hamiltonian JSON generator | `--features cudaq-ffi` |
+| **QE / MOOSE / OpenFOAM** | Native `std::process::Command` orchestration with fail-closed JSON & conservation contracts | Pure Rust |
+| **Verification & Docs** | `cargo test --all-targets` (`60` default / `62` w/ `mlip-ort` tests across `19` suites) + strict `cargo doc` (`0` warnings) | `cargo` |
+| **Performance** | **`15.0x`–`359.4x` faster** on pure-compute pipeline kernels ([benchmarks](docs/PERFORMANCE_COMPARISON.md)) | `--release` |
 
 ---
 
