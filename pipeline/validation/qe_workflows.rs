@@ -188,8 +188,10 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "  degauss = {:.4},", cfg.degauss_ry);
     let _ = writeln!(out, "  nspin = {},", cfg.nspin);
     if cfg.nspin == 2 {
-        for (idx, _) in species.iter().enumerate() {
-            let _ = writeln!(out, "  starting_magnetization({}) = 0.2,", idx + 1);
+        for (idx, sym) in species.iter().enumerate() {
+            let start_mag =
+                (crate::screening::structure_builders::default_magmom(sym) / 5.0).clamp(0.0, 0.7);
+            let _ = writeln!(out, "  starting_magnetization({}) = {start_mag:.3},", idx + 1);
         }
     }
     let _ = writeln!(out, "/");

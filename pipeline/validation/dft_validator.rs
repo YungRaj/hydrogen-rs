@@ -15,11 +15,13 @@ pub fn validate_candidate_dft(
     genome: &str,
     structure: &Structure,
 ) -> DFTResult {
-    let _has_magnetic_3d = structure
+    let has_magnetic = structure
         .atoms
         .iter()
         .any(|a| default_magmom(&a.symbol) > 0.0);
-    match run_pw_x(pw_executable, work_dir, structure, &QEConfig::default()) {
+    let mut qe_cfg = QEConfig::default();
+    qe_cfg.nspin = if has_magnetic { 2 } else { 1 };
+    match run_pw_x(pw_executable, work_dir, structure, &qe_cfg) {
         Ok(res) => DFTResult {
             catalyst_name: catalyst_name.to_owned(),
             candidate_id: candidate_id.to_owned(),
