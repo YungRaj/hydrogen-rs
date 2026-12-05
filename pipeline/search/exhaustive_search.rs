@@ -1,10 +1,13 @@
 //! Parallel sharded exhaustive search over the 25.3B indexed catalyst space.
 
+use crate::screening::esen_ort::atomic_number;
 use crate::screening::objectives::element_descriptors;
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
 use crate::search::discovery::fast_non_dominated_sort;
 use crate::search::indexed_space::{candidate_at, total_size, IndexedSpaceError};
-use crate::search::scope::{phase_stable_at_application_t, ScopeStatus, APPLICATION_PYROLYSIS};
+use crate::search::scope::{
+    phase_stable_at_application_t, GenomeElement, ScopeStatus, APPLICATION_PYROLYSIS,
+};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -45,7 +48,21 @@ fn score_candidate(global_index: u64) -> Option<(u64, String, f64, [f64; 4])> {
         return None;
     }
     let material_class = genome.first().map(|g| g.as_str_lossy()).unwrap_or_default();
-    let elem_strings: Vec<String> = genome.iter().skip(1).map(|g| g.as_str_lossy()).collect();
+    let mut elem_strings: Vec<String> = Vec::new();
+    fn collect_elems(el: &GenomeElement, out: &mut Vec<String>) {
+        match el {
+            GenomeElement::Str(s) if atomic_number(s) > 0 => out.push(s.clone()),
+            GenomeElement::List(items) => {
+                for item in items {
+                    collect_elems(item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    for el in genome.iter().skip(1) {
+        collect_elems(el, &mut elem_strings);
+    }
     let elem_refs: Vec<&str> = elem_strings.iter().map(String::as_str).collect();
     let conf = compute_model_confidence(&material_class, &elem_refs);
     let penalty = confidence_penalty(conf);

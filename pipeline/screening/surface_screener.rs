@@ -3,8 +3,9 @@
 /// Select `segregation_ev` for slab/alloy classes or `binding_ev` for molecular/cavity classes `[eV]`.
 pub fn stability_metric_ev(material_class: &str, segregation_ev: f64, binding_ev: f64) -> f64 {
     match material_class {
-        "HEA" | "SAA" | "SupportedNanoparticle" | "Perovskite" | "Spinel" | "MAXPhase"
-        | "MXene" | "MetalHydride" => segregation_ev,
+        "SolidCatalyst" | "MoltenMetal" | "HEA" | "SAA" | "SupportedNanoparticle"
+        | "Perovskite" | "Spinel" | "MAXPhase" | "MXene" | "MetalHydride" => segregation_ev,
+        "SAC" | "DAC" | "MOF" | "COF" | "MetalFreeCarbon" => binding_ev,
         _ => binding_ev,
     }
 }
