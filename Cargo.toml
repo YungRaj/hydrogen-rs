@@ -23,6 +23,10 @@ path = "pipeline/orchestrator.rs"
 name = "run_pod_ci"
 path = "scripts/run_pod_ci.rs"
 
+[[bin]]
+name = "export_esen_pod"
+path = "scripts/export_esen_pod.rs"
+
 [dependencies]
 cxx = { version = "1.0", optional = true }
 ort = { version = "2.0.0-rc.10", optional = true }

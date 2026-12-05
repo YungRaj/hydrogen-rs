@@ -160,3 +160,65 @@ pub fn evaluate_esen_onnx(
         Err(MlipError::NotCompiledWithMlipOrt)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screening::structure_builders::build_fcc111_slab;
+
+    #[cfg(feature = "mlip-ort")]
+    #[test]
+    fn bundled_esen_sm_onnx_evaluates_ni_slab() {
+        let model_path = Path::new("models/esen_sm.onnx");
+        assert!(
+            model_path.is_file(),
+            "expected bundled ONNX model at {}",
+            model_path.display()
+        );
+        let slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).expect("build Ni slab");
+        let res = evaluate_esen_onnx(model_path, &slab, "eSen-SM").expect("evaluate eSen ONNX");
+        assert_eq!(res.model_name, "eSen-SM");
+        assert_eq!(res.backend, "onnxruntime");
+        assert!(res.total_energy_ev.is_finite(), "energy must be finite");
+        assert_eq!(res.forces_ev_a.len(), slab.atoms.len());
+        for f in &res.forces_ev_a {
+            assert!(
+                f[0].is_finite() && f[1].is_finite() && f[2].is_finite(),
+                "force components must be finite: {f:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "mlip-ort")]
+    #[test]
+    fn bundled_esen_sm_onnx_distinguishes_metals() {
+        let model_path = Path::new("models/esen_sm.onnx");
+        let ni_slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).expect("build Ni slab");
+        let pt_slab = build_fcc111_slab("Pt", 2, 2, 3, 12.0).expect("build Pt slab");
+        let ni = evaluate_esen_onnx(model_path, &ni_slab, "eSen-SM").expect("evaluate Ni");
+        let pt = evaluate_esen_onnx(model_path, &pt_slab, "eSen-SM").expect("evaluate Pt");
+        assert!(
+            (ni.total_energy_ev - pt.total_energy_ev).abs() > 1e-3,
+            "expected distinct energies for Ni ({}) vs Pt ({})",
+            ni.total_energy_ev,
+            pt.total_energy_ev
+        );
+    }
+
+    #[test]
+    fn missing_onnx_model_returns_checkpoint_not_found() {
+        let slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).expect("build Ni slab");
+        let err = evaluate_esen_onnx(Path::new("models/does_not_exist.onnx"), &slab, "eSen-SM")
+            .expect_err("missing path should error");
+        assert!(matches!(err, MlipError::CheckpointNotFound(_)));
+    }
+
+    #[cfg(not(feature = "mlip-ort"))]
+    #[test]
+    fn without_mlip_ort_feature_returns_not_compiled() {
+        let slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).expect("build Ni slab");
+        let err = evaluate_esen_onnx(Path::new("Cargo.toml"), &slab, "eSen-SM")
+            .expect_err("non-ort build should error");
+        assert!(matches!(err, MlipError::NotCompiledWithMlipOrt));
+    }
+}

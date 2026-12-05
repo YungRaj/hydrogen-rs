@@ -155,8 +155,14 @@ pub fn run_full_campaign(
     // Phase 1: Discovery (+ optional eSen ONNX inference when checkpoint is supplied)
     let t1 = Instant::now();
     let (disc_state, mut winners) = run_discovery_stage(samples_per_class, top_k)?;
-    if let Ok(onnx_path) = std::env::var("HYDROGEN_ESEN_ONNX") {
-        let p = Path::new(&onnx_path);
+    let env_onnx = std::env::var("HYDROGEN_ESEN_ONNX").ok();
+    let default_onnx = Path::new("models/esen_sm.onnx");
+    let onnx_path = env_onnx
+        .as_deref()
+        .map(Path::new)
+        .filter(|p| p.is_file())
+        .or_else(|| default_onnx.is_file().then_some(default_onnx));
+    if let Some(p) = onnx_path {
         for w in &mut winners {
             if let Ok(slab) = build_fcc111_slab("Ni", 2, 2, 3, 12.0) {
                 if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-SM") {
