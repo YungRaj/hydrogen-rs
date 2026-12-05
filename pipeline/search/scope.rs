@@ -180,7 +180,8 @@ impl GenomeElement {
     }
 }
 
-fn low_melting_host_k(sym: &str) -> Option<f64> {
+/// Return the melting point `[K]` if `sym` is a low-melting host metal.
+pub fn low_melting_host_k(sym: &str) -> Option<f64> {
     LOW_MELTING_HOST_METALS_K
         .iter()
         .find(|&&(k, _)| k == sym)

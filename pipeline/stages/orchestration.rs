@@ -5,7 +5,9 @@ use crate::data_models::campaigns::{
     PipelineStateDocument, SixPointCriteriaStatus, PIPELINE_STATE_SCHEMA_VERSION,
 };
 use crate::data_models::core::ReactorTypeName;
-use crate::economics::tea::{estimate_scenario_range, TEAOptions, TEAScenarioRangeResult};
+use crate::economics::tea::{
+    estimate_catalyst_lifetime_hours, estimate_scenario_range, TEAOptions, TEAScenarioRangeResult,
+};
 use crate::electrochemistry::native_models::{
     coupled_electrochemical_operating_point, coupled_ntec_operating_point,
     CoupledElectrochemicalConditions, CoupledNtecConditions,
@@ -24,7 +26,9 @@ use crate::reactors::equilibrium::equilibrium_ch4_conversion_tp;
 use crate::reactors::feedstocks::{feedstock_equilibrium_conversion, resolve_feedstock};
 use crate::reactors::mechanism_yaml::write_surface_mechanism_yaml;
 use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode};
-use crate::screening::esen_ort::evaluate_esen_onnx;
+use crate::screening::esen_ort::{
+    evaluate_adsorption_thermochemistry_onnx, evaluate_esen_onnx, AdsorptionThermochemistry,
+};
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
 use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
 use crate::screening::structure_builders::{
@@ -33,7 +37,8 @@ use crate::screening::structure_builders::{
 use crate::search::exhaustive_search::ScoredCandidate;
 use crate::search::indexed_space::candidate_at;
 use crate::search::scope::{
-    phase_stable_at_application_t, GenomeElement, ScopeResult, APPLICATION_PYROLYSIS,
+    low_melting_host_k, phase_stable_at_application_t, GenomeElement, ScopeResult,
+    APPLICATION_PYROLYSIS,
 };
 use crate::simulation::executables::resolve_executable;
 use crate::stages::candidate_io::save_candidates;
@@ -316,6 +321,7 @@ pub fn run_full_campaign(
         .filter(|p| p.is_file())
         .or_else(|| default_onnx.is_file().then_some(default_onnx));
     let mut mlip_summary: Option<(f64, f64, usize)> = None;
+    let mut mlip_thermo: Option<AdsorptionThermochemistry> = None;
     if let Some(p) = onnx_path {
         let relax_cfg = RelaxationConfig {
             max_steps: 3,
@@ -325,8 +331,22 @@ pub fn run_full_campaign(
             let slab = build_candidate_structure(w);
             let n_atoms = slab.atoms.len().max(1) as f64;
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
-                let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
-                w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
+                if let Ok(thermo) = evaluate_adsorption_thermochemistry_onnx(
+                    p,
+                    &rel.structure,
+                    &w.material_class,
+                    "eSen-MD-Direct",
+                ) {
+                    w.objectives[0] = thermo.e_act_bep_ev;
+                    w.objectives[1] = thermo.coking_index_ev.clamp(-1.5, 2.0);
+                    w.objectives[2] = (thermo.de_h_ev.abs() * 0.5).clamp(0.0, 1.5);
+                    if mlip_thermo.is_none() {
+                        mlip_thermo = Some(thermo);
+                    }
+                } else {
+                    let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
+                    w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
+                }
                 if mlip_summary.is_none() {
                     mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
                 }
@@ -346,6 +366,18 @@ pub fn run_full_campaign(
         phase1_map.insert("mlip_relaxed_energy_ev".to_owned(), serde_json::json!(e_ev));
         phase1_map.insert("mlip_max_force_ev_a".to_owned(), serde_json::json!(fmax));
         phase1_map.insert("mlip_relax_steps".to_owned(), serde_json::json!(steps));
+    }
+    if let Some(thermo) = mlip_thermo {
+        phase1_map.insert("mlip_de_c_ev".to_owned(), serde_json::json!(thermo.de_c_ev));
+        phase1_map.insert("mlip_de_h_ev".to_owned(), serde_json::json!(thermo.de_h_ev));
+        phase1_map.insert(
+            "mlip_coking_index_ev".to_owned(),
+            serde_json::json!(thermo.coking_index_ev),
+        );
+        phase1_map.insert(
+            "mlip_e_act_bep_ev".to_owned(),
+            serde_json::json!(thermo.e_act_bep_ev),
+        );
     }
     phase1_map.insert("elapsed_s".to_owned(), serde_json::json!(t1.elapsed().as_secs_f64()));
 
@@ -637,11 +669,14 @@ pub fn run_candidate_pipeline(
         _ => (eq_conv * 0.85).clamp(0.01, 0.99),
     };
 
+    let host_melt_k = elem_refs.first().and_then(|sym| low_melting_host_k(sym));
+    let lifetime_h = estimate_catalyst_lifetime_hours(&material_class, 0.0, t_k, host_melt_k);
     let tea_range = estimate_scenario_range(
         conv,
         TEAOptions {
             temperature_k: Some(t_k),
             feedstock: Some(feed_spec.formula.as_str()),
+            catalyst_lifetime_h: Some(lifetime_h),
             ..Default::default()
         },
     )?;
@@ -820,5 +855,68 @@ mod tests {
 
         assert_eq!(stability_metric_ev("SolidCatalyst", -0.25, -1.5), -0.25);
         assert_eq!(stability_metric_ev("MoltenMetal", -0.25, -1.5), -0.25);
+    }
+
+    #[test]
+    fn test_catalyst_lifetime_and_tea_coupling() {
+        let molten_life = estimate_catalyst_lifetime_hours("MoltenMetal", -0.8, 1073.15, None);
+        let coking_ni_life =
+            estimate_catalyst_lifetime_hours("SolidCatalyst", -0.8, 1073.15, Some(1728.0));
+        assert!(
+            molten_life > coking_ni_life * 5.0,
+            "molten metal ({molten_life}h) should vastly outlast fast-coking solid ({coking_ni_life}h)"
+        );
+
+        let base_tea = estimate_scenario_range(
+            0.70,
+            TEAOptions {
+                catalyst_lifetime_h: Some(molten_life),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let short_tea = estimate_scenario_range(
+            0.70,
+            TEAOptions {
+                catalyst_lifetime_h: Some(coking_ni_life),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            short_tea.estimates["base"].h2_cost_usd_kg > base_tea.estimates["base"].h2_cost_usd_kg,
+            "shorter catalyst lifetime must raise H2 cost"
+        );
+    }
+
+    #[cfg(feature = "mlip-ort")]
+    #[test]
+    fn test_esen_adsorption_thermochemistry_on_ni_and_pt() {
+        let onnx_path = Path::new("models/esen_sm.onnx");
+        if !onnx_path.is_file() {
+            return;
+        }
+        let ni = build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap();
+        let pt = build_fcc111_slab("Pt", 2, 2, 3, 12.0).unwrap();
+        let t_ni = evaluate_adsorption_thermochemistry_onnx(
+            onnx_path,
+            &ni,
+            "SolidCatalyst",
+            "eSen-MD-Direct",
+        )
+        .expect("Ni thermochemistry");
+        let t_pt = evaluate_adsorption_thermochemistry_onnx(
+            onnx_path,
+            &pt,
+            "SolidCatalyst",
+            "eSen-MD-Direct",
+        )
+        .expect("Pt thermochemistry");
+        assert!(t_ni.de_c_ev.is_finite() && t_ni.de_h_ev.is_finite());
+        assert!(t_pt.de_c_ev.is_finite() && t_pt.de_h_ev.is_finite());
+        assert!(
+            (t_ni.coking_index_ev - t_pt.coking_index_ev).abs() > 1e-3,
+            "Ni and Pt must yield distinct MLIP coking indices"
+        );
     }
 }

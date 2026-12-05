@@ -157,6 +157,10 @@ pub struct TEAOptions<'a> {
     pub feedstock: Option<&'a str>,
     /// Feedstock compression or reactor pressure drop (`bar`).
     pub compression_delta_p_bar: f64,
+    /// Optional catalyst operating lifetime before regeneration/replacement (`[h]`).
+    pub catalyst_lifetime_h: Option<f64>,
+    /// Reference catalyst replacement cost (`USD / kg H2`) at a 2,000 h baseline lifetime.
+    pub catalyst_replacement_usd_kg_h2_ref: f64,
 }
 
 impl Default for TEAOptions<'_> {
@@ -169,8 +173,49 @@ impl Default for TEAOptions<'_> {
             specific_energy_kwh_kg_h2: None,
             feedstock: None,
             compression_delta_p_bar: 0.0,
+            catalyst_lifetime_h: None,
+            catalyst_replacement_usd_kg_h2_ref: 0.15,
         }
     }
+}
+
+/// Estimate catalyst operating lifetime `[h]` from material class, coking index `ΔE_C - 2ΔE_H` `[eV]`,
+/// operating temperature `[K]`, and optional host melting point `[K]` (Tammann sintering check).
+pub fn estimate_catalyst_lifetime_hours(
+    material_class: &str,
+    coking_index_ev: f64,
+    temperature_k: f64,
+    host_melt_k: Option<f64>,
+) -> f64 {
+    let base_h = match material_class {
+        "MoltenMetal" => 8000.0,
+        "HEA" | "SAA" => 4000.0,
+        "MAXPhase" | "Spinel" | "Perovskite" => 2200.0,
+        "MetalFreeCarbon" | "COF" | "MOF" => 2500.0,
+        "SolidCatalyst" => 1500.0,
+        "SAC" | "DAC" | "MXene" | "MetalHydride" => 1200.0,
+        _ => 1500.0,
+    };
+    let coking_factor = if material_class == "MoltenMetal" {
+        1.0
+    } else if coking_index_ev < 0.0 {
+        (coking_index_ev * 1.2).exp().clamp(0.05, 1.0)
+    } else {
+        (1.0 + 0.15 * coking_index_ev).min(1.5)
+    };
+    let sintering_factor = if material_class == "MoltenMetal" {
+        1.0
+    } else if let Some(tm) = host_melt_k.filter(|&t| t > 0.0) {
+        let ratio = (temperature_k / tm).max(0.0);
+        if ratio > 0.55 {
+            1.0 / (1.0 + 4.0 * (ratio - 0.55).powi(2))
+        } else {
+            1.0
+        }
+    } else {
+        1.0
+    };
+    (base_h * coking_factor * sintering_factor).clamp(25.0, 20_000.0)
 }
 
 fn round_n(v: f64, decimals: i32) -> f64 {
@@ -225,8 +270,12 @@ pub fn estimate_hydrogen_cost(
         energy += comp_kwh;
     }
 
-    let effective_capex =
+    let mut effective_capex =
         assumptions.capex_usd_kg_h2 * (1.0 + RECYCLE_CAPEX_SCALING * recycle_ratio) * h2_yield_scale;
+    if let Some(life_h) = opts.catalyst_lifetime_h.filter(|&h| h.is_finite() && h > 0.0) {
+        let ref_cost = opts.catalyst_replacement_usd_kg_h2_ref.max(0.0);
+        effective_capex += ref_cost * (2000.0 / life_h.max(25.0));
+    }
 
     let (mmbtu_feed_per_kg_h2, price_mult, c_mass_ratio) = if spec.formula == DEFAULT_FEEDSTOCK {
         (MMBTU_CH4_PER_KG_H2, 1.0, 1.0)

@@ -270,6 +270,57 @@ pub fn build_sac_graphene(metal: &str, vacuum_a: f64) -> Structure {
     }
 }
 
+/// Place an adsorbate atom `adsorbate` atop the highest active-site atom in `base` at `height_a` `[Angstrom]`.
+pub fn add_adsorbate_on_top(base: &Structure, adsorbate: &str, height_a: f64) -> Structure {
+    let mut out = base.clone();
+    let site_pos = out
+        .atoms
+        .iter()
+        .filter(|a| !matches!(a.symbol.as_str(), "C" | "N" | "H" | "O"))
+        .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+        .or_else(|| {
+            out.atoms
+                .iter()
+                .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+        })
+        .map(|a| a.position)
+        .unwrap_or([0.0, 0.0, 0.0]);
+    out.atoms.push(Atom {
+        symbol: adsorbate.to_owned(),
+        position: [site_pos[0], site_pos[1], site_pos[2] + height_a],
+        fixed: false,
+        magmom: 0.0,
+    });
+    out
+}
+
+/// Build an isolated gas-phase molecule (`"H2"` or `"CH4"`) in a cubic vacuum box `[Angstrom]`.
+pub fn build_gas_molecule(formula: &str, box_a: f64) -> Structure {
+    let c = 0.5 * box_a;
+    let atoms = match formula {
+        "H2" => vec![
+            Atom { symbol: "H".to_owned(), position: [c - 0.37, c, c], fixed: false, magmom: 0.0 },
+            Atom { symbol: "H".to_owned(), position: [c + 0.37, c, c], fixed: false, magmom: 0.0 },
+        ],
+        "CH4" => {
+            let d = 1.089 / 3.0_f64.sqrt();
+            vec![
+                Atom { symbol: "C".to_owned(), position: [c, c, c], fixed: false, magmom: 0.0 },
+                Atom { symbol: "H".to_owned(), position: [c + d, c + d, c + d], fixed: false, magmom: 0.0 },
+                Atom { symbol: "H".to_owned(), position: [c + d, c - d, c - d], fixed: false, magmom: 0.0 },
+                Atom { symbol: "H".to_owned(), position: [c - d, c + d, c - d], fixed: false, magmom: 0.0 },
+                Atom { symbol: "H".to_owned(), position: [c - d, c - d, c + d], fixed: false, magmom: 0.0 },
+            ]
+        }
+        _ => vec![Atom { symbol: formula.to_owned(), position: [c, c, c], fixed: false, magmom: 0.0 }],
+    };
+    Structure {
+        atoms,
+        cell: [[box_a, 0.0, 0.0], [0.0, box_a, 0.0], [0.0, 0.0, box_a]],
+        pbc: [false, false, false],
+    }
+}
+
 impl Structure {
     /// Format as extended XYZ string.
     pub fn to_xyz(&self) -> String {
