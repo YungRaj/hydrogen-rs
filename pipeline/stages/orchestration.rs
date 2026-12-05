@@ -39,7 +39,7 @@ use crate::simulation::executables::resolve_executable;
 use crate::stages::candidate_io::save_candidates;
 use crate::stages::dft::run_dft_stage;
 use crate::stages::discovery::run_discovery_stage;
-use crate::stages::fuel_cell::run_fuel_cell_stage;
+use crate::stages::fuel_cell::run_fuel_cell_stage_for_class;
 use crate::stages::reactor_batch::run_reactor_batch_stage;
 use crate::stages::vqe::run_vqe_stage;
 use crate::validation::cudaq_ffi::run_cudaq_cuquantum_vqe;
@@ -440,8 +440,8 @@ pub fn run_full_campaign(
         let pauli_json = crate::validation::candidate_hamiltonian::render_candidate_pauli_terms_json(
             &cid,
             w.objectives.first().copied().unwrap_or(0.85),
-            -0.25,
-            -0.40,
+            w.objectives.get(1).copied().unwrap_or(-0.25).clamp(-1.5, 1.5),
+            (-0.2 - 0.1 * w.objectives.get(2).copied().unwrap_or(2.0)).clamp(-1.0, 0.2),
             4,
         );
         if run_cudaq_cuquantum_vqe(&pauli_json, 4, 2, 100, true).is_ok() {
@@ -455,7 +455,16 @@ pub fn run_full_campaign(
 
     // Phase 5: Fuel Cell & Stack
     let t5 = Instant::now();
-    let (fc_state, stack_res) = run_fuel_cell_stage("b5e764d896815bfcfca7", 0.2583)?;
+    let (fc_cathode, fc_class, fc_eta) = if let Some(w) = winners.first() {
+        (
+            format!("{}_{}", w.material_class, w.global_index),
+            w.material_class.as_str(),
+            (0.22 + 0.08 * w.objectives[2]).clamp(0.18, 0.55),
+        )
+    } else {
+        ("Pt_C_baseline".to_owned(), "SolidCatalyst", 0.2583)
+    };
+    let (fc_state, stack_res) = run_fuel_cell_stage_for_class(&fc_cathode, fc_class, fc_eta)?;
     write_atomic_json(
         &results_root.join("fuel_cell").join("stack_400cell.json"),
         &stack_res,
@@ -473,7 +482,7 @@ pub fn run_full_campaign(
         CoupledReactorInput {
             feedstock: Some("CH4".to_owned()),
             reactor_type: Some(rt.to_owned()),
-            champion_catalyst: Some(format!("{rt}-champion")),
+            champion_catalyst: Some(format!("{rt}:{champ_name}")),
             catalyst_name: None,
             dft_calibrated_single_pass_ch4_conversion: None,
             single_pass_feedstock_conversion: Some(best.ch4_conversion),
