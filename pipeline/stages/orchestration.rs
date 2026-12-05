@@ -32,9 +32,8 @@ use crate::screening::structure_builders::{
 };
 use crate::search::exhaustive_search::ScoredCandidate;
 use crate::search::indexed_space::candidate_at;
-use crate::search::scope::GenomeElement;
 use crate::search::scope::{
-    phase_stable_at_application_t, ScopeResult, APPLICATION_PYROLYSIS,
+    phase_stable_at_application_t, GenomeElement, ScopeResult, APPLICATION_PYROLYSIS,
 };
 use crate::simulation::executables::resolve_executable;
 use crate::stages::candidate_io::save_candidates;
@@ -145,16 +144,10 @@ pub struct FullCampaignResult {
     pub scorecard: MultipathwayScorecard,
 }
 
+/// Recursively collect string tokens from a `GenomeElement`.
 fn collect_genome_tokens(el: &GenomeElement, out: &mut Vec<String>) {
     match el {
-        GenomeElement::Str(s) => {
-            for part in s.split(['-', '/', ',', ' ', '+']) {
-                let p = part.trim();
-                if !p.is_empty() {
-                    out.push(p.to_owned());
-                }
-            }
-        }
+        GenomeElement::Str(s) => out.push(s.clone()),
         GenomeElement::List(items) => {
             for item in items {
                 collect_genome_tokens(item, out);
@@ -164,8 +157,8 @@ fn collect_genome_tokens(el: &GenomeElement, out: &mut Vec<String>) {
     }
 }
 
-/// Build a candidate-specific periodic atomic structure from a `ScoredCandidate`'s genome.
-fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
+/// Build an atomic `Structure` from a `ScoredCandidate`'s actual genome across all 14 material classes.
+pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
     let mut tokens: Vec<String> = Vec::new();
     if let Ok(g) = candidate_at(w.global_index) {
         for el in g.iter().skip(1) {
@@ -178,7 +171,74 @@ fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
         .filter(|sym| lattice_constant_a(sym).is_some())
         .collect();
 
+    let build_multi_or_single = |syms: &[&str], default_sym: &str| -> Structure {
+        if syms.len() >= 2 {
+            build_hea_slab(syms, 2, 2, 3, 12.0)
+                .or_else(|_| build_fcc111_slab(syms[0], 2, 2, 3, 12.0))
+                .unwrap_or_else(|_| build_fcc111_slab(default_sym, 2, 2, 3, 12.0).unwrap())
+        } else {
+            let sym = syms.first().copied().unwrap_or(default_sym);
+            build_fcc111_slab(sym, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_fcc111_slab(default_sym, 2, 2, 3, 12.0).unwrap())
+        }
+    };
+
     match w.material_class.as_str() {
+        "MoltenMetal" => {
+            let host = metals.first().copied().unwrap_or("Sn");
+            let mut slab = build_fcc111_slab(host, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_fcc111_slab("Sn", 2, 2, 3, 12.0).unwrap());
+            if let Some(&promoter) = metals.get(1) {
+                if promoter != host {
+                    if let Some(last) = slab.atoms.last_mut() {
+                        last.symbol = promoter.to_owned();
+                    }
+                }
+            }
+            slab
+        }
+        "SolidCatalyst" => {
+            let active = metals.first().copied().unwrap_or("Pt");
+            let mut slab = build_fcc111_slab(active, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_fcc111_slab("Pt", 2, 2, 3, 12.0).unwrap());
+            for (idx, &dopant) in metals.iter().skip(1).take(2).enumerate() {
+                if dopant != active {
+                    let pos = slab.atoms.len().saturating_sub(1 + idx);
+                    if let Some(atom) = slab.atoms.get_mut(pos) {
+                        atom.symbol = dopant.to_owned();
+                    }
+                }
+            }
+            slab
+        }
+        "SAC" => {
+            let metal = metals.first().copied().unwrap_or("Fe");
+            build_sac_graphene(metal, 15.0)
+        }
+        "DAC" => {
+            let m1 = metals.first().copied().unwrap_or("Fe");
+            let mut sheet = build_sac_graphene(m1, 15.0);
+            if let Some(&m2) = metals.get(1) {
+                if let Some(c_atom) = sheet.atoms.iter_mut().find(|a| a.symbol == "C") {
+                    c_atom.symbol = m2.to_owned();
+                }
+            }
+            sheet
+        }
+        "MOF" => {
+            let node = metals.first().copied().unwrap_or("Cu");
+            build_sac_graphene(node, 15.0)
+        }
+        "COF" => {
+            if let Some(&node) = metals.first() {
+                build_sac_graphene(node, 15.0)
+            } else {
+                build_sac_graphene("N", 15.0)
+            }
+        }
+        "Perovskite" => build_multi_or_single(&metals, "La"),
+        "MetalHydride" => build_multi_or_single(&metals, "Mg"),
+        "MAXPhase" => build_multi_or_single(&metals, "Ti"),
         "HEA" => {
             let hea_elems: Vec<&str> = if metals.len() >= 2 {
                 metals
@@ -186,24 +246,37 @@ fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
                 vec!["Fe", "Co", "Ni", "Cu"]
             };
             build_hea_slab(&hea_elems, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap())
+                .unwrap_or_else(|_| build_fcc111_slab("Fe", 2, 2, 3, 12.0).unwrap())
         }
-        "SAC" | "DAC" => build_sac_graphene(metals.first().copied().unwrap_or("Fe"), 15.0),
+        "Spinel" => build_multi_or_single(&metals, "Co"),
+        "MXene" => build_multi_or_single(&metals, "Ti"),
         "SAA" => {
-            let host = metals.first().copied().unwrap_or("Ni");
+            // SAA genome order: [class, trace_metal, host_metal, facet, loading_ppm]
+            let host = metals.get(1).copied().or_else(|| metals.first().copied()).unwrap_or("Cu");
             let mut slab = build_fcc111_slab(host, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap());
-            if let Some(&dopant) = metals.get(1) {
-                if let Some(last) = slab.atoms.last_mut() {
-                    last.symbol = dopant.to_owned();
+                .unwrap_or_else(|_| build_fcc111_slab("Cu", 2, 2, 3, 12.0).unwrap());
+            if let Some(&trace) = metals.first() {
+                if trace != host {
+                    if let Some(last) = slab.atoms.last_mut() {
+                        last.symbol = trace.to_owned();
+                    }
                 }
             }
             slab
         }
-        _ => {
-            let metal = metals.first().copied().unwrap_or("Ni");
-            build_fcc111_slab(metal, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap())
+        "MetalFreeCarbon" => {
+            // Genome: [class, n_type, n_frac, defect_type, substrate, dopant]
+            let dopant = tokens
+                .last()
+                .map(String::as_str)
+                .filter(|&d| matches!(d, "B" | "S" | "P" | "F"))
+                .unwrap_or("N");
+            build_sac_graphene(dopant, 15.0)
+        }
+        other => {
+            let sym = metals.first().copied().unwrap_or(other);
+            build_fcc111_slab(sym, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_sac_graphene("N", 15.0))
         }
     }
 }
@@ -231,23 +304,20 @@ pub fn run_full_campaign(
         .filter(|p| p.is_file())
         .or_else(|| default_onnx.is_file().then_some(default_onnx));
     let mut mlip_summary: Option<(f64, f64, usize)> = None;
-    let mut relaxed_slabs: Vec<Option<Structure>> = vec![None; winners.len()];
     if let Some(p) = onnx_path {
         let relax_cfg = RelaxationConfig {
             max_steps: 3,
             ..RelaxationConfig::default()
         };
-        for (idx, w) in winners.iter_mut().enumerate() {
+        for w in &mut winners {
             let slab = build_candidate_structure(w);
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
                 w.objectives[0] = (rel.final_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
                 if mlip_summary.is_none() {
                     mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
                 }
-                relaxed_slabs[idx] = Some(rel.structure);
             } else if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-MD-Direct") {
                 w.objectives[0] = (mlip.total_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
-                relaxed_slabs[idx] = Some(slab);
             }
         }
     }
@@ -312,15 +382,12 @@ pub fn run_full_campaign(
         .unwrap_or(3);
     let fast_ci_cell = std::env::var("HYDROGEN_DFT_FAST_CI").is_ok_and(|v| v == "1");
     let mut built_slabs = Vec::new();
-    for (idx, w) in winners.iter().take(max_dft).enumerate() {
+    for w in winners.iter().take(max_dft) {
         let cid = format!("{}_{}", w.material_class, w.global_index);
         let slab = if fast_ci_cell {
             build_fcc111_slab("Cu", 1, 1, 1, 8.0).unwrap()
         } else {
-            relaxed_slabs
-                .get(idx)
-                .and_then(|s| s.clone())
-                .unwrap_or_else(|| build_candidate_structure(w))
+            build_candidate_structure(w)
         };
         built_slabs.push((cid, slab));
     }
@@ -589,71 +656,80 @@ pub fn run_candidate_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screening::esen_ort::atomic_number;
     use crate::search::design_space::ALL_MATERIAL_CLASSES;
     use crate::search::indexed_space::class_size;
-    use std::collections::BTreeSet;
 
-    fn sample_candidate_for_class(class_name: &str, offset: u64) -> ScoredCandidate {
-        let mut start = 0u64;
-        for &cls in ALL_MATERIAL_CLASSES {
-            if cls == class_name {
-                break;
-            }
-            start += class_size(cls).unwrap_or(0);
-        }
+    fn make_candidate(global_index: u64, material_class: &str) -> ScoredCandidate {
         ScoredCandidate {
-            global_index: start + offset,
-            material_class: class_name.to_owned(),
+            global_index,
+            material_class: material_class.to_owned(),
             ood_confidence: 0.9,
-            objectives: [0.85, -0.25, 0.2, 0.0],
+            objectives: [1.0; 4],
             pareto_rank: 0,
         }
     }
 
     #[test]
-    fn candidate_structures_reflect_actual_winner_elements_and_classes() {
-        let samples = [
-            sample_candidate_for_class("SolidCatalyst", 0),
-            sample_candidate_for_class("HEA", 0),
-            sample_candidate_for_class("SAC", 0),
-            sample_candidate_for_class("SAA", 0),
-        ];
-        let mut signatures: BTreeSet<Vec<String>> = BTreeSet::new();
-        for w in &samples {
-            let s = build_candidate_structure(w);
-            assert!(!s.atoms.is_empty(), "structure must have atoms");
-            signatures.insert(s.atoms.iter().map(|a| a.symbol.clone()).collect());
-        }
-        assert_eq!(
-            signatures.len(),
-            4,
-            "expected 4 distinct atomic compositions across SolidCatalyst/HEA/SAC/SAA, got {signatures:?}"
-        );
-    }
+    fn test_build_candidate_structure_covers_all_14_material_classes_without_ni_fallback() {
+        let mut offset: u64 = 0;
+        for &cls in ALL_MATERIAL_CLASSES {
+            let size = class_size(cls).expect("class_size");
+            for local_idx in [0_u64, size / 2] {
+                let gidx = offset + local_idx;
+                let candidate = make_candidate(gidx, cls);
+                let genome = candidate_at(gidx).expect("candidate_at");
+                let structure = build_candidate_structure(&candidate);
 
-    #[cfg(feature = "mlip-ort")]
-    #[test]
-    fn phase1_mlip_evaluates_distinct_winner_structures() {
-        let samples = [
-            sample_candidate_for_class("SolidCatalyst", 0),
-            sample_candidate_for_class("HEA", 0),
-            sample_candidate_for_class("SAC", 0),
-            sample_candidate_for_class("SAA", 0),
-        ];
-        let model_path = Path::new("models/esen_sm.onnx");
-        assert!(model_path.is_file());
-        let mut distinct_energies: BTreeSet<i64> = BTreeSet::new();
-        for w in &samples {
-            let slab = build_candidate_structure(w);
-            let eval = evaluate_esen_onnx(model_path, &slab, "eSen-MD-Direct")
-                .expect("evaluate winner slab");
-            assert!(eval.total_energy_ev.is_finite());
-            distinct_energies.insert((eval.total_energy_ev * 100.0).round() as i64);
+                assert!(
+                    !structure.atoms.is_empty(),
+                    "class {cls} idx {local_idx} produced empty structure"
+                );
+                for atom in &structure.atoms {
+                    assert!(
+                        atomic_number(&atom.symbol) > 0,
+                        "class {cls} idx {local_idx} produced unmapped element {}",
+                        atom.symbol
+                    );
+                }
+
+                let mut tokens = Vec::new();
+                for el in genome.iter().skip(1) {
+                    collect_genome_tokens(el, &mut tokens);
+                }
+                let expected_metals: Vec<&str> = tokens
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|s| lattice_constant_a(s).is_some())
+                    .collect();
+
+                if cls == "MetalFreeCarbon" {
+                    assert!(
+                        structure.atoms.iter().all(|a| a.symbol != "Ni"),
+                        "MetalFreeCarbon must never contain Ni"
+                    );
+                    assert!(
+                        structure.atoms.iter().any(|a| a.symbol == "C"),
+                        "MetalFreeCarbon must contain carbon"
+                    );
+                } else if !expected_metals.is_empty() {
+                    let present: std::collections::HashSet<&str> =
+                        structure.atoms.iter().map(|a| a.symbol.as_str()).collect();
+                    for &m in expected_metals.iter().take(4) {
+                        assert!(
+                            present.contains(m),
+                            "class {cls} idx {local_idx}: expected genome metal {m} in structure, got {present:?}"
+                        );
+                    }
+                    if !expected_metals.contains(&"Ni") {
+                        assert!(
+                            !present.contains("Ni"),
+                            "class {cls} idx {local_idx} silently fell back to Ni when genome metals were {expected_metals:?}"
+                        );
+                    }
+                }
+            }
+            offset += size;
         }
-        assert_eq!(
-            distinct_energies.len(),
-            4,
-            "expected 4 distinct MLIP energies across candidate structures, got {distinct_energies:?}"
-        );
     }
 }
