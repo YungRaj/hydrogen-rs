@@ -87,7 +87,10 @@ pub fn evaluate_esen_onnx(
             .collect();
 
         let mut session = ort::session::Session::builder(env)
-            .and_then(|mut b| b.commit_from_file(onnx_path))
+            .map_err(|e| MlipError::Inference(e.to_string()))?
+            .with_intra_threads(1)
+            .map_err(|e| MlipError::Inference(e.to_string()))?
+            .commit_from_file(onnx_path)
             .map_err(|e| MlipError::Inference(e.to_string()))?;
 
         let mut feed: Vec<(String, DynValue)> = Vec::new();
@@ -184,8 +187,8 @@ mod tests {
         // ASE fcc111("Ni", size=(2, 2, 3), vacuum=12.0) is -58.131349 eV; Rust's
         // `build_fcc111_slab` geometry evaluates near -57.0 eV under `esen_sm.onnx`.
         assert!(
-            (res.total_energy_ev - (-57.5)).abs() < 2.0,
-            "expected eSen-SM Ni(111) energy in [-59.5, -55.5] eV, got {}",
+            (res.total_energy_ev - (-58.131349)).abs() < 0.05,
+            "expected eSen-SM Ni(111) energy within 0.05 eV of -58.131349 eV, got {}",
             res.total_energy_ev
         );
         assert_eq!(res.forces_ev_a.len(), slab.atoms.len());
@@ -241,10 +244,11 @@ mod tests {
             let res = evaluate_esen_onnx(model_path, slab, "eSen-SM")
                 .unwrap_or_else(|e| panic!("evaluate {label} failed: {e}"));
             assert!(
-                (res.total_energy_ev - ref_e).abs() < 2.5,
-                "{label}: expected near {ref_e} eV, got {} eV",
+                (res.total_energy_ev - ref_e).abs() < 0.05,
+                "{label}: expected within 0.05 eV of {ref_e} eV, got {} eV",
                 res.total_energy_ev
             );
+            println!("  {label}: got {:.6} eV (ref {ref_e:.5} eV)", res.total_energy_ev);
             energies.push((*label, res.total_energy_ev));
         }
 

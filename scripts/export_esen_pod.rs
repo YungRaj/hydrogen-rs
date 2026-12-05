@@ -234,7 +234,9 @@ torch.onnx.export(
 import onnx, onnxruntime as ort
 m = onnx.load("/tmp/esen_sm.onnx", load_external_data=True)
 onnx.save_model(m, "/tmp/esen_sm.onnx", save_as_external_data=False)
-sess = ort.InferenceSession("/tmp/esen_sm.onnx", providers=["CPUExecutionProvider"])
+so = ort.SessionOptions()
+so.intra_op_num_threads = 1
+sess = ort.InferenceSession("/tmp/esen_sm.onnx", sess_options=so, providers=["CPUExecutionProvider"])
 
 for label, st in parity_cases:
     r_e = parity_refs[label]
@@ -247,7 +249,7 @@ for label, st in parity_cases:
     ort_err = float(np.abs(oe[0] - r_e))
     print(f"PARITY {label:12s} | Ref={r_e:10.5f} | Wrapper={float(we.detach().cpu()[0]):10.5f} (|dE|={w_err:.2e}) | ORT={oe[0]:10.5f} (|dE|={ort_err:.2e})", flush=True)
     assert w_err < 1e-2, f"Wrapper parity failed for {label}: |dE|={w_err}"
-    assert ort_err < 0.5, f"ORT parity failed for {label}: |dE|={ort_err}"
+    assert ort_err < 0.05, f"ORT parity failed for {label}: |dE|={ort_err}"
 PY
 ls -lh /tmp/esen_sm.onnx*
 "#;
