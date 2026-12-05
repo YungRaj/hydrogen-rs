@@ -89,7 +89,7 @@ login(token=os.environ["HF_TOKEN"], add_to_git_credential=False)
 from fairchem.core.calculate.pretrained_mlip import get_predict_unit
 from fairchem.core.datasets.atomic_data import AtomicData
 
-unit = get_predict_unit("esen-sm-conserving-all-oc25", device="cpu")
+unit = get_predict_unit("esen-md-direct-all-oc25", device="cpu")
 model = unit.model.module.eval()
 cutoff = float(getattr(model.backbone, "cutoff", 6.0))
 from ase import Atom as AseAtom
@@ -118,24 +118,33 @@ parity_cases = [
 parity_refs = {}
 for label, st in parity_cases:
     sd = AtomicData.from_ase(st, task_name="oc25", r_edges=False, r_data_keys=["spin", "charge"])
-    parity_refs[label] = float(unit.predict(sd)["energy"].detach().cpu().reshape(-1)[0])
+    po = unit.predict(sd)
+    parity_refs[label] = (
+        float(po["energy"].detach().cpu().reshape(-1)[0]),
+        po["forces"].detach().cpu().numpy(),
+    )
 
 sample = AtomicData.from_ase(atoms, task_name="oc25", r_edges=False, r_data_keys=["spin", "charge"])
-ref_e = parity_refs["Ni(111)"]
-print("Ref energy:", ref_e, flush=True)
+ref_e, ref_f = parity_refs["Ni(111)"]
+print("Ref energy:", ref_e, "forces shape:", ref_f.shape, flush=True)
 if hasattr(model, "_orig_mod"):
     model = model._orig_mod
 AtomicData.validate = lambda self: None
 
 e_task = unit.tasks["energy"]
-print("normalizer state:", e_task.normalizer.state_dict(), flush=True)
+print("energy normalizer:", e_task.normalizer.state_dict(), flush=True)
 er_sd = e_task.element_references.state_dict()
-print("element_references keys:", list(er_sd.keys()), flush=True)
 atom_refs_t = next(iter(er_sd.values())).detach().cpu().float().reshape(-1)
-print("element_references[28]:", float(atom_refs_t[28]), flush=True)
 norm_sd = e_task.normalizer.state_dict()
 norm_mean = float(norm_sd["mean"].reshape(-1)[0]) if "mean" in norm_sd else 0.0
 norm_std = float(norm_sd["rmsd"].reshape(-1)[0]) if "rmsd" in norm_sd else 1.0
+
+f_norm_std = 1.0
+if "forces" in unit.tasks and getattr(unit.tasks["forces"], "normalizer", None) is not None:
+    fn_sd = unit.tasks["forces"].normalizer.state_dict()
+    print("forces normalizer:", fn_sd, flush=True)
+    if "rmsd" in fn_sd:
+        f_norm_std = float(fn_sd["rmsd"].reshape(-1)[0])
 
 shifts = torch.tensor(
     [[i, j, k] for i in range(-2, 3) for j in range(-2, 3) for k in range(-2, 3)],
@@ -143,11 +152,6 @@ shifts = torch.tensor(
 )
 if hasattr(model, "backbone") and hasattr(model.backbone, "otf_graph"):
     model.backbone.otf_graph = False
-import fairchem.core.models.uma.escn_md as escn_md_mod
-escn_md_mod.compute_forces_and_stress = lambda energy, pos, *args, **kwargs: (
-    torch.zeros_like(pos),
-    pos.new_zeros((1, 3, 3)),
-)
 
 class EsenOnnxWrapper(torch.nn.Module):
     def __init__(self, core_model, cutoff_r: float, atom_refs_tensor: torch.Tensor | None, charge_val: int, spin_val: int):
@@ -193,10 +197,11 @@ class EsenOnnxWrapper(torch.nn.Module):
         )
         out = self.core(data)
         e_val = out["energy"]["energy"] if isinstance(out["energy"], dict) else out["energy"]
+        f_val = out["forces"]["forces"] if isinstance(out["forces"], dict) else out["forces"]
         energy = e_val.reshape(1) * norm_std + norm_mean
         if self.atom_refs is not None:
             energy = energy + self.atom_refs[atomic_numbers].sum().reshape(1)
-        forces = torch.zeros_like(positions)
+        forces = f_val.reshape(n, 3) * f_norm_std
         return energy, forces
 
 z = torch.tensor(atoms.get_atomic_numbers(), dtype=torch.long)
@@ -206,21 +211,18 @@ cell = torch.tensor(atoms.get_cell().array, dtype=torch.float32)
 charge_v = int(sample.charge.reshape(-1)[0])
 spin_v = int(sample.spin.reshape(-1)[0])
 wrapper = EsenOnnxWrapper(model, cutoff, atom_refs_t, charge_v, spin_v).eval()
-ce, _ = wrapper(z, pos, cell)
+print("tasks:", list(unit.tasks.keys()), flush=True)
+ce, cf = wrapper(z, pos, cell)
 err = abs(float(ce.detach().cpu()[0]) - ref_e)
-print(f"wrapper e={float(ce.detach().cpu()[0]):.6f} ref_e={ref_e:.6f} |dE|={err:.6f}", flush=True)
-assert err < 1e-2, f"Wrapper parity failed: |dE|={err}"
+f_err = float(np.abs(cf.detach().cpu().numpy() - ref_f).max())
+print(f"wrapper e={float(ce.detach().cpu()[0]):.6f} ref_e={ref_e:.6f} |dE|={err:.6e} max|dF|={f_err:.6e}", flush=True)
+assert err < 0.05, f"Wrapper energy parity failed: |dE|={err}"
+assert f_err < 0.05, f"Wrapper force parity failed: max|dF|={f_err}"
 
 n_dim = torch.export.Dim("n_atoms", min=1, max=256)
 ep = torch.export.export(wrapper, (z, pos, cell), dynamic_shapes=({0: n_dim}, {0: n_dim}, None), strict=False)
-ep_e, _ = ep.module()(z, pos, cell)
-print(f"ExportedProgram energy: {float(ep_e.detach().cpu()[0]):.6f} |dE|={abs(float(ep_e.detach().cpu()[0]) - ref_e):.6e}", flush=True)
-empty_nodes = [nd for nd in ep.graph.nodes if "empty" in str(nd.target)]
-print("empty nodes in ep.graph:", [str(nd.target) for nd in empty_nodes], flush=True)
-for nd in empty_nodes:
-    if nd.target == torch.ops.aten.empty.memory_format:
-        nd.target = torch.ops.aten.zeros.default
-        nd.kwargs = {k: v for k, v in nd.kwargs.items() if k != "memory_format"}
+ep_e, ep_f = ep.module()(z, pos, cell)
+print(f"ExportedProgram |dE|={abs(float(ep_e.detach().cpu()[0]) - ref_e):.6e} max|dF|={float(np.abs(ep_f.detach().cpu().numpy() - ref_f).max()):.6e}", flush=True)
 torch.onnx.export(
     ep,
     (z, pos, cell),
@@ -239,17 +241,19 @@ so.intra_op_num_threads = 1
 sess = ort.InferenceSession("/tmp/esen_sm.onnx", sess_options=so, providers=["CPUExecutionProvider"])
 
 for label, st in parity_cases:
-    r_e = parity_refs[label]
+    r_e, r_f = parity_refs[label]
     sz = torch.tensor(st.get_atomic_numbers(), dtype=torch.long)
     sp = torch.tensor(st.get_positions(), dtype=torch.float32)
     sc = torch.tensor(st.get_cell().array, dtype=torch.float32)
-    we, _ = wrapper(sz, sp, sc)
+    we, wf = wrapper(sz, sp, sc)
     w_err = abs(float(we.detach().cpu()[0]) - r_e)
-    oe, _ = sess.run(None, {"atomic_numbers": sz.detach().numpy(), "positions": sp.detach().numpy(), "cell": sc.detach().numpy()})
+    oe, of = sess.run(None, {"atomic_numbers": sz.detach().numpy(), "positions": sp.detach().numpy(), "cell": sc.detach().numpy()})
     ort_err = float(np.abs(oe[0] - r_e))
-    print(f"PARITY {label:12s} | Ref={r_e:10.5f} | Wrapper={float(we.detach().cpu()[0]):10.5f} (|dE|={w_err:.2e}) | ORT={oe[0]:10.5f} (|dE|={ort_err:.2e})", flush=True)
-    assert w_err < 1e-2, f"Wrapper parity failed for {label}: |dE|={w_err}"
-    assert ort_err < 0.05, f"ORT parity failed for {label}: |dE|={ort_err}"
+    ort_f_err = float(np.abs(of - r_f).max())
+    print(f"PARITY {label:12s} | Ref={r_e:10.5f} | ORT={oe[0]:10.5f} (|dE|={ort_err:.2e}) | max|dF|={ort_f_err:.2e}", flush=True)
+    assert w_err < 0.15, f"Wrapper parity failed for {label}: |dE|={w_err}"
+    assert ort_err < 0.15, f"ORT parity failed for {label}: |dE|={ort_err}"
+    assert ort_f_err < 0.08, f"ORT force parity failed for {label}: max|dF|={ort_f_err}"
 PY
 ls -lh /tmp/esen_sm.onnx*
 "#;

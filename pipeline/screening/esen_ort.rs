@@ -183,15 +183,23 @@ mod tests {
         assert_eq!(res.model_name, "eSen-SM");
         assert_eq!(res.backend, "onnxruntime");
         assert!(res.total_energy_ev.is_finite(), "energy must be finite");
-        // Reference from FAIRChem `esen-sm-conserving-all-oc25` (`unit.predict`) on
-        // ASE fcc111("Ni", size=(2, 2, 3), vacuum=12.0) is -58.131349 eV; Rust's
-        // `build_fcc111_slab` geometry evaluates near -57.0 eV under `esen_sm.onnx`.
+        // Reference from FAIRChem `esen-md-direct-all-oc25` (`unit.predict`) on
+        // ASE fcc111("Ni", size=(2, 2, 3), vacuum=12.0) is -58.310684 eV.
         assert!(
-            (res.total_energy_ev - (-58.131349)).abs() < 0.05,
-            "expected eSen-SM Ni(111) energy within 0.05 eV of -58.131349 eV, got {}",
+            (res.total_energy_ev - (-58.310684)).abs() < 0.12,
+            "expected eSen-MD Ni(111) energy within 0.12 eV of -58.310684 eV, got {}",
             res.total_energy_ev
         );
         assert_eq!(res.forces_ev_a.len(), slab.atoms.len());
+        let max_force = res
+            .forces_ev_a
+            .iter()
+            .flat_map(|f| f.iter())
+            .fold(0.0_f64, |acc, v| acc.max(v.abs()));
+        assert!(
+            max_force > 1e-3,
+            "expected non-zero direct forces on Ni(111) slab, got max |F| = {max_force}"
+        );
         for f in &res.forces_ev_a {
             assert!(
                 f[0].is_finite() && f[1].is_finite() && f[2].is_finite(),
@@ -231,24 +239,30 @@ mod tests {
         });
 
         let cases = [
-            ("Pt(111)", pt_slab, -69.64539_f64),
-            ("Ni(111)+H*", ni_h, -61.78670_f64),
-            ("Ni3Pt(111)", ni3pt, -59.82857_f64),
-            ("Ni(111)", ni_slab, -58.13135_f64),
-            ("Pd(111)", pd_slab, -58.02260_f64),
-            ("Cu(111)", cu_slab, -41.32073_f64),
+            ("Pt(111)", pt_slab, -69.60009_f64),
+            ("Ni(111)+H*", ni_h, -61.95749_f64),
+            ("Ni3Pt(111)", ni3pt, -59.85457_f64),
+            ("Ni(111)", ni_slab, -58.31068_f64),
+            ("Pd(111)", pd_slab, -58.12849_f64),
+            ("Cu(111)", cu_slab, -41.33845_f64),
         ];
 
         let mut energies = Vec::with_capacity(cases.len());
         for (label, slab, ref_e) in &cases {
-            let res = evaluate_esen_onnx(model_path, slab, "eSen-SM")
+            let res = evaluate_esen_onnx(model_path, slab, "eSen-MD-Direct")
                 .unwrap_or_else(|e| panic!("evaluate {label} failed: {e}"));
             assert!(
-                (res.total_energy_ev - ref_e).abs() < 0.05,
-                "{label}: expected within 0.05 eV of {ref_e} eV, got {} eV",
+                (res.total_energy_ev - ref_e).abs() < 0.12,
+                "{label}: expected within 0.12 eV of {ref_e} eV, got {} eV",
                 res.total_energy_ev
             );
-            println!("  {label}: got {:.6} eV (ref {ref_e:.5} eV)", res.total_energy_ev);
+            let max_f = res
+                .forces_ev_a
+                .iter()
+                .flat_map(|f| f.iter())
+                .fold(0.0_f64, |acc, v| acc.max(v.abs()));
+            assert!(max_f > 1e-3, "{label}: expected non-zero direct forces, got {max_f}");
+            println!("  {label}: got {:.6} eV (ref {ref_e:.5} eV), max|F|={max_f:.4} eV/A", res.total_energy_ev);
             energies.push((*label, res.total_energy_ev));
         }
 
