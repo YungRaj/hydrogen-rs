@@ -144,6 +144,18 @@ pub struct FullCampaignResult {
     pub scorecard: MultipathwayScorecard,
 }
 
+/// Recursively extract valid chemical element symbols from a catalyst genome (skipping class name & non-element params).
+pub fn extract_genome_elements(genome: &[GenomeElement]) -> Vec<String> {
+    let mut tokens = Vec::new();
+    for el in genome.iter().skip(1) {
+        collect_genome_tokens(el, &mut tokens);
+    }
+    tokens
+        .into_iter()
+        .filter(|s| crate::screening::esen_ort::atomic_number(s) > 0)
+        .collect()
+}
+
 /// Recursively collect string tokens from a `GenomeElement`.
 fn collect_genome_tokens(el: &GenomeElement, out: &mut Vec<String>) {
     match el {
@@ -337,7 +349,17 @@ pub fn run_full_campaign(
     // Phase 2: Reactor Batch across PFR, PBR, Fluidized, MMBCR (uses Cantera C++ FFI when enabled)
     let t2 = Instant::now();
     let mech_path = results_root.join("mechanisms").join("champion_surface.yaml");
-    let _ = write_surface_mechanism_yaml(&mech_path, "champion", 0.85, -0.25, -0.40);
+    let (champ_name, ea_ch4_ev, de_c_ev, de_h_ev) = if let Some(w) = winners.first() {
+        (
+            format!("{}_{}", w.material_class, w.global_index),
+            w.objectives[0],
+            w.objectives[1].clamp(-1.5, 1.5),
+            (-0.2 - 0.1 * w.objectives[2]).clamp(-1.0, 0.2),
+        )
+    } else {
+        ("fallback_unscreened".to_owned(), 0.85, -0.25, -0.40)
+    };
+    let _ = write_surface_mechanism_yaml(&mech_path, &champ_name, ea_ch4_ev, de_c_ev, de_h_ev);
     let cantera_live = run_pfr_isothermal(
         &mech_path.display().to_string(),
         1073.15,
@@ -575,7 +597,7 @@ pub fn run_candidate_pipeline(
 
     let scope = phase_stable_at_application_t(&genome, Some(t_k), APPLICATION_PYROLYSIS);
 
-    let elem_strings: Vec<String> = genome.iter().skip(1).map(|g| g.as_str_lossy()).collect();
+    let elem_strings = extract_genome_elements(&genome);
     let elem_refs: Vec<&str> = elem_strings.iter().map(String::as_str).collect();
     let ood_confidence = compute_model_confidence(&material_class, &elem_refs);
     let ood_penalty = confidence_penalty(ood_confidence);
@@ -731,5 +753,60 @@ mod tests {
             }
             offset += size;
         }
+    }
+
+    #[test]
+    fn test_element_tables_and_genome_extraction_have_no_missing_gaps() {
+        use crate::screening::objectives::element_descriptors;
+        use crate::screening::surface_screener::stability_metric_ev;
+        use crate::search::design_space::{
+            HEA_ELEMENTS, HYDRIDE_METALS, MAX_A_ELEMENTS, MAX_M_ELEMENTS, MOLTEN_HOSTS,
+            MOLTEN_PROMOTERS, PEROVSKITE_A_SITE, PEROVSKITE_B_SITE, SOLID_DOPANTS,
+        };
+        use crate::validation::qe_workflows::atomic_mass_amu;
+
+        for group in [
+            MOLTEN_HOSTS,
+            MOLTEN_PROMOTERS,
+            HEA_ELEMENTS,
+            HYDRIDE_METALS,
+            MAX_M_ELEMENTS,
+            MAX_A_ELEMENTS,
+            PEROVSKITE_A_SITE,
+            PEROVSKITE_B_SITE,
+            SOLID_DOPANTS,
+        ] {
+            for &sym in group {
+                if sym == "None" {
+                    continue;
+                }
+                assert!(atomic_number(sym) > 0, "missing atomic_number for {sym}");
+                assert!(
+                    element_descriptors(sym).is_some(),
+                    "missing element_descriptors for {sym}"
+                );
+                assert!(
+                    (atomic_mass_amu(sym) - 50.0).abs() > 1e-6,
+                    "atomic_mass_amu fell back to 50.0 for {sym}"
+                );
+            }
+        }
+
+        let mut hea_offset = 0_u64;
+        for &cls in ALL_MATERIAL_CLASSES {
+            if cls == "HEA" {
+                break;
+            }
+            hea_offset += class_size(cls).unwrap();
+        }
+        let hea_genome = candidate_at(hea_offset).expect("HEA candidate");
+        let hea_elems = extract_genome_elements(&hea_genome);
+        assert!(
+            hea_elems.len() >= 4,
+            "expected >= 4 HEA metals extracted, got {hea_elems:?}"
+        );
+
+        assert_eq!(stability_metric_ev("SolidCatalyst", -0.25, -1.5), -0.25);
+        assert_eq!(stability_metric_ev("MoltenMetal", -0.25, -1.5), -0.25);
     }
 }
