@@ -1,5 +1,6 @@
 use hydrogen::evidence::multipathway_scorecard::build_multipathway_scorecard;
 use hydrogen::fuel_cell::stack::CoupledReactorInput;
+#[allow(unused_imports)]
 use hydrogen::reactors::cantera_ffi::{run_pfr_isothermal, CanteraFfiError};
 use hydrogen::screening::esen_ort::{evaluate_esen_onnx, MlipError};
 use hydrogen::screening::structure_builders::build_fcc111_slab;
@@ -124,6 +125,36 @@ fn cantera_cudaq_and_esen_report_feature_gates_cleanly() {
         assert!((out.total_energy_ev - expected_e).abs() < 1e-2);
         assert_eq!(out.forces_ev_a.len(), slab.atoms.len());
         assert!((out.forces_ev_a[0][0] + slab.atoms[0].position[0]).abs() < 1e-4);
+
+        let relax_cfg = hydrogen::screening::relaxation::RelaxationConfig {
+            max_steps: 5,
+            ..Default::default()
+        };
+        let rel = hydrogen::screening::relaxation::relax_structure_onnx(
+            &onnx_path,
+            &slab,
+            "mini-eSen-test",
+            &relax_cfg,
+        )
+        .unwrap();
+        assert!(rel.final_energy_ev <= expected_e);
+        assert_eq!(rel.structure.atoms[0].position, slab.atoms[0].position);
+
+        let mut final_slab = slab.clone();
+        final_slab.atoms.last_mut().unwrap().position[2] += 0.6;
+        let neb = hydrogen::screening::mlip_neb::run_mlip_neb_onnx(
+            &onnx_path,
+            &slab,
+            &final_slab,
+            3,
+            0.5,
+            2,
+            0.05,
+            "mini-eSen-test",
+        )
+        .unwrap();
+        assert!(neb.forward_barrier_ev >= 0.0);
+        assert_eq!(neb.backend, "onnxruntime_neb");
         let _ = std::fs::remove_file(&onnx_path);
     }
 }

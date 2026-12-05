@@ -1,6 +1,8 @@
 use hydrogen::economics::tea::{estimate_hydrogen_cost, estimate_scenario_range, TEAOptions};
 use hydrogen::screening::gpu_executor::execute_parallel;
-use hydrogen::validation::candidate_hamiltonian::build_candidate_hamiltonian_spec;
+use hydrogen::validation::candidate_hamiltonian::{
+    build_candidate_hamiltonian_spec, render_candidate_pauli_terms_json,
+};
 use hydrogen::validation::viability::evaluate_pyrolysis_viability;
 
 #[test]
@@ -20,6 +22,8 @@ fn test_vqe_hamiltonian_viability_and_parallel_executor() {
     let spec = build_candidate_hamiltonian_spec("Ni-Pt", 2, "CH4_activation");
     assert_eq!(spec.n_qubits, 4);
     assert_eq!(spec.basis, "def2-svp");
+    let pauli = render_candidate_pauli_terms_json("Ni-Pt", 0.85, -0.25, -0.40, 4);
+    assert!(pauli.contains("\"coeff\"") && pauli.contains("\"pauli\"") && pauli.contains("XXII"));
 
     let good = evaluate_pyrolysis_viability(0.85, -0.30, 0.80, 0.97);
     assert!(good.viable);

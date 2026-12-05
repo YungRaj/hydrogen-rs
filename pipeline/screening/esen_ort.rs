@@ -61,6 +61,13 @@ pub fn evaluate_esen_onnx(
     #[cfg(feature = "mlip-ort")]
     {
         use ort::value::{DynValue, Tensor};
+        use std::sync::OnceLock;
+
+        static ORT_ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
+        let env = ORT_ENV
+            .get_or_init(|| ort::init().build().map_err(|e| e.to_string()))
+            .as_ref()
+            .map_err(|e| MlipError::Inference(e.clone()))?;
 
         let n_atoms = structure.atoms.len();
         let atomic_nums: Vec<i64> = structure
@@ -79,10 +86,7 @@ pub fn evaluate_esen_onnx(
             .flat_map(|row| [row[0] as f32, row[1] as f32, row[2] as f32])
             .collect();
 
-        let env = ort::init()
-            .build()
-            .map_err(|e| MlipError::Inference(e.to_string()))?;
-        let mut session = ort::session::Session::builder(&env)
+        let mut session = ort::session::Session::builder(env)
             .and_then(|mut b| b.commit_from_file(onnx_path))
             .map_err(|e| MlipError::Inference(e.to_string()))?;
 

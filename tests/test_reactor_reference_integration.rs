@@ -26,7 +26,7 @@ fn test_all_6_reactor_reference_contracts() {
 
     let yaml = render_surface_mechanism_yaml("Ni-Fe", 0.85, -0.25, -0.40);
     assert!(yaml.contains("model: NASA7"));
-    assert!(yaml.contains("adjacent-phases: [gas]"));
+    assert!(yaml.contains("adjacent-phases: [gas, carbon_bulk]"));
 
     let scorecard = build_solids_scorecard(&[ReactorEligibilityRecord {
         status: "complete".to_owned(),

@@ -1,4 +1,7 @@
 use hydrogen::screening::structure_builders::build_fcc111_slab;
+use hydrogen::simulation::case_preparation::{
+    prepare_moose_ntec_case, prepare_openfoam_fluidized_case,
+};
 use hydrogen::simulation::external_runner::{run_external_solver, RunnerError};
 use hydrogen::simulation::moose_backend::{build_moose_command, default_moose_input};
 use hydrogen::simulation::result_contract::{
@@ -117,4 +120,13 @@ fn test_moose_command_qe_io_and_external_runner_fail_closed() {
     let err = run_external_solver("true", &[], &tmp_case, "NTEC");
     assert!(matches!(err, Err(RunnerError::MissingOutput(_))));
     let _ = std::fs::remove_dir_all(&tmp_case);
+
+    let of_dir = std::env::temp_dir().join("hydrogen_rs_openfoam_case");
+    let _ = std::fs::remove_dir_all(&of_dir);
+    let ctrl = prepare_openfoam_fluidized_case(&of_dir, 0.45, 1073.15, 101_325.0).unwrap();
+    assert!(ctrl.is_file());
+    assert!(of_dir.join("constant").join("phaseProperties").is_file());
+    let moose_in = prepare_moose_ntec_case(&of_dir, 473.15, 200.0).unwrap();
+    assert!(moose_in.is_file());
+    let _ = std::fs::remove_dir_all(&of_dir);
 }

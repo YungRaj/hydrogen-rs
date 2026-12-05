@@ -98,7 +98,7 @@ pub fn dispatch_screening_reactor(
                     temperature_k,
                     pressure_pa,
                     1.0,
-                    100.0,
+                    1.0e6,
                     4,
                 ),
                 ReactorTypeName::PBR => crate::reactors::cantera_ffi::run_pbr_isothermal(
@@ -106,7 +106,7 @@ pub fn dispatch_screening_reactor(
                     temperature_k,
                     pressure_pa,
                     1.0,
-                    150.0,
+                    1.5e6,
                     0.85,
                     4,
                 ),
@@ -115,7 +115,7 @@ pub fn dispatch_screening_reactor(
                     temperature_k,
                     pressure_pa,
                     1.0,
-                    120.0,
+                    1.2e6,
                     0.18,
                     4,
                 ),
@@ -124,13 +124,13 @@ pub fn dispatch_screening_reactor(
                     temperature_k,
                     pressure_pa,
                     1.0,
-                    80.0,
+                    8.0e5,
                     4,
                 ),
                 _ => Err(crate::reactors::cantera_ffi::CanteraFfiError::NotCompiledWithCanteraFfi),
             };
             if let Ok(ct) = res {
-                if ct.ch4_conversion > 1e-6 && ct.ch4_conversion.is_finite() {
+                if ct.ch4_conversion > 1e-3 && ct.ch4_conversion.is_finite() {
                     conv = ct.ch4_conversion.clamp(0.0, x_eq);
                 }
                 if ct.h2_selectivity.is_finite() && ct.h2_selectivity > 0.0 {

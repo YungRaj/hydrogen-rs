@@ -259,7 +259,14 @@ pub fn run_full_campaign(
     let mut vqe_ran = Vec::new();
     for w in winners.iter().take(3) {
         let cid = format!("{}#{}", w.material_class, w.global_index);
-        if run_cudaq_cuquantum_vqe("{}", 4, 2, 100, true).is_ok() {
+        let pauli_json = crate::validation::candidate_hamiltonian::render_candidate_pauli_terms_json(
+            &cid,
+            w.objectives.first().copied().unwrap_or(0.85),
+            -0.25,
+            -0.40,
+            4,
+        );
+        if run_cudaq_cuquantum_vqe(&pauli_json, 4, 2, 100, true).is_ok() {
             vqe_ran.push(cid);
         }
     }

@@ -20,11 +20,13 @@ CanteraPfrOutput run_staged_surface_reactors(
     double effective_area_per_vol,
     uint32_t n_stages) {
     auto gas_sol = Cantera::newSolution(mech_path, "gas");
-    auto surf_sol = Cantera::newSolution(mech_path, "surface", "none", {gas_sol});
+    auto bulk_sol = Cantera::newSolution(mech_path, "carbon_bulk");
+    auto surf_sol = Cantera::newSolution(mech_path, "surface", "none", {gas_sol, bulk_sol});
     auto gas = gas_sol->thermo();
     auto surf = std::dynamic_pointer_cast<Cantera::SurfPhase>(surf_sol->thermo());
 
     gas->setState_TPX(temperature_k, pressure_pa, "CH4:0.95, AR:0.05");
+    bulk_sol->thermo()->setState_TP(temperature_k, pressure_pa);
     surf->setState_TP(temperature_k, pressure_pa);
 
     const double dt_stage = residence_time_s / std::max<uint32_t>(n_stages, 1);

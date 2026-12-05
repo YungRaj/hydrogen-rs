@@ -312,6 +312,160 @@ pub fn run_pw_x(
     Ok(parse_pw_output(&stdout))
 }
 
+/// Configuration for Quantum ESPRESSO `neb.x` climbing-image nudged elastic band runs.
+#[derive(Debug, Clone)]
+pub struct NebConfig {
+    /// Underlying `pw.x` DFT configuration.
+    pub pw: QEConfig,
+    /// Number of NEB images along the path.
+    pub num_of_images: usize,
+    /// Maximum NEB ionic iterations.
+    pub nstep_path: usize,
+    /// Path force convergence threshold `[eV/A]`.
+    pub path_thr: f64,
+    /// Whether to enable climbing-image NEB (`CI_scheme = 'auto'`).
+    pub climbing_image: bool,
+}
+
+impl Default for NebConfig {
+    fn default() -> Self {
+        Self {
+            pw: QEConfig {
+                calculation: "scf".to_owned(),
+                ..QEConfig::default()
+            },
+            num_of_images: 5,
+            nstep_path: 40,
+            path_thr: 0.05,
+            climbing_image: true,
+        }
+    }
+}
+
+/// Parsed output summary from Quantum ESPRESSO `neb.x`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NebParseResult {
+    /// Whether path convergence was achieved.
+    pub converged: bool,
+    /// Whether `neb.x` exited with `JOB DONE.`.
+    pub job_done: bool,
+    /// Forward activation barrier `[eV]`.
+    pub forward_barrier_ev: Option<f64>,
+    /// Reverse activation barrier `[eV]`.
+    pub reverse_barrier_ev: Option<f64>,
+}
+
+/// Generate a Quantum ESPRESSO `neb.x` input file from discrete `images`.
+pub fn render_neb_input(images: &[Structure], cfg: &NebConfig) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "BEGIN");
+    let _ = writeln!(out, "BEGIN_PATH_INPUT");
+    let _ = writeln!(out, "&PATH");
+    let _ = writeln!(out, "  string_method = 'neb',");
+    let _ = writeln!(out, "  nstep_path = {},", cfg.nstep_path);
+    let _ = writeln!(out, "  num_of_images = {},", images.len().max(cfg.num_of_images));
+    let _ = writeln!(out, "  opt_scheme = 'broyden',");
+    let _ = writeln!(
+        out,
+        "  CI_scheme = '{}',",
+        if cfg.climbing_image { "auto" } else { "no-CI" }
+    );
+    let _ = writeln!(out, "  path_thr = {:.4},", cfg.path_thr);
+    let _ = writeln!(out, "/");
+    let _ = writeln!(out, "END_PATH_INPUT");
+    let _ = writeln!(out, "BEGIN_ENGINE_INPUT");
+    if let Some(first) = images.first() {
+        out.push_str(&render_pw_input(first, &cfg.pw));
+    }
+    let _ = writeln!(out, "BEGIN_POSITIONS");
+    for (idx, img) in images.iter().enumerate() {
+        let tag = if idx == 0 {
+            "FIRST_IMAGE"
+        } else if idx + 1 == images.len() {
+            "LAST_IMAGE"
+        } else {
+            "INTERMEDIATE_IMAGE"
+        };
+        let _ = writeln!(out, "{tag}");
+        let _ = writeln!(out, "ATOMIC_POSITIONS angstrom");
+        for a in &img.atoms {
+            let mob = if a.fixed { "0 0 0" } else { "1 1 1" };
+            let _ = writeln!(
+                out,
+                "  {:<3} {:14.8} {:14.8} {:14.8} {mob}",
+                a.symbol, a.position[0], a.position[1], a.position[2]
+            );
+        }
+    }
+    let _ = writeln!(out, "END_POSITIONS");
+    let _ = writeln!(out, "END_ENGINE_INPUT");
+    let _ = writeln!(out, "END");
+    out
+}
+
+/// Parse Quantum ESPRESSO `neb.x` stdout for path convergence and forward/reverse barriers `[eV]`.
+pub fn parse_neb_output(stdout: &str) -> NebParseResult {
+    let mut converged = false;
+    let mut job_done = false;
+    let mut forward_barrier_ev = None;
+    let mut reverse_barrier_ev = None;
+
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.contains("neb: convergence achieved") || trimmed.contains("convergence achieved") {
+            converged = true;
+        } else if trimmed.contains("JOB DONE.") {
+            job_done = true;
+        } else if trimmed.contains("activation energy (->)") {
+            forward_barrier_ev = trimmed
+                .split('=')
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+                .and_then(|s| s.parse::<f64>().ok());
+        } else if trimmed.contains("activation energy (<-)") {
+            reverse_barrier_ev = trimmed
+                .split('=')
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+                .and_then(|s| s.parse::<f64>().ok());
+        }
+    }
+
+    NebParseResult {
+        converged,
+        job_done,
+        forward_barrier_ev,
+        reverse_barrier_ev,
+    }
+}
+
+/// Execute `neb.x -in neb.in` in `work_dir` via `std::process::Command` (zero Python).
+pub fn run_neb_x(
+    executable: &str,
+    work_dir: &Path,
+    images: &[Structure],
+    cfg: &NebConfig,
+) -> Result<NebParseResult, QEError> {
+    std::fs::create_dir_all(work_dir)?;
+    let neb_in = work_dir.join("neb.in");
+    std::fs::write(&neb_in, render_neb_input(images, cfg))?;
+
+    let out = Command::new(executable)
+        .args(["-in", "neb.in"])
+        .current_dir(work_dir)
+        .output()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    std::fs::write(work_dir.join("neb.out"), stdout.as_ref())?;
+    if !out.status.success() {
+        return Err(QEError::ExecutionFailed {
+            code: out.status.code().unwrap_or(-1),
+            stderr: stderr.into_owned(),
+        });
+    }
+    Ok(parse_neb_output(&stdout))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

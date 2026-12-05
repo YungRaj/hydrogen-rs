@@ -26,9 +26,14 @@ phases:
   kinetics: gas
   reactions: none
   state: {{T: 1000.0, P: 101325.0, X: {{CH4: 0.95, AR: 0.05}}}}
+- name: carbon_bulk
+  thermo: fixed-stoichiometry
+  elements: [C]
+  species: [C(B)]
+  state: {{T: 1000.0, P: 101325.0}}
 - name: surface
   thermo: ideal-surface
-  adjacent-phases: [gas]
+  adjacent-phases: [gas, carbon_bulk]
   elements: [C, H, Pt]
   species: [PT(S), CH3(S), H(S), C(S)]
   kinetics: surface
@@ -101,14 +106,26 @@ species:
     data:
     - [1.5, 0.0, 0.0, 0.0, 0.0, -2000.0, 1.0]
     - [1.5, 0.0, 0.0, 0.0, 0.0, -2000.0, 1.0]
+- name: C(B)
+  composition: {{C: 1}}
+  thermo:
+    model: NASA7
+    temperature-ranges: [300.0, 1000.0, 3000.0]
+    data:
+    - [1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7]
 
 surface-reactions:
 - equation: CH4 + 2 PT(S) => CH3(S) + H(S)
-  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: {ea_kj:.3}}}
+  sticking-coefficient: {{A: 0.15, b: 0.0, Ea: {ea_kj:.3}}}
 - equation: CH3(S) + 3 PT(S) => C(S) + 3 H(S)
-  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: 45.0}}
+  rate-constant: {{A: 1.0e+24, b: 0.0, Ea: 45.0}}
+- equation: 2 CH3(S) => C2H4 + H2 + 2 PT(S)
+  rate-constant: {{A: 2.0e+20, b: 0.0, Ea: 68.0}}
 - equation: 2 H(S) => H2 + 2 PT(S)
-  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: 60.0}}
+  rate-constant: {{A: 1.0e+21, b: 0.0, Ea: 60.0}}
+- equation: C(S) => C(B) + PT(S)
+  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: 55.0}}
 "#
     );
     out
