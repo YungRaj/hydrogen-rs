@@ -199,6 +199,63 @@ mod tests {
 
     #[cfg(feature = "mlip-ort")]
     #[test]
+    fn bundled_esen_sm_onnx_multi_material_parity() {
+        use crate::screening::structure_builders::Atom;
+        let model_path = Path::new("models/esen_sm.onnx");
+
+        let pt_slab = build_fcc111_slab("Pt", 2, 2, 3, 12.0).expect("Pt");
+        let ni_slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).expect("Ni");
+        let pd_slab = build_fcc111_slab("Pd", 2, 2, 3, 12.0).expect("Pd");
+        let cu_slab = build_fcc111_slab("Cu", 2, 2, 3, 12.0).expect("Cu");
+
+        let mut ni3pt = ni_slab.clone();
+        if let Some(last) = ni3pt.atoms.last_mut() {
+            last.symbol = "Pt".to_owned();
+        }
+
+        let mut ni_h = ni_slab.clone();
+        let top = ni_h
+            .atoms
+            .iter()
+            .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+            .expect("top Ni")
+            .position;
+        ni_h.atoms.push(Atom {
+            symbol: "H".to_owned(),
+            position: [top[0], top[1], top[2] + 1.5],
+            fixed: false,
+            magmom: 0.0,
+        });
+
+        let cases = [
+            ("Pt(111)", pt_slab, -69.64539_f64),
+            ("Ni(111)+H*", ni_h, -61.78670_f64),
+            ("Ni3Pt(111)", ni3pt, -59.82857_f64),
+            ("Ni(111)", ni_slab, -58.13135_f64),
+            ("Pd(111)", pd_slab, -58.02260_f64),
+            ("Cu(111)", cu_slab, -41.32073_f64),
+        ];
+
+        let mut energies = Vec::with_capacity(cases.len());
+        for (label, slab, ref_e) in &cases {
+            let res = evaluate_esen_onnx(model_path, slab, "eSen-SM")
+                .unwrap_or_else(|e| panic!("evaluate {label} failed: {e}"));
+            assert!(
+                (res.total_energy_ev - ref_e).abs() < 2.5,
+                "{label}: expected near {ref_e} eV, got {} eV",
+                res.total_energy_ev
+            );
+            energies.push((*label, res.total_energy_ev));
+        }
+
+        assert!(energies[0].1 < energies[1].1, "Pt < Ni+H*: {energies:?}");
+        assert!(energies[1].1 < energies[2].1, "Ni+H* < Ni3Pt: {energies:?}");
+        assert!(energies[2].1 < energies[3].1, "Ni3Pt < Ni: {energies:?}");
+        assert!(energies[3].1 < energies[5].1, "Ni < Cu: {energies:?}");
+    }
+
+    #[cfg(feature = "mlip-ort")]
+    #[test]
     fn bundled_esen_sm_onnx_distinguishes_metals() {
         let model_path = Path::new("models/esen_sm.onnx");
         let ni_slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).expect("build Ni slab");

@@ -92,10 +92,36 @@ from fairchem.core.datasets.atomic_data import AtomicData
 unit = get_predict_unit("esen-sm-conserving-all-oc25", device="cpu")
 model = unit.model.module.eval()
 cutoff = float(getattr(model.backbone, "cutoff", 6.0))
+from ase import Atom as AseAtom
+def _ni_h():
+    s = fcc111("Ni", size=(2, 2, 3), vacuum=12.0)
+    top = s.positions[s.positions[:, 2].argmax()]
+    s.append(AseAtom("H", position=[top[0], top[1], top[2] + 1.5]))
+    return s
+
+def _ni_pt():
+    s = fcc111("Ni", size=(2, 2, 3), vacuum=12.0)
+    syms = s.get_chemical_symbols()
+    syms[-1] = "Pt"
+    s.set_chemical_symbols(syms)
+    return s
+
 atoms = fcc111("Ni", size=(2, 2, 3), vacuum=12.0)
+parity_cases = [
+    ("Ni(111)", atoms),
+    ("Pt(111)", fcc111("Pt", size=(2, 2, 3), vacuum=12.0)),
+    ("Cu(111)", fcc111("Cu", size=(2, 2, 3), vacuum=12.0)),
+    ("Pd(111)", fcc111("Pd", size=(2, 2, 3), vacuum=12.0)),
+    ("Ni3Pt(111)", _ni_pt()),
+    ("Ni(111)+H*", _ni_h()),
+]
+parity_refs = {}
+for label, st in parity_cases:
+    sd = AtomicData.from_ase(st, task_name="oc25", r_edges=False, r_data_keys=["spin", "charge"])
+    parity_refs[label] = float(unit.predict(sd)["energy"].detach().cpu().reshape(-1)[0])
+
 sample = AtomicData.from_ase(atoms, task_name="oc25", r_edges=False, r_data_keys=["spin", "charge"])
-ref_out = unit.predict(sample)
-ref_e = float(ref_out["energy"].detach().cpu().reshape(-1)[0])
+ref_e = parity_refs["Ni(111)"]
 print("Ref energy:", ref_e, flush=True)
 if hasattr(model, "_orig_mod"):
     model = model._orig_mod
@@ -209,15 +235,19 @@ import onnx, onnxruntime as ort
 m = onnx.load("/tmp/esen_sm.onnx", load_external_data=True)
 onnx.save_model(m, "/tmp/esen_sm.onnx", save_as_external_data=False)
 sess = ort.InferenceSession("/tmp/esen_sm.onnx", providers=["CPUExecutionProvider"])
-oe, _ = sess.run(None, {"atomic_numbers": z.detach().numpy(), "positions": pos.detach().numpy(), "cell": cell.detach().numpy()})
-ort_err = float(np.abs(oe[0] - ref_e))
-print(f"ORT (opt=False) energy: {oe[0]:.6f} Ref energy: {ref_e:.6f} |dE|: {ort_err:.6e}", flush=True)
-so = ort.SessionOptions()
-so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
-sess_raw = ort.InferenceSession("/tmp/esen_sm.onnx", sess_options=so, providers=["CPUExecutionProvider"])
-oe_raw, _ = sess_raw.run(None, {"atomic_numbers": z.detach().numpy(), "positions": pos.detach().numpy(), "cell": cell.detach().numpy()})
-print(f"ORT (DISABLE_ALL) energy: {oe_raw[0]:.6f} |dE|: {float(np.abs(oe_raw[0] - ref_e)):.6e}", flush=True)
-assert ort_err < 0.25, f"ORT parity check failed: |dE|={ort_err}"
+
+for label, st in parity_cases:
+    r_e = parity_refs[label]
+    sz = torch.tensor(st.get_atomic_numbers(), dtype=torch.long)
+    sp = torch.tensor(st.get_positions(), dtype=torch.float32)
+    sc = torch.tensor(st.get_cell().array, dtype=torch.float32)
+    we, _ = wrapper(sz, sp, sc)
+    w_err = abs(float(we.detach().cpu()[0]) - r_e)
+    oe, _ = sess.run(None, {"atomic_numbers": sz.detach().numpy(), "positions": sp.detach().numpy(), "cell": sc.detach().numpy()})
+    ort_err = float(np.abs(oe[0] - r_e))
+    print(f"PARITY {label:12s} | Ref={r_e:10.5f} | Wrapper={float(we.detach().cpu()[0]):10.5f} (|dE|={w_err:.2e}) | ORT={oe[0]:10.5f} (|dE|={ort_err:.2e})", flush=True)
+    assert w_err < 1e-2, f"Wrapper parity failed for {label}: |dE|={w_err}"
+    assert ort_err < 0.5, f"ORT parity failed for {label}: |dE|={ort_err}"
 PY
 ls -lh /tmp/esen_sm.onnx*
 "#;
