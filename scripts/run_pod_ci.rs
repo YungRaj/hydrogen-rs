@@ -545,6 +545,7 @@ cargo build --release --example bench_parity >/dev/null
 RUST_JSON=$(./target/release/examples/bench_parity)
 echo "[pod-bench] RUST=$RUST_JSON"
 cd /workspace/hydrogen-py
+python3 -c "import pandas" 2>/dev/null || pip install --break-system-packages -q pandas
 PY_JSON=$(python3 - <<'PY'
 import json, logging, time
 logging.disable(logging.CRITICAL)
@@ -552,6 +553,8 @@ from pipeline.search.indexed_space import candidate_at, TOTAL_SIZE
 from pipeline.reactors.equilibrium import equilibrium_ch4_conversion_tp
 from pipeline.economics.tea import estimate_scenario_range
 from pipeline.fuel_cell.stack import couple_reactor_to_pemfc_stack
+from pathlib import Path
+import shutil, tempfile
 
 stride = max(1, TOTAL_SIZE // 100_000)
 for i in range(1000):
@@ -586,16 +589,28 @@ for _ in range(1_000):
     s_lcoe += res["lcoe_total_usd_kwh_e"]
 dt_stack_ms = (time.perf_counter() - t2) * 1000.0
 
+py_tmp = Path(tempfile.gettempdir()) / "hydrogen_py_bench_campaign"
+shutil.rmtree(py_tmp, ignore_errors=True)
+py_tmp.mkdir(parents=True, exist_ok=True)
 t3 = time.perf_counter()
-for i in range(896):
-    candidate_at((i * stride) % TOTAL_SIZE)
+cands = [candidate_at((i * stride) % TOTAL_SIZE) for i in range(896)]
+pathways = []
 for rt in ("PFR", "PBR", "Fluidized", "MMBCR"):
     for e_act in (0.75, 0.85, 0.95, 1.05):
         for temp in (773.15, 900.0, 923.15, 973.15, 1100.0, 1300.0):
             x = equilibrium_ch4_conversion_tp(temp, 101325.0, 0.95)
             estimate_scenario_range(x)
-couple_reactor_to_pemfc_stack(rr)
+    pathways.append({
+        "feedstock": "CH4", "reactor_type": rt, "catalyst_name": f"{rt}-champion",
+        "single_pass_ch4_conversion": 0.8651, "CH4_conversion": 0.8651,
+        "H2_selectivity": 0.97, "c2_carbon_selectivity": 0.03,
+        "solid_C_selectivity": 0.97, "T_K": 1073.15,
+    })
+sc = [couple_reactor_to_pemfc_stack(p) for p in pathways]
+(py_tmp / "top_candidates.json").write_text(json.dumps([c[0] for c in cands[:10]]))
+(py_tmp / "scorecard.json").write_text(json.dumps(sc, default=str))
 dt_campaign_ms = (time.perf_counter() - t3) * 1000.0
+shutil.rmtree(py_tmp, ignore_errors=True)
 
 print(json.dumps({
     "indexed_space_100k_ms": round(dt_index_ms, 3),
