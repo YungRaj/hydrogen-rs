@@ -142,11 +142,14 @@ pub fn atomic_mass_amu(symbol: &str) -> f64 {
 
 fn resolve_pseudo_filename(sym: &str, pseudo_dir: &str) -> String {
     if let Ok(entries) = std::fs::read_dir(pseudo_dir) {
-        let prefix = format!("{sym}.");
+        let prefix_dot = format!("{sym}.");
+        let prefix_under = format!("{sym}_");
         for entry in entries.flatten() {
             let fname = entry.file_name();
             let s = fname.to_string_lossy();
-            if s.starts_with(&prefix) && s.to_ascii_uppercase().ends_with(".UPF") {
+            if (s.starts_with(&prefix_dot) || s.starts_with(&prefix_under))
+                && s.to_ascii_uppercase().ends_with(".UPF")
+            {
                 return s.into_owned();
             }
         }

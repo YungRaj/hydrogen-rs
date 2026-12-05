@@ -33,7 +33,8 @@ pub fn screen_cathode_across_membranes(
     let tafel = tafel_slope_by_class(material_class);
     let pgm_loading = match material_class {
         "SAC" | "DAC" | "MOF" | "COF" | "MetalFreeCarbon" | "Perovskite" | "Spinel"
-        | "MAXPhase" | "MXene" => 0.0,
+        | "MAXPhase" | "MXene" | "MoltenMetal" | "MetalHydride" => 0.0,
+        "SolidCatalyst" | "HEA" | "SAA" => 0.1,
         _ => 0.1,
     };
     let mut results = Vec::with_capacity(MEMBRANE_TYPES.len());

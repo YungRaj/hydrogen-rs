@@ -323,13 +323,16 @@ pub fn run_full_campaign(
         };
         for w in &mut winners {
             let slab = build_candidate_structure(w);
+            let n_atoms = slab.atoms.len().max(1) as f64;
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
-                w.objectives[0] = (rel.final_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
+                let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
+                w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
                 if mlip_summary.is_none() {
                     mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
                 }
             } else if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-MD-Direct") {
-                w.objectives[0] = (mlip.total_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
+                let e_per_atom = (mlip.total_energy_ev / n_atoms).abs();
+                w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
             }
         }
     }
