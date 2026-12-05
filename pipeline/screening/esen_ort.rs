@@ -61,13 +61,20 @@ pub fn evaluate_esen_onnx(
     #[cfg(feature = "mlip-ort")]
     {
         use ort::value::{DynValue, Tensor};
-        use std::sync::OnceLock;
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+        use std::sync::{Mutex, OnceLock};
 
         static ORT_ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
         let env = ORT_ENV
             .get_or_init(|| ort::init().build().map_err(|e| e.to_string()))
             .as_ref()
             .map_err(|e| MlipError::Inference(e.clone()))?;
+
+        static SESSION_CACHE: OnceLock<Mutex<HashMap<PathBuf, ort::session::Session>>> =
+            OnceLock::new();
+        let cache = SESSION_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        let cache_key = std::fs::canonicalize(onnx_path).unwrap_or_else(|_| onnx_path.to_path_buf());
 
         let n_atoms = structure.atoms.len();
         let atomic_nums: Vec<i64> = structure
@@ -86,12 +93,21 @@ pub fn evaluate_esen_onnx(
             .flat_map(|row| [row[0] as f32, row[1] as f32, row[2] as f32])
             .collect();
 
-        let mut session = ort::session::Session::builder(env)
-            .map_err(|e| MlipError::Inference(e.to_string()))?
-            .with_intra_threads(1)
-            .map_err(|e| MlipError::Inference(e.to_string()))?
-            .commit_from_file(onnx_path)
-            .map_err(|e| MlipError::Inference(e.to_string()))?;
+        let mut guard = cache
+            .lock()
+            .map_err(|e| MlipError::Inference(format!("session cache poisoned: {e}")))?;
+        if !guard.contains_key(&cache_key) {
+            let sess = ort::session::Session::builder(env)
+                .map_err(|e| MlipError::Inference(e.to_string()))?
+                .with_intra_threads(1)
+                .map_err(|e| MlipError::Inference(e.to_string()))?
+                .commit_from_file(onnx_path)
+                .map_err(|e| MlipError::Inference(e.to_string()))?;
+            guard.insert(cache_key.clone(), sess);
+        }
+        let session = guard
+            .get_mut(&cache_key)
+            .ok_or_else(|| MlipError::Inference("session missing from cache".to_owned()))?;
 
         let mut feed: Vec<(String, DynValue)> = Vec::new();
         for inp in session.inputs() {

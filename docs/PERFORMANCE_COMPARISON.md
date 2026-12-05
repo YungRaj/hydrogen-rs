@@ -6,21 +6,22 @@ This report documents the measured performance, architectural differences, and s
 
 ## 1. Executive Summary
 
-Across identical mathematical kernels benchmarked on the **same RunPod host** (ephemeral pod `kbcbr5l47bcpgm`, `NVIDIA RTX 2000 Ada Generation`, with `logging.disable(logging.CRITICAL)` in Python to eliminate stdout logging I/O skew), compiled Rust (`--release`) delivers **`12.7x` to `359.2x` speedups** over Python:
+Across identical mathematical kernels benchmarked on the **same RunPod host** (ephemeral pod `la81unsjp6jpks`, `NVIDIA RTX 2000 Ada Generation`, with `logging.disable(logging.CRITICAL)` in Python to eliminate stdout logging I/O skew), compiled Rust (`--release`) delivers **`15.0x` to `359.4x` speedups** over Python:
 
 | Workload | Rust (`--release`) | Python (`python3`) | Speedup |
 | :--- | ---: | ---: | ---: |
-| **O(1) Indexed Space (`100,000` `candidate_at` lookups across 14 classes)** | `17.714 ms` | `225.486 ms` | **`12.7x`** |
-| **Thermodynamic Equilibrium + 3-Scenario TEA (`10,000` evaluations)** | `5.356 ms` | `239.420 ms` | **`44.7x`** |
-| **400-Cell PEMFC Stack + LCOE Coupling (`1,000` full stack solves)** | `5.266 ms` | `1,891.323 ms` | **`359.2x`** |
+| **O(1) Indexed Space (`100,000` `candidate_at` lookups across 14 classes)** | `14.515 ms` | `217.073 ms` | **`15.0x`** |
+| **Thermodynamic Equilibrium + 3-Scenario TEA (`10,000` evaluations)** | `5.248 ms` | `232.282 ms` | **`44.3x`** |
+| **400-Cell PEMFC Stack + LCOE Coupling (`1,000` full stack solves)** | `5.314 ms` | `1,909.633 ms` | **`359.4x`** |
+| **End-to-End 6-Phase Campaign (`896` candidates, w/ disk I/O)** | `5.128 ms` | `12.201 ms` | **`2.4x`** |
 
-When running the **full 6-phase Rust orchestrator** (`run_full_campaign` with `896` candidates across 14 classes, `rayon` Pareto archive, 24 reactor sweeps, 4-pathway 400-cell PEMFC scorecard, six-point readiness gates, and atomic JSON/Markdown emission), Rust completes end-to-end in **`41.262 ms`** on RunPod (`36.520 ms` on Apple Silicon) without external DFT subprocesses, and **`5.229 s`** total when including a live Quantum ESPRESSO 7.x (`pw.x`) SCF calculation in Phase 3.
+When running the **full 6-phase Rust orchestrator** (`run_full_campaign` with `896` candidates across 14 classes, `rayon` Pareto archive, 24 reactor sweeps, 4-pathway 400-cell PEMFC scorecard, six-point readiness gates, and atomic JSON/Markdown emission), Rust completes end-to-end in **`5.128 ms`** on RunPod (`40.592 ms` on Apple Silicon) without external DFT subprocesses, and **`5.226 s`** total when including a live Quantum ESPRESSO 7.x (`pw.x`) SCF calculation in Phase 3.
 
 ---
 
 ## 2. Benchmark Environment & Methodology
 
-Both implementations were streamed to and executed on the **exact same RunPod pod** (`kbcbr5l47bcpgm`) via [`scripts/run_pod_ci.rs`](../scripts/run_pod_ci.rs) (`--bench-vs-python ../hydrogen`):
+Both implementations were streamed to and executed on the **exact same RunPod pod** (`la81unsjp6jpks`) via [`scripts/run_pod_ci.rs`](../scripts/run_pod_ci.rs) (`--bench-vs-python ../hydrogen`):
 
 - **Rust binary:** [`examples/bench_parity.rs`](../examples/bench_parity.rs) compiled with `cargo build --release --example bench_parity` (`rustc 1.100.1`, LLVM `-O3` release profile).
 - **Python runtime:** System `python3` (`Python 3.12` + `numpy`/`scipy`/`pandas`) executing the original `pipeline/` modules from `../hydrogen`.
@@ -33,27 +34,27 @@ Both implementations were streamed to and executed on the **exact same RunPod po
 
 | Workload | Local macOS (`--release`) | RunPod (`--release`) |
 | :--- | ---: | ---: |
-| `indexed_space_100k_ms` | `22.601 ms` | `17.714 ms` |
-| `eq_tea_10k_ms` | `5.480 ms` | `5.356 ms` |
-| `stack_1k_ms` | `3.558 ms` | `5.266 ms` |
-| `campaign_896_ms` *(full 6-phase + disk I/O)* | `36.520 ms` | `41.262 ms` |
+| `indexed_space_100k_ms` | `16.889 ms` | `14.515 ms` |
+| `eq_tea_10k_ms` | `4.896 ms` | `5.248 ms` |
+| `stack_1k_ms` | `3.262 ms` | `5.314 ms` |
+| `campaign_896_ms` *(full 6-phase + disk I/O)* | `40.592 ms` | `5.128 ms` |
 
 ---
 
 ## 3. Phase-by-Phase Latency Breakdown & Solver-Bound Behavior
 
-From `results/pipeline_state.json` on RunPod pod `kbcbr5l47bcpgm` (`--campaign production --samples-per-class 64 --top-k 10`):
+From `results/pipeline_state.json` on RunPod pod `la81unsjp6jpks` (`--campaign production --samples-per-class 64 --top-k 10`):
 
 | Phase | Subsystem | Measured Wall Time | Dominant Bottleneck |
 | :--- | :--- | ---: | :--- |
-| **Phase 1** | `stages/discovery.rs` (`rayon` search) | `3.47 ms` | Rust/CPU (`896` candidates, `10` Pareto champions) |
-| **Phase 2** | `stages/reactor_batch.rs` | `0.31 ms` *(analytical)* / `~170 ms` *(live Cantera 3.2)* | External C++ ODE solver (`libcantera`) when `cantera-ffi` active |
-| **Phase 3** | `stages/dft.rs` (`pw.x` 7.x SCF) | `5.219 s` | External Fortran SCF solver (`pw.x`, `n_converged: 1`) |
-| **Phase 4** | `stages/vqe.rs` | `0.004 ms` | Feature-gated (`--features cudaq-ffi`) |
-| **Phase 5** | `stages/fuel_cell.rs` (`stack.rs`) | `5.10 ms` | Rust/CPU (PEMFC polarization + 400-cell stack) |
+| **Phase 1** | `stages/discovery.rs` (`rayon` search) | `2.16 ms` | Rust/CPU (`896` candidates, `10` Pareto champions) |
+| **Phase 2** | `stages/reactor_batch.rs` | `0.15 ms` *(analytical)* / `~170 ms` *(live Cantera 3.2)* | External C++ ODE solver (`libcantera`) when `cantera-ffi` active |
+| **Phase 3** | `stages/dft.rs` (`pw.x` 7.x SCF) | `5.222 s` | External Fortran SCF solver (`pw.x`, `n_converged: 1`) |
+| **Phase 4** | `stages/vqe.rs` | `0.008 ms` | Feature-gated (`--features cudaq-ffi`) |
+| **Phase 5** | `stages/fuel_cell.rs` (`stack.rs`) | `0.61 ms` | Rust/CPU (PEMFC polarization + 400-cell stack) |
 | **Phase 6** | `evidence/` + `report_generator.rs` | `0.19 ms` | Rust/CPU (six-point readiness + scorecard + Markdown) |
 
-> **Scope of speedup:** Rust accelerates all pure-compute pipeline stages (search, screening, thermodynamics, electrochemistry, PEMFC stack, TEA, and evidence orchestration) by **`12.7x`–`359.2x`**. When running heavy external solvers such as Quantum ESPRESSO (`pw.x` Fortran SCF), Cantera (`libcantera` C++), OpenFOAM (`multiphaseEulerFoam`), MOOSE (`moose-opt`), or CUDA-Q (`cuStateVec`), both Rust and Python spend most of their wall time inside the same external C++/Fortran/CUDA solver.
+> **Scope of speedup:** Rust accelerates all pure-compute pipeline stages (search, screening, thermodynamics, electrochemistry, PEMFC stack, TEA, and evidence orchestration) by **`15.0x`–`359.4x`**. When running heavy external solvers such as Quantum ESPRESSO (`pw.x` Fortran SCF), Cantera (`libcantera` C++), OpenFOAM (`multiphaseEulerFoam`), MOOSE (`moose-opt`), or CUDA-Q (`cuStateVec`), both Rust and Python spend most of their wall time inside the same external C++/Fortran/CUDA solver.
 
 ---
 

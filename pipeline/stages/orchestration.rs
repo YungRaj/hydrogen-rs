@@ -26,6 +26,7 @@ use crate::reactors::mechanism_yaml::write_surface_mechanism_yaml;
 use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode};
 use crate::screening::esen_ort::evaluate_esen_onnx;
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
+use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
 use crate::screening::structure_builders::{build_fcc111_slab, build_hea_slab, build_sac_graphene};
 use crate::search::indexed_space::candidate_at;
 use crate::search::scope::{
@@ -162,11 +163,23 @@ pub fn run_full_campaign(
         .map(Path::new)
         .filter(|p| p.is_file())
         .or_else(|| default_onnx.is_file().then_some(default_onnx));
+    let mut mlip_summary: Option<(f64, f64, usize)> = None;
     if let Some(p) = onnx_path {
-        for w in &mut winners {
-            if let Ok(slab) = build_fcc111_slab("Ni", 2, 2, 3, 12.0) {
-                if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-SM") {
-                    w.objectives[0] = (mlip.total_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
+        if let Ok(slab) = build_fcc111_slab("Ni", 2, 2, 3, 12.0) {
+            let relax_cfg = RelaxationConfig {
+                max_steps: 3,
+                ..RelaxationConfig::default()
+            };
+            if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
+                let obj0 = (rel.final_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
+                for w in &mut winners {
+                    w.objectives[0] = obj0;
+                }
+                mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
+            } else if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-MD-Direct") {
+                let obj0 = (mlip.total_energy_ev.abs() * 0.05).clamp(0.25, 2.5);
+                for w in &mut winners {
+                    w.objectives[0] = obj0;
                 }
             }
         }
@@ -177,6 +190,11 @@ pub fn run_full_campaign(
     )?;
     let mut phase1_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&disc_state)?)?;
+    if let Some((e_ev, fmax, steps)) = mlip_summary {
+        phase1_map.insert("mlip_relaxed_energy_ev".to_owned(), serde_json::json!(e_ev));
+        phase1_map.insert("mlip_max_force_ev_a".to_owned(), serde_json::json!(fmax));
+        phase1_map.insert("mlip_relax_steps".to_owned(), serde_json::json!(steps));
+    }
     phase1_map.insert("elapsed_s".to_owned(), serde_json::json!(t1.elapsed().as_secs_f64()));
 
     // Phase 2: Reactor Batch across PFR, PBR, Fluidized, MMBCR (uses Cantera C++ FFI when enabled)
