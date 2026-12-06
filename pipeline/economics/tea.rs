@@ -161,6 +161,8 @@ pub struct TEAOptions<'a> {
     pub catalyst_lifetime_h: Option<f64>,
     /// Reference catalyst replacement cost (`USD / kg H2`) at a 2,000 h baseline lifetime.
     pub catalyst_replacement_usd_kg_h2_ref: f64,
+    /// Optional reactor topology identifier (`"PFR"`, `"PBR"`, `"Fluidized"`, `"MMBCR"`).
+    pub reactor_type: Option<&'a str>,
 }
 
 impl Default for TEAOptions<'_> {
@@ -175,8 +177,67 @@ impl Default for TEAOptions<'_> {
             compression_delta_p_bar: 0.0,
             catalyst_lifetime_h: None,
             catalyst_replacement_usd_kg_h2_ref: 0.15,
+            reactor_type: None,
         }
     }
+}
+
+/// Approximate industrial bulk metal/element price (`USD / kg`) for fair catalyst material costing.
+pub fn element_price_usd_kg(symbol: &str) -> f64 {
+    match symbol {
+        "C" | "N" | "O" | "H" | "S" | "P" | "Cl" | "F" => 2.0,
+        "Fe" | "Al" | "Si" | "Ca" | "Mg" | "Na" | "K" | "Mn" => 3.0,
+        "Zn" | "Pb" | "Ti" | "B" | "Ba" | "Sr" | "Cr" | "Cu" => 12.0,
+        "Ni" | "Sn" | "Sb" | "Bi" | "Mo" | "W" | "V" | "Zr" | "Li" | "La" | "Ce" => 30.0,
+        "Co" | "Nb" | "Cd" | "Se" | "Te" | "As" | "Y" | "Pr" | "Nd" | "Sm" | "Gd" => 65.0,
+        "Ga" | "In" | "Ge" | "Ta" | "Hf" | "Rb" | "Cs" | "Eu" | "Dy" | "Er" | "Yb" => 450.0,
+        "Ag" | "Re" => 900.0,
+        "Sc" => 2_800.0,
+        "Ru" => 15_000.0,
+        "Pt" | "Pd" => 32_000.0,
+        "Au" => 65_000.0,
+        "Ir" | "Rh" | "Os" => 130_000.0,
+        _ => 30.0,
+    }
+}
+
+/// Reactor-topology CAPEX multiplier reflecting vessel internals, solids handling, and thermal integration.
+pub fn reactor_capex_multiplier(reactor_type: Option<&str>) -> f64 {
+    match reactor_type {
+        Some("PFR") => 1.00,
+        Some("PBR") => 1.10,
+        Some("Fluidized") => 1.25,
+        Some("MMBCR") => 1.35,
+        Some("NTEC") => 1.20,
+        Some("Electrochemical") => 1.30,
+        _ => 1.00,
+    }
+}
+
+/// Estimate fair 2,000 h reference catalyst replacement cost (`USD / kg H2`) from class loading,
+/// element spot prices, and metal recyclability (bounded to `[0.04, 0.85]` so material cost informs
+/// economics fairly without overwhelming kinetic/lifetime performance).
+pub fn estimate_catalyst_replacement_ref_usd_kg_h2(
+    material_class: &str,
+    elements: &[&str],
+) -> f64 {
+    let avg_price = if elements.is_empty() {
+        5.0
+    } else {
+        elements.iter().map(|&s| element_price_usd_kg(s)).sum::<f64>() / (elements.len() as f64)
+    };
+    let (active_frac, unrecovered_frac) = match material_class {
+        "SAC" | "DAC" | "SAA" => (0.015, 0.25),
+        "MetalFreeCarbon" | "COF" | "MOF" => (0.05, 0.90),
+        "SolidCatalyst" => (0.10, 0.35),
+        "MoltenMetal" => (1.00, 0.05),
+        "HEA" | "MAXPhase" | "Spinel" | "Perovskite" | "MXene" | "MetalHydride" => (0.35, 0.25),
+        _ => (0.15, 0.35),
+    };
+    let effective_cat_usd_kg = 8.0 + avg_price * active_frac * unrecovered_frac;
+    // Assume ~0.002 kg catalyst inventory consumed per kg H2 at 2,000 h baseline (WHSV ~ 5 h^-1)
+    let raw_ref = 0.08 + 0.002 * effective_cat_usd_kg;
+    raw_ref.clamp(0.04, 0.85)
 }
 
 /// Estimate catalyst operating lifetime `[h]` from material class, coking index `ΔE_C - 2ΔE_H` `[eV]`,
@@ -270,8 +331,11 @@ pub fn estimate_hydrogen_cost(
         energy += comp_kwh;
     }
 
-    let mut effective_capex =
-        assumptions.capex_usd_kg_h2 * (1.0 + RECYCLE_CAPEX_SCALING * recycle_ratio) * h2_yield_scale;
+    let reactor_mult = reactor_capex_multiplier(opts.reactor_type);
+    let mut effective_capex = assumptions.capex_usd_kg_h2
+        * reactor_mult
+        * (1.0 + RECYCLE_CAPEX_SCALING * recycle_ratio)
+        * h2_yield_scale;
     if let Some(life_h) = opts.catalyst_lifetime_h.filter(|&h| h.is_finite() && h > 0.0) {
         let ref_cost = opts.catalyst_replacement_usd_kg_h2_ref.max(0.0);
         effective_capex += ref_cost * (2000.0 / life_h.max(25.0));

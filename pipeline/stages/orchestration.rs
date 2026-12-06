@@ -6,7 +6,8 @@ use crate::data_models::campaigns::{
 };
 use crate::data_models::core::ReactorTypeName;
 use crate::economics::tea::{
-    estimate_catalyst_lifetime_hours, estimate_scenario_range, TEAOptions, TEAScenarioRangeResult,
+    estimate_catalyst_lifetime_hours, estimate_catalyst_replacement_ref_usd_kg_h2,
+    estimate_scenario_range, TEAOptions, TEAScenarioRangeResult,
 };
 use crate::electrochemistry::native_models::{
     coupled_electrochemical_operating_point, coupled_ntec_operating_point,
@@ -593,6 +594,16 @@ pub fn run_full_campaign(
     let champ_lifetime_h = winners.first().map(|w| {
         estimate_catalyst_lifetime_hours(&w.material_class, w.objectives[1], 1073.15, None)
     });
+    let champ_rep_ref = winners
+        .first()
+        .and_then(|w| {
+            candidate_at(w.global_index).ok().map(|g| {
+                let elems = extract_genome_elements(&g);
+                let refs: Vec<&str> = elems.iter().map(String::as_str).collect();
+                estimate_catalyst_replacement_ref_usd_kg_h2(&w.material_class, &refs)
+            })
+        })
+        .unwrap_or(0.15);
     let best_of = |rows: &[crate::reactors::models::ReactorDispatchResult], rt: &str| {
         let best = rows
             .iter()
@@ -608,6 +619,8 @@ pub fn run_full_campaign(
                     specific_energy_kwh_kg_h2: best.specific_energy_kwh_kg_h2,
                     compression_delta_p_bar: best.ergun_delta_p_bar.unwrap_or(0.0),
                     catalyst_lifetime_h: champ_lifetime_h,
+                    catalyst_replacement_usd_kg_h2_ref: champ_rep_ref,
+                    reactor_type: Some(rt),
                     ..Default::default()
                 },
             )
@@ -676,8 +689,8 @@ pub fn run_full_campaign(
     let mut md_report = render_markdown_report(&sample_summary);
     md_report.push_str("\n## Cross-Class Catalyst Leaderboard\n\n");
     md_report.push_str(
-        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Base LCOH ($/kg H2) |\n\
-         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Gross LCOH ($/kg) | Net LCOH ($/kg) |\n\
+         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
     let mut leaderboard_rows = Vec::with_capacity(winners.len());
     let eq_conv_ref = sample_summary.equilibrium_conversion;
@@ -685,6 +698,7 @@ pub fn run_full_campaign(
         let elems = candidate_at(w.global_index)
             .map(|g| extract_genome_elements(&g))
             .unwrap_or_default();
+        let elem_refs_row: Vec<&str> = elems.iter().map(String::as_str).collect();
         let comp = if elems.is_empty() {
             "C-N".to_owned()
         } else {
@@ -696,21 +710,35 @@ pub fn run_full_campaign(
         let coking = thermo.map(|t| t.coking_index_ev).unwrap_or(w.objectives[1]);
         let host_melt = elems.first().and_then(|s| low_melting_host_k(s));
         let life_h = estimate_catalyst_lifetime_hours(&w.material_class, coking, 1073.15, host_melt);
+        let rep_ref = estimate_catalyst_replacement_ref_usd_kg_h2(&w.material_class, &elem_refs_row);
+        let reactor_for_class = if w.material_class == "MoltenMetal" {
+            "MMBCR"
+        } else {
+            "PFR"
+        };
         let conv_est = (eq_conv_ref * (-0.35 * (w.objectives[0] - 0.85).max(0.0)).exp()).clamp(0.05, 0.99);
-        let base_lcoh = estimate_scenario_range(
+        let tea_row = estimate_scenario_range(
             conv_est,
             TEAOptions {
                 temperature_k: Some(1073.15),
                 catalyst_lifetime_h: Some(life_h),
+                catalyst_replacement_usd_kg_h2_ref: rep_ref,
+                reactor_type: Some(reactor_for_class),
                 ..Default::default()
             },
         )
-        .ok()
-        .and_then(|r| r.estimates.get("base").map(|e| e.h2_cost_usd_kg))
-        .unwrap_or(0.0);
+        .ok();
+        let gross_lcoh = tea_row
+            .as_ref()
+            .and_then(|r| r.estimates.get("base").map(|e| e.gross_h2_cost_usd_kg))
+            .unwrap_or(0.0);
+        let base_lcoh = tea_row
+            .as_ref()
+            .and_then(|r| r.estimates.get("base").map(|e| e.h2_cost_usd_kg))
+            .unwrap_or(0.0);
         let fmt_opt = |v: Option<f64>| v.map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
         md_report.push_str(&format!(
-            "| {} | {} | {} | {} | {:.3} | {} | {} | {:.3} | {:.0} | ${:.3} |\n",
+            "| {} | {} | {} | {} | {:.3} | {} | {} | {:.3} | {:.0} | ${:.3} | ${:.3} |\n",
             rank + 1,
             w.material_class,
             w.global_index,
@@ -720,6 +748,7 @@ pub fn run_full_campaign(
             fmt_opt(de_h),
             coking,
             life_h,
+            gross_lcoh,
             base_lcoh
         ));
         leaderboard_rows.push(serde_json::json!({
@@ -732,6 +761,9 @@ pub fn run_full_campaign(
             "de_h_ev": de_h,
             "coking_index_ev": coking,
             "lifetime_h": life_h,
+            "replacement_ref_usd_kg_h2": rep_ref,
+            "reactor_type": reactor_for_class,
+            "gross_lcoh_usd_kg": gross_lcoh,
             "base_lcoh_usd_kg": base_lcoh,
         }));
     }
@@ -855,12 +887,15 @@ pub fn run_candidate_pipeline(
 
     let host_melt_k = elem_refs.first().and_then(|sym| low_melting_host_k(sym));
     let lifetime_h = estimate_catalyst_lifetime_hours(&material_class, 0.0, t_k, host_melt_k);
+    let rep_ref = estimate_catalyst_replacement_ref_usd_kg_h2(&material_class, &elem_refs);
     let tea_range = estimate_scenario_range(
         conv,
         TEAOptions {
             temperature_k: Some(t_k),
             feedstock: Some(feed_spec.formula.as_str()),
             catalyst_lifetime_h: Some(lifetime_h),
+            catalyst_replacement_usd_kg_h2_ref: rep_ref,
+            reactor_type: Some(mode_spec.reactor_types[0].as_str()),
             ..Default::default()
         },
     )?;
@@ -1070,6 +1105,34 @@ mod tests {
         assert!(
             short_tea.estimates["base"].h2_cost_usd_kg > base_tea.estimates["base"].h2_cost_usd_kg,
             "shorter catalyst lifetime must raise H2 cost"
+        );
+
+        let pt_ref = estimate_catalyst_replacement_ref_usd_kg_h2("SolidCatalyst", &["Pt"]);
+        let fe_ref = estimate_catalyst_replacement_ref_usd_kg_h2("SolidCatalyst", &["Fe"]);
+        let sn_molten_ref = estimate_catalyst_replacement_ref_usd_kg_h2("MoltenMetal", &["Sn", "Y"]);
+        assert!(pt_ref > fe_ref, "Pt ({pt_ref}) must cost more than Fe ({fe_ref})");
+        assert!(pt_ref <= 0.85 && sn_molten_ref >= 0.04);
+
+        let pfr_tea = estimate_scenario_range(
+            0.80,
+            TEAOptions {
+                reactor_type: Some("PFR"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mmbcr_tea = estimate_scenario_range(
+            0.80,
+            TEAOptions {
+                reactor_type: Some("MMBCR"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            mmbcr_tea.estimates["base"].effective_capex_usd_kg_h2
+                > pfr_tea.estimates["base"].effective_capex_usd_kg_h2,
+            "MMBCR CAPEX must exceed PFR CAPEX"
         );
     }
 
