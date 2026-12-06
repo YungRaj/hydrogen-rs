@@ -1,18 +1,20 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
-#include <vector>
 
-#include "hydrogen/pipeline/validation/cudaq_ffi.rs.h"
+extern "C" {
 
-namespace hydrogen::cudaq_bridge {
-
-CudaqVqeOutput run_vqe_pauli_hamiltonian(
-    const std::string& pauli_terms_json,
+int hydrogen_cudaq_run_vqe(
+    const char* pauli_terms_json,
     uint32_t n_qubits,
     uint32_t n_layers,
     uint32_t max_iter,
-    bool use_cuquantum_gpu);
+    uint8_t use_cuquantum_gpu,
+    double* out_energy_ha,
+    double* out_energy_ev,
+    uint8_t* out_converged,
+    uint8_t* out_gpu_cuquantum,
+    char* err_buf,
+    uint32_t err_buf_len);
 
-}  // namespace hydrogen::cudaq_bridge
+}  // extern "C"

@@ -401,13 +401,27 @@ export LD_LIBRARY_PATH="/opt/envs/cantera-env/lib:${LD_LIBRARY_PATH:-}"
     if features.iter().any(|f| *f == "cudaq-ffi") {
         bootstrap.push_str(
             r#"
-if ! command -v nvq++ >/dev/null 2>&1; then
-  echo "[pod] Installing CUDA-Q C++ toolchain (nvq++)..."
-  pip install --no-cache-dir -q cudaq || true
+if [ ! -x /opt/nvidia/cudaq/bin/nvq++ ]; then
+  echo "[pod] Installing NVIDIA CUDA-Q C++ toolchain (nvq++, cudaq.h, custatevec)..."
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openmpi-bin libopenmpi-dev >/dev/null 2>&1 || true
+  CUDAQ_URL="$(curl -fsSL https://api.github.com/repos/NVIDIA/cuda-quantum/releases/latest | grep -o 'https://[^"]*install_cuda_quantum_cu12\.x86_64' | head -n1)"
+  if [ -n "$CUDAQ_URL" ]; then
+    curl -fsSL "$CUDAQ_URL" -o /tmp/install_cudaq.sh
+    bash /tmp/install_cudaq.sh --accept -- --installpath /opt/nvidia/cudaq >/dev/null 2>&1 || bash /tmp/install_cudaq.sh --accept >/dev/null 2>&1 || true
+    rm -f /tmp/install_cudaq.sh
+  fi
 fi
-if command -v nvq++ >/dev/null 2>&1; then
-  export CXX="$(command -v nvq++)"
-fi
+for d in /opt/nvidia/cudaq /opt/nvidia/cuda_quantum "$HOME/.cudaq"; do
+  if [ -x "$d/bin/nvq++" ]; then
+    export PATH="$d/bin:$PATH"
+    export CUDAQ_CXX="$d/bin/nvq++"
+    export CUDAQ_INCLUDE_DIR="$d/include"
+    export CUDAQ_LIB_DIR="$d/lib"
+    export LD_LIBRARY_PATH="$d/lib:${LD_LIBRARY_PATH:-}"
+    break
+  fi
+done
+echo "[pod] nvq++=$(command -v nvq++ || echo missing) CUDAQ_INCLUDE_DIR=${CUDAQ_INCLUDE_DIR:-unset}"
 "#,
         );
     }

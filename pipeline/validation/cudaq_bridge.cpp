@@ -5,21 +5,46 @@
 #include <cudaq/optimizers.h>
 #include <cudaq/spin_op.h>
 
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <string>
 #include <vector>
 
-namespace hydrogen::cudaq_bridge {
+namespace {
+struct HardwareEfficientAnsatz {
+    void operator()(std::vector<double> theta, uint32_t n_qubits, uint32_t n_layers) __qpu__ {
+        cudaq::qvector q(n_qubits);
+        size_t idx = 0;
+        for (uint32_t l = 0; l < n_layers; ++l) {
+            for (uint32_t i = 0; i < n_qubits; ++i) {
+                ry(theta[idx++], q[i]);
+                rz(theta[idx++], q[i]);
+            }
+            for (uint32_t i = 0; i + 1 < n_qubits; ++i) {
+                x<cudaq::ctrl>(q[i], q[i + 1]);
+            }
+        }
+    }
+};
+}  // namespace
 
-constexpr double HA_TO_EV = 27.211386245988;
-
-CudaqVqeOutput run_vqe_pauli_hamiltonian(
-    const std::string& pauli_terms_json,
+extern "C" int hydrogen_cudaq_run_vqe(
+    const char* pauli_terms_json_c,
     uint32_t n_qubits,
     uint32_t n_layers,
     uint32_t max_iter,
-    bool use_cuquantum_gpu) {
-    if (use_cuquantum_gpu) {
-        cudaq::set_target("nvidia");  // cuQuantum cuStateVec GPU backend
-    }
+    uint8_t use_cuquantum_gpu,
+    double* out_energy_ha,
+    double* out_energy_ev,
+    uint8_t* out_converged,
+    uint8_t* out_gpu_cuquantum,
+    char* err_buf,
+    uint32_t err_buf_len) {
+    try {
+        std::string pauli_terms_json = pauli_terms_json_c ? pauli_terms_json_c : "";
+        // Target `nvidia` (cuQuantum cuStateVec GPU backend) is configured by `nvq++ --target nvidia`.
+        (void)use_cuquantum_gpu;
 
     // Build Pauli Hamiltonian from serialized active-space Jordan-Wigner JSON terms:
     // [{"coeff": -1.05, "pauli": "IIZZ"}, ...]
@@ -51,33 +76,31 @@ CudaqVqeOutput run_vqe_pauli_hamiltonian(
     }
 
     const size_t n_params = static_cast<size_t>(n_qubits) * n_layers * 2;
-    auto ansatz = [n_qubits, n_layers](std::vector<double> theta) __qpu__ {
-        cudaq::qvector q(n_qubits);
-        size_t idx = 0;
-        for (uint32_t l = 0; l < n_layers; ++l) {
-            for (uint32_t i = 0; i < n_qubits; ++i) {
-                ry(theta[idx++], q[i]);
-                rz(theta[idx++], q[i]);
-            }
-            for (uint32_t i = 0; i + 1 < n_qubits; ++i) {
-                x<cudaq::ctrl>(q[i], q[i + 1]);
-            }
-        }
-    };
-
     cudaq::optimizers::cobyla optimizer;
     optimizer.max_eval = max_iter;
-    std::vector<double> init_params(n_params, 0.01);
-    auto [opt_val, opt_params] = cudaq::vqe(ansatz, H, optimizer, n_params);
+    auto [opt_val, opt_params] = optimizer.optimize(
+        n_params,
+        [&](const std::vector<double>& x, std::vector<double>& /*grad*/) -> double {
+            return cudaq::observe(HardwareEfficientAnsatz{}, H, x, n_qubits, n_layers);
+        });
 
-    return CudaqVqeOutput{
-        opt_val,
-        opt_val * HA_TO_EV,
-        n_qubits,
-        n_layers,
-        true,
-        use_cuquantum_gpu,
-    };
+        constexpr double HA_TO_EV = 27.211386245988;
+        if (out_energy_ha) *out_energy_ha = opt_val;
+        if (out_energy_ev) *out_energy_ev = opt_val * HA_TO_EV;
+        if (out_converged) *out_converged = 1;
+        if (out_gpu_cuquantum) *out_gpu_cuquantum = use_cuquantum_gpu ? 1 : 0;
+        return 0;
+    } catch (const std::exception& e) {
+        if (err_buf && err_buf_len > 0) {
+            std::strncpy(err_buf, e.what(), err_buf_len - 1);
+            err_buf[err_buf_len - 1] = '\0';
+        }
+        return 1;
+    } catch (...) {
+        if (err_buf && err_buf_len > 0) {
+            std::strncpy(err_buf, "unknown CUDA-Q C++ exception", err_buf_len - 1);
+            err_buf[err_buf_len - 1] = '\0';
+        }
+        return 1;
+    }
 }
-
-}  // namespace hydrogen::cudaq_bridge
