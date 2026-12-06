@@ -355,7 +355,10 @@ pub fn run_full_campaign(
                     if let Ok(neb) =
                         run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 4, 0.15, "eSen-MD-Direct")
                     {
-                        if neb.forward_barrier_ev > 0.05 && neb.forward_barrier_ev < 4.5 {
+                        if neb.converged
+                            && neb.forward_barrier_ev > 0.05
+                            && neb.forward_barrier_ev < 4.5
+                        {
                             w.objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
                         }
                         mlip_neb = Some(neb);
@@ -577,7 +580,7 @@ pub fn run_full_campaign(
             feedstock: Some("CH4".to_owned()),
             reactor_type: Some(rt.to_owned()),
             champion_catalyst: Some(format!("{rt}:{champ_name}")),
-            catalyst_name: None,
+            catalyst_name: Some(fc_cathode.clone()),
             dft_calibrated_single_pass_ch4_conversion: has_dft_cal.then_some(best.ch4_conversion),
             single_pass_feedstock_conversion: Some(best.ch4_conversion),
             single_pass_ch4_conversion: Some(best.ch4_conversion),

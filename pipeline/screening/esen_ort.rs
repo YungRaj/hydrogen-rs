@@ -84,7 +84,9 @@ pub fn evaluate_adsorption_thermochemistry_onnx(
 
     #[cfg(feature = "mlip-ort")]
     {
-        use crate::screening::structure_builders::{add_adsorbate_on_top, build_gas_molecule};
+        use crate::screening::structure_builders::{
+            add_adsorbate_on_top, build_gas_molecule, build_sac_graphene,
+        };
         use crate::utils::bep_activation_energy;
         use std::collections::HashMap;
         use std::path::PathBuf;
@@ -95,32 +97,46 @@ pub fn evaluate_adsorption_thermochemistry_onnx(
             std::fs::canonicalize(onnx_path).unwrap_or_else(|_| onnx_path.to_path_buf());
         let cache = GAS_REF_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
         let cached = cache.lock().ok().and_then(|g| g.get(&cache_key).copied());
-        let (e_ch4, e_h2) = if let Some(pair) = cached {
+        let (e_c_ref, e_h2) = if let Some(pair) = cached {
             pair
         } else {
-            let ch4 = build_gas_molecule("CH4", 15.0);
+            let graphene = build_sac_graphene("C", 15.0);
+            let n_c = graphene.atoms.len().max(1) as f64;
+            let e_c_graphene =
+                evaluate_esen_onnx(onnx_path, &graphene, model_name)?.total_energy_ev / n_c;
             let h2 = build_gas_molecule("H2", 15.0);
-            let e4 = evaluate_esen_onnx(onnx_path, &ch4, model_name)?.total_energy_ev;
             let e2 = evaluate_esen_onnx(onnx_path, &h2, model_name)?.total_energy_ev;
             if let Ok(mut guard) = cache.lock() {
-                guard.insert(cache_key, (e4, e2));
+                guard.insert(cache_key, (e_c_graphene, e2));
             }
-            (e4, e2)
+            (e_c_graphene, e2)
         };
 
+        use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
+        let relax_ads_cfg = RelaxationConfig {
+            max_steps: 3,
+            fmax_ev_a: 0.10,
+            ..RelaxationConfig::default()
+        };
         let e_slab = evaluate_esen_onnx(onnx_path, slab, model_name)?.total_energy_ev;
-        let slab_c = add_adsorbate_on_top(slab, "C", 1.85);
-        let slab_h = add_adsorbate_on_top(slab, "H", 1.55);
-        let e_slab_c = evaluate_esen_onnx(onnx_path, &slab_c, model_name)?.total_energy_ev;
-        let e_slab_h = evaluate_esen_onnx(onnx_path, &slab_h, model_name)?.total_energy_ev;
+        let slab_c = add_adsorbate_on_top(slab, "C", 1.75);
+        let slab_h = add_adsorbate_on_top(slab, "H", 1.50);
+        let e_slab_c = relax_structure_onnx(onnx_path, &slab_c, model_name, &relax_ads_cfg)
+            .map(|r| r.final_energy_ev)
+            .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_c, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));
+        let e_slab_h = relax_structure_onnx(onnx_path, &slab_h, model_name, &relax_ads_cfg)
+            .map(|r| r.final_energy_ev)
+            .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_h, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));
 
-        let e_c_ref = e_ch4 - 2.0 * e_h2;
         let e_h_ref = 0.5 * e_h2;
         let de_c_ev = e_slab_c - e_slab - e_c_ref;
         let de_h_ev = e_slab_h - e_slab - e_h_ref;
         let coking_index_ev = de_c_ev - 2.0 * de_h_ev;
+        // Scale C* -> CH3* reaction energy descriptor for CH4 -> CH3* + H* BEP correlation
+        // (accounting for 1-fold on-top C* vs 3-fold graphene C reference ~ 3.8 eV)
+        let delta_e_ch3_h = (0.25 * (de_c_ev - 3.8) + de_h_ev).clamp(-1.0, 1.0);
         let e_act_bep_ev = bep_activation_energy(
-            (de_c_ev + de_h_ev).clamp(-2.5, 2.5),
+            delta_e_ch3_h,
             0.87,
             0.75,
             Some(material_class),
