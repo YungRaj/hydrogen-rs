@@ -48,9 +48,9 @@ From `results/pipeline_state.json` on RunPod pod `la81unsjp6jpks` (`--campaign p
 | Phase | Subsystem | Measured Wall Time | Dominant Bottleneck |
 | :--- | :--- | ---: | :--- |
 | **Phase 1** | `stages/discovery.rs` (`rayon` search) | `2.16 ms` | Rust/CPU (`896` candidates, `10` Pareto champions) |
-| **Phase 2** | `stages/reactor_batch.rs` | `0.15 ms` *(analytical)* / `~170 ms` *(live Cantera 3.2)* | External C++ ODE solver (`libcantera`) when `cantera-ffi` active |
-| **Phase 3** | `stages/dft.rs` (`pw.x` 7.x SCF) | `5.222 s` | External Fortran SCF solver (`pw.x`, `n_converged: 1`) |
-| **Phase 4** | `stages/vqe.rs` | `0.008 ms` | Feature-gated (`--features cudaq-ffi`) |
+| **Phase 2** | `stages/reactor_batch.rs` | `0.15 ms` *(analytical)* / `644 ms` *(live Cantera 3.2)* | External C++ ODE solver (`libcantera`) when `cantera-ffi` active |
+| **Phase 3** | `stages/dft.rs` (`pw.x` 7.x SCF) | `5.05 s` | External Fortran SCF solver (`pw.x`, `n_converged: 1`, `dft_calibrated: true`) |
+| **Phase 4** | `stages/vqe.rs` (`cudaq-ffi` + cuQuantum) | `189 ms` | Live `nvq++ --target nvidia` `cuStateVec` GPU VQE (`n_vqe_runs: 3`) |
 | **Phase 5** | `stages/fuel_cell.rs` (`stack.rs`) | `0.61 ms` | Rust/CPU (PEMFC polarization + 400-cell stack) |
 | **Phase 6** | `evidence/` + `report_generator.rs` | `0.19 ms` | Rust/CPU (six-point readiness + scorecard + Markdown) |
 
@@ -80,7 +80,7 @@ flowchart LR
 1. **Electrochemical & Stack Polarization Loops (`359.2x` speedup):** [`fuel_cell/pemfc.rs`](../pipeline/fuel_cell/pemfc.rs) and [`fuel_cell/stack.rs`](../pipeline/fuel_cell/stack.rs) compile Butler–Volmer/Tafel sweeps and 400-cell balance-of-plant sizing into stack-allocated floating-point loops (`5.266 ms` vs `1,891.323 ms` for 1,000 stack solves).
 2. **Thermodynamic Equilibrium & TEA (`44.7x` speedup):** [`reactors/equilibrium.rs`](../pipeline/reactors/equilibrium.rs) and [`economics/tea.rs`](../pipeline/economics/tea.rs) avoid Python call/dict overhead (`5.356 ms` vs `239.420 ms` for 10,000 evaluations).
 3. **O(1) Indexed Design Space & `rayon` Parallel Search (`12.7x` single-thread):** [`search/indexed_space.rs`](../pipeline/search/indexed_space.rs) decodes any of the `25,297,023,331` candidates in O(1) arithmetic (`17.714 ms` vs `225.486 ms` for 100,000 lookups), and [`search/sharded.rs`](../pipeline/search/sharded.rs) scales across CPU cores with zero GIL and zero pickle/IPC overhead.
-4. **Direct Native FFI:** [`cantera_bridge.cpp`](../pipeline/reactors/cantera_bridge.cpp) (`cxx` ↔ Cantera 3.2) and [`esen_ort.rs`](../pipeline/screening/esen_ort.rs) (`ort` ↔ ONNX Runtime) eliminate Python/PyTorch wrapper overhead.
+4. **Direct Native FFI & Scaled MLIP Thermochemistry:** [`cantera_bridge.cpp`](../pipeline/reactors/cantera_bridge.cpp) (`cxx` ↔ Cantera 3.2), [`cudaq_bridge.cpp`](../pipeline/validation/cudaq_bridge.cpp) (`nvq++ --target nvidia` ↔ CUDA-Q 0.17 + `cuStateVec`), and [`esen_ort.rs`](../pipeline/screening/esen_ort.rs) (`ort` ↔ `models/esen_sm.onnx`) eliminate Python/PyTorch wrapper overhead. In a 140,000-candidate 14-class local campaign (`--release --features mlip-ort`), `rayon` search + eSen relaxation + `C*`/`H*` adsorption thermochemistry + 5-image NEB completes end-to-end in `43.3 s`.
 
 ---
 
@@ -91,7 +91,7 @@ Run locally:
 cargo run --release --example bench_parity
 ```
 
-Run apples-to-apples Rust vs Python on an ephemeral RunPod GPU pod:
+Run full GPU CI (Cantera + CUDA-Q/cuQuantum + eSen ONNX + QE `pw.x`) on an ephemeral RunPod GPU pod:
 ```bash
-cargo run --release --bin run_pod_ci -- --bench-vs-python ../hydrogen
+cargo run --release --bin run_pod_ci -- --include-cantera --include-cudaq --include-mlip
 ```

@@ -264,7 +264,10 @@ cargo build --release --features mlip-ort
 cargo build --release --features cantera-ffi
 
 # Enable CUDA-Q + cuQuantum VQE (requires nvq++ and libcudaq / libcustatevec)
-CXX=nvq++ cargo build --release --features cudaq-ffi
+CUDAQ_CXX=nvq++ cargo build --release --features cudaq-ffi
+
+# Run full RunPod GPU CI (Cantera + CUDA-Q/cuQuantum + eSen ONNX + QE pw.x)
+cargo run --release --bin run_pod_ci -- --include-cantera --include-cudaq --include-mlip
 ```
 
 ---
@@ -274,10 +277,10 @@ CXX=nvq++ cargo build --release --features cudaq-ffi
 ### Tests & Documentation
 
 ```bash
-# Run all default unit, golden-parity, literature, physics, and contract tests (60 tests)
+# Run all default unit, golden-parity, literature, physics, and contract tests
 cargo test --all-targets
 
-# Run with live ONNX Runtime MLIP energy + force parity tests against models/esen_sm.onnx (62 tests)
+# Run with live ONNX Runtime MLIP energy + force parity & thermochemistry tests against models/esen_sm.onnx
 cargo test --all-targets --features mlip-ort
 
 # Build API docs strictly (0 warnings)

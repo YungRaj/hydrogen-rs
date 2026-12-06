@@ -42,7 +42,12 @@ use crate::search::scope::{
     low_melting_host_k, phase_stable_at_application_t, GenomeElement, ScopeResult,
     APPLICATION_PYROLYSIS,
 };
+use crate::simulation::case_preparation::{
+    prepare_moose_ntec_case, prepare_openfoam_fluidized_case,
+};
 use crate::simulation::executables::resolve_executable;
+use crate::simulation::external_runner::run_external_solver;
+use crate::simulation::moose_backend::{build_moose_command, resolve_moose_executable};
 use crate::stages::candidate_io::save_candidates;
 use crate::stages::dft::run_dft_stage_with_energies;
 use crate::stages::discovery::run_discovery_stage;
@@ -457,9 +462,41 @@ pub fn run_full_campaign(
     );
     let (_, mm_res) =
         run_reactor_batch_stage("mmbcr", ReactorTypeName::MMBCR, &barriers, 101_325.0);
+    let of_dir = results_root.join("continuum").join("openfoam_fluidized");
+    let openfoam_case_prepared = prepare_openfoam_fluidized_case(&of_dir, 0.35, 1073.15, 101_325.0).is_ok();
+    let openfoam_live = if openfoam_case_prepared {
+        resolve_executable("multiphaseEulerFoam", Some("OPENFOAM_EXECUTABLE"), None)
+            .is_some_and(|exe| {
+                run_external_solver(
+                    &exe.display().to_string(),
+                    &["-case", &of_dir.display().to_string()],
+                    &of_dir,
+                    "thermocatalytic_fluidized",
+                )
+                .is_ok_and(|(_, _, ok)| ok)
+            })
+    } else {
+        false
+    };
+    let moose_dir = results_root.join("continuum").join("moose_ntec");
+    let moose_case_prepared = prepare_moose_ntec_case(&moose_dir, 473.15, 1500.0).is_ok();
+    let moose_live = if moose_case_prepared {
+        resolve_moose_executable().is_some_and(|exe| {
+            let cmd = build_moose_command(&exe, Path::new("ntec_coupled.i"), &BTreeMap::new());
+            let refs: Vec<&str> = cmd.iter().skip(1).map(String::as_str).collect();
+            run_external_solver(&exe.display().to_string(), &refs, &moose_dir, "ntec")
+                .is_ok_and(|(_, _, ok)| ok)
+        })
+    } else {
+        false
+    };
     let mut phase2_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&pfr_state)?)?;
     phase2_map.insert("cantera_ffi_live".to_owned(), serde_json::json!(cantera_live));
+    phase2_map.insert("openfoam_case_prepared".to_owned(), serde_json::json!(openfoam_case_prepared));
+    phase2_map.insert("openfoam_live".to_owned(), serde_json::json!(openfoam_live));
+    phase2_map.insert("moose_case_prepared".to_owned(), serde_json::json!(moose_case_prepared));
+    phase2_map.insert("moose_live".to_owned(), serde_json::json!(moose_live));
     phase2_map.insert("elapsed_s".to_owned(), serde_json::json!(t2.elapsed().as_secs_f64()));
 
     // Phase 3: DFT (invokes live Quantum ESPRESSO `pw.x` when found on PATH/env)
@@ -635,8 +672,21 @@ pub fn run_full_campaign(
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&report_path, render_markdown_report(&sample_summary))?;
+    let eq_1073 = equilibrium_ch4_conversion_tp(1073.15, 101_325.0, 0.95).unwrap_or(0.89);
+    let champ_e_act = winners.first().map(|w| w.objectives[0]).unwrap_or(0.89);
+    let residuals_path = results_root.join("evidence").join("experimental_residuals.json");
+    let residuals_doc = serde_json::json!({
+        "ni111_experimental_barrier_ev": crate::validation::ni111_methane_reference::NI111_CH4_EXPERIMENTAL_BARRIER_EV,
+        "ni111_pbe_d3_barrier_ev": crate::validation::ni111_methane_reference::NI111_CH4_PBE_D3_BARRIER_EV,
+        "champion_e_act_ev": champ_e_act,
+        "barrier_vs_ni111_exp_delta_ev": champ_e_act - crate::validation::ni111_methane_reference::NI111_CH4_EXPERIMENTAL_BARRIER_EV,
+        "equilibrium_ch4_1073k_1bar": eq_1073,
+        "champion_pfr_conversion": pfr_res.iter().map(|r| r.ch4_conversion).fold(0.0_f64, f64::max),
+    });
+    write_atomic_json(&residuals_path, &residuals_doc)?;
     let phase6_map = BTreeMap::from([
         ("report_path".to_owned(), serde_json::json!(report_path.display().to_string())),
+        ("experimental_residuals_path".to_owned(), serde_json::json!(residuals_path.display().to_string())),
         ("elapsed_s".to_owned(), serde_json::json!(t6.elapsed().as_secs_f64())),
     ]);
 

@@ -431,7 +431,11 @@ echo "[pod] nvq++=$(command -v nvq++ || echo missing) CUDAQ_INCLUDE_DIR=${CUDAQ_
             r#"
 mkdir -p /opt/esen_models
 printf '%b' '{onnx_hex}' > /opt/esen_models/esen_sm.onnx
-export HYDROGEN_ESEN_ONNX="/opt/esen_models/esen_sm.onnx"
+if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
+  export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
+else
+  export HYDROGEN_ESEN_ONNX="/opt/esen_models/esen_sm.onnx"
+fi
 "#
         ));
     }
