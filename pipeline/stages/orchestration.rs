@@ -30,6 +30,7 @@ use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode
 use crate::screening::esen_ort::{
     evaluate_adsorption_thermochemistry_onnx, evaluate_esen_onnx, AdsorptionThermochemistry,
 };
+use crate::screening::fc_cathode_screener::screen_cathode_across_membranes;
 use crate::screening::mlip_neb::{run_mlip_neb_onnx, MlipNebSummary};
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
 use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
@@ -41,7 +42,7 @@ use crate::search::exhaustive_search::ScoredCandidate;
 use crate::search::indexed_space::candidate_at;
 use crate::search::scope::{
     low_melting_host_k, phase_stable_at_application_t, GenomeElement, ScopeResult,
-    APPLICATION_PYROLYSIS,
+    APPLICATION_PYROLYSIS, DIRECT_PEMFC_CATHODE_CLASSES,
 };
 use crate::simulation::case_preparation::{
     prepare_moose_ntec_case, prepare_openfoam_fluidized_case,
@@ -359,9 +360,20 @@ pub fn run_full_campaign(
                     w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
                 }
                 if idx == 0 {
-                    let (init_st, final_st) = build_ch_dissociation_endpoints(&rel.structure);
+                    let (raw_init, raw_final) = build_ch_dissociation_endpoints(&rel.structure);
+                    let end_cfg = RelaxationConfig {
+                        max_steps: 2,
+                        fmax_ev_a: 0.15,
+                        ..RelaxationConfig::default()
+                    };
+                    let init_st = relax_structure_onnx(p, &raw_init, "eSen-MD-Direct", &end_cfg)
+                        .map(|r| r.structure)
+                        .unwrap_or(raw_init);
+                    let final_st = relax_structure_onnx(p, &raw_final, "eSen-MD-Direct", &end_cfg)
+                        .map(|r| r.structure)
+                        .unwrap_or(raw_final);
                     if let Ok(neb) =
-                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 12, 0.25, "eSen-MD-Direct")
+                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 20, 0.25, "eSen-MD-Direct")
                     {
                         if neb.converged
                             && neb.forward_barrier_ev > 0.05
@@ -569,24 +581,57 @@ pub fn run_full_campaign(
         serde_json::from_value(serde_json::to_value(&vqe_state)?)?;
     phase4_map.insert("elapsed_s".to_owned(), serde_json::json!(t4.elapsed().as_secs_f64()));
 
-    // Phase 5: Fuel Cell & Stack
+    // Phase 5: Multi-Cathode & Multi-Membrane Fuel Cell & 400-Cell Stack Screening
     let t5 = Instant::now();
-    let (fc_cathode, fc_class, fc_eta) = if let Some(w) = winners.first() {
-        (
-            format!("{}_{}", w.material_class, w.global_index),
-            w.material_class.as_str(),
-            (0.22 + 0.08 * w.objectives[2]).clamp(0.18, 0.55),
-        )
-    } else {
-        ("Pt_C_baseline".to_owned(), "SolidCatalyst", 0.2583)
-    };
-    let (fc_state, stack_res) = run_fuel_cell_stage_for_class(&fc_cathode, fc_class, fc_eta)?;
+    let mut best_fc_cathode = "Pt_C_baseline".to_owned();
+    let mut best_fc_class = "SolidCatalyst";
+    let mut best_fc_eta = 0.2583_f64;
+    let mut best_fc_membrane = "Nafion_211".to_owned();
+    let mut best_pemfc_res: Option<crate::fuel_cell::pemfc::PEMFCResult> = None;
+    let mut n_cathodes_screened = 0usize;
+    let mut n_pemfc_sims = 0usize;
+    for w in winners
+        .iter()
+        .filter(|w| DIRECT_PEMFC_CATHODE_CLASSES.contains(&w.material_class.as_str()))
+    {
+        let cid = format!("{}_{}", w.material_class, w.global_index);
+        let eta = (0.22 + 0.08 * w.objectives[2]).clamp(0.18, 0.55);
+        if let Ok(mem_runs) = screen_cathode_across_membranes(&cid, eta, &w.material_class) {
+            n_cathodes_screened += 1;
+            n_pemfc_sims += mem_runs.len();
+            for res in mem_runs {
+                let is_better = best_pemfc_res
+                    .as_ref()
+                    .is_none_or(|cur| res.peak_power_w_cm2 > cur.peak_power_w_cm2);
+                if is_better {
+                    best_fc_cathode = cid.clone();
+                    best_fc_class = w.material_class.as_str();
+                    best_fc_eta = eta;
+                    best_fc_membrane = res.membrane.clone();
+                    best_pemfc_res = Some(res);
+                }
+            }
+        }
+    }
+    let (fc_cathode, fc_class, fc_eta) = (best_fc_cathode, best_fc_class, best_fc_eta);
+    let (mut fc_state, stack_res) = run_fuel_cell_stage_for_class(&fc_cathode, fc_class, fc_eta)?;
+    if n_cathodes_screened > 0 {
+        fc_state.n_cathodes_screened = n_cathodes_screened;
+        fc_state.n_pemfc_simulations = Some(n_pemfc_sims);
+        fc_state.n_valid = n_cathodes_screened;
+    }
+    if let Some(ref best_cell) = best_pemfc_res {
+        fc_state.best_power_w_cm2 = Some(best_cell.peak_power_w_cm2);
+        fc_state.best_efficiency = Some(best_cell.efficiency_at_peak);
+    }
     write_atomic_json(
         &results_root.join("fuel_cell").join("stack_400cell.json"),
         &stack_res,
     )?;
     let mut phase5_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&fc_state)?)?;
+    phase5_map.insert("best_cathode".to_owned(), serde_json::json!(fc_cathode));
+    phase5_map.insert("best_membrane".to_owned(), serde_json::json!(best_fc_membrane));
     phase5_map.insert("elapsed_s".to_owned(), serde_json::json!(t5.elapsed().as_secs_f64()));
 
     // Coupled Multipathway Scorecard (with post-DFT TEA calibration when `pw.x` converged)

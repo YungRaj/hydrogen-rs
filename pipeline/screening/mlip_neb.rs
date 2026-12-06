@@ -52,6 +52,12 @@ pub fn run_mlip_neb_onnx(
     let mut energies = vec![0.0_f64; n];
     let mut converged = false;
 
+    let mut velocities = vec![vec![[0.0_f64; 3]; images[0].atoms.len()]; n];
+    let mut dt = 0.08_f64;
+    let dt_max = 0.25_f64;
+    let mut alpha = 0.1_f64;
+    let mut n_pos = 0usize;
+
     for _step in 0..max_steps.max(1) {
         let mut forces_all = Vec::with_capacity(n);
         for (idx, img) in images.iter().enumerate() {
@@ -120,15 +126,62 @@ pub fn run_mlip_neb_onnx(
             break;
         }
 
+        // FIRE velocity mixing and position step across interior NEB images
+        let mut p_val = 0.0_f64;
+        let mut v_norm2 = 0.0_f64;
+        let mut f_norm2 = 0.0_f64;
         for i in 1..(n - 1) {
             for a in 0..images[i].atoms.len() {
                 if images[i].atoms[a].fixed {
                     continue;
                 }
-                let step = 0.10;
-                images[i].atoms[a].position[0] += (neb_forces[i][a][0] * step).clamp(-0.20, 0.20);
-                images[i].atoms[a].position[1] += (neb_forces[i][a][1] * step).clamp(-0.20, 0.20);
-                images[i].atoms[a].position[2] += (neb_forces[i][a][2] * step).clamp(-0.20, 0.20);
+                for d in 0..3 {
+                    velocities[i][a][d] += dt * neb_forces[i][a][d];
+                    p_val += velocities[i][a][d] * neb_forces[i][a][d];
+                    v_norm2 += velocities[i][a][d] * velocities[i][a][d];
+                    f_norm2 += neb_forces[i][a][d] * neb_forces[i][a][d];
+                }
+            }
+        }
+        let v_norm = v_norm2.sqrt();
+        let f_norm = f_norm2.sqrt().max(1e-12);
+        if p_val > 0.0 {
+            n_pos += 1;
+            if n_pos > 3 {
+                dt = (dt * 1.1).min(dt_max);
+                alpha *= 0.99;
+            }
+            let mix = alpha * (v_norm / f_norm);
+            for i in 1..(n - 1) {
+                for a in 0..images[i].atoms.len() {
+                    if images[i].atoms[a].fixed {
+                        continue;
+                    }
+                    for d in 0..3 {
+                        velocities[i][a][d] =
+                            (1.0 - alpha) * velocities[i][a][d] + mix * neb_forces[i][a][d];
+                    }
+                }
+            }
+        } else {
+            n_pos = 0;
+            dt *= 0.5;
+            alpha = 0.1;
+            for i in 1..(n - 1) {
+                for v in &mut velocities[i] {
+                    *v = [0.0, 0.0, 0.0];
+                }
+            }
+        }
+        for i in 1..(n - 1) {
+            for a in 0..images[i].atoms.len() {
+                if images[i].atoms[a].fixed {
+                    continue;
+                }
+                for d in 0..3 {
+                    images[i].atoms[a].position[d] +=
+                        (dt * velocities[i][a][d]).clamp(-0.20, 0.20);
+                }
             }
         }
     }

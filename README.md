@@ -344,23 +344,23 @@ hydrogen-rust/
 │   ├── export_esen_pod.rs             # Pure-Rust RunPod launcher to export FAIRChem eSen -> ONNX
 │   └── run_pod_ci.rs                  # Zero-Python RunPod GPU CI & benchmark orchestrator
 ├── fixtures/                          # Golden parity fixtures & design-space tables
-├── pipeline/                          # Core Rust crate (163 modules)
+├── pipeline/                          # Core Rust crate (consolidated domain modules)
 │   ├── lib.rs                         # Library root
 │   ├── orchestrator.rs                # Binary CLI entrypoint (`hydrogen`)
 │   ├── utils.rs                       # Constants, Arrhenius/TST/BEP/CHE ORR helpers
 │   ├── data_models/                   # Typed Serde cross-stage schemas
-│   ├── search/                        # 25.3B O(1) indexed space, scope, sharded & branch search
-│   ├── screening/                     # Structure builders, ONNX MLIP, relaxation, NEB, screeners
-│   ├── validation/                    # QE pw.x/neb.x, CUDA-Q VQE FFI, Pauli Hamiltonians, benchmarks
-│   ├── reactors/                      # Cantera 3.2 C++ FFI, YAML mechanisms, PFR/PBR/Fluidized/MMBCR
-│   ├── simulation/                    # OpenFOAM/MOOSE case decks, external runner, numerics contracts
+│   ├── search/                        # 25.3B O(1) indexed space, scope, sharded & diversified branch search
+│   ├── screening/                     # Structure builders, ONNX MLIP, FIRE NEB, `surface_screening.rs`, `selection_and_optimization.rs`
+│   ├── validation/                    # QE pw.x/neb.x, CUDA-Q VQE FFI, `reference_benchmarks.rs`, `workflow_validators.rs`
+│   ├── reactors/                      # Cantera 3.2 C++ FFI, YAML mechanisms, PFR/PBR/Fluidized/MMBCR, `sweeps/runner.rs`
+│   ├── simulation/                    # OpenFOAM/MOOSE case decks, `external_runner.rs`, numerics contracts
 │   ├── transport/                     # Transport closures & surrogates
 │   ├── electrochemistry/              # NTEC mechanics, Butler–Volmer, native models
 │   ├── fuel_cell/                     # PEMFC polarization, poisoning, 400-cell stack
-│   ├── campaigns/ & economics/        # Campaign scheduling, LCOH, LCOE
-│   ├── stages/                        # 6-phase orchestrator & stage boundaries
-│   └── evidence/                      # Readiness, scorecard, DOI dataset audit, reports
-└── tests/                             # 19 integration suites (42 integration + 20 unit w/ mlip-ort = 62 tests)
+│   ├── campaigns/ & economics/        # `campaign_runner.rs`, element- & reactor-aware LCOH/LCOE TEA
+│   ├── stages/                        # 6-phase orchestrator & `stage_helpers.rs`
+│   └── evidence/                      # Readiness, scorecard, `campaign_audit.rs`, `benchmarks_and_crosschecks.rs`
+└── tests/                             # 19 integration suites + 24 unit tests (`mlip-ort`)
 ```
 
 ---
