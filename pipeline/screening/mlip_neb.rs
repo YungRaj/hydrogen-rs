@@ -125,10 +125,10 @@ pub fn run_mlip_neb_onnx(
                 if images[i].atoms[a].fixed {
                     continue;
                 }
-                let step = 0.05;
-                images[i].atoms[a].position[0] += (neb_forces[i][a][0] * step).clamp(-0.15, 0.15);
-                images[i].atoms[a].position[1] += (neb_forces[i][a][1] * step).clamp(-0.15, 0.15);
-                images[i].atoms[a].position[2] += (neb_forces[i][a][2] * step).clamp(-0.15, 0.15);
+                let step = 0.10;
+                images[i].atoms[a].position[0] += (neb_forces[i][a][0] * step).clamp(-0.20, 0.20);
+                images[i].atoms[a].position[1] += (neb_forces[i][a][1] * step).clamp(-0.20, 0.20);
+                images[i].atoms[a].position[2] += (neb_forces[i][a][2] * step).clamp(-0.20, 0.20);
             }
         }
     }

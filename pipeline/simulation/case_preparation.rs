@@ -24,8 +24,43 @@ pub fn prepare_openfoam_fluidized_case(
 ) -> std::io::Result<PathBuf> {
     let sys_dir = case_dir.join("system");
     let const_dir = case_dir.join("constant");
+    let zero_dir = case_dir.join("0");
     std::fs::create_dir_all(&sys_dir)?;
     std::fs::create_dir_all(&const_dir)?;
+    std::fs::create_dir_all(&zero_dir)?;
+
+    std::fs::write(
+        sys_dir.join("blockMeshDict"),
+        "FoamFile { version 2.0; format ascii; class dictionary; object blockMeshDict; }\n\
+         scale 1;\nvertices ((0 0 0) (0.1 0 0) (0.1 0.1 0) (0 0.1 0) (0 0 1) (0.1 0 1) (0.1 0.1 1) (0 0.1 1));\n\
+         blocks (hex (0 1 2 3 4 5 6 7) (1 1 20) simpleGrading (1 1 1));\n\
+         boundary ((inlet { type patch; faces ((0 3 2 1)); }) (outlet { type patch; faces ((4 5 6 7)); }) \
+         (walls { type wall; faces ((0 1 5 4) (1 2 6 5) (2 3 7 6) (3 0 4 7)); }));\n",
+    )?;
+    std::fs::write(
+        zero_dir.join("p"),
+        format!(
+            "FoamFile {{ version 2.0; format ascii; class volScalarField; object p; }}\n\
+             dimensions [1 -1 -2 0 0 0 0];\ninternalField uniform {pressure_pa:.1};\n\
+             boundaryField {{ inlet {{ type zeroGradient; }} outlet {{ type fixedValue; value uniform {pressure_pa:.1}; }} walls {{ type zeroGradient; }} }}\n"
+        ),
+    )?;
+    std::fs::write(
+        zero_dir.join("U"),
+        format!(
+            "FoamFile {{ version 2.0; format ascii; class volVectorField; object U; }}\n\
+             dimensions [0 1 -1 0 0 0 0];\ninternalField uniform (0 0 {u_g_m_s:.4});\n\
+             boundaryField {{ inlet {{ type fixedValue; value uniform (0 0 {u_g_m_s:.4}); }} outlet {{ type zeroGradient; }} walls {{ type noSlip; }} }}\n"
+        ),
+    )?;
+    std::fs::write(
+        zero_dir.join("T"),
+        format!(
+            "FoamFile {{ version 2.0; format ascii; class volScalarField; object T; }}\n\
+             dimensions [0 0 0 1 0 0 0];\ninternalField uniform {temperature_k:.2};\n\
+             boundaryField {{ inlet {{ type fixedValue; value uniform {temperature_k:.2}; }} outlet {{ type zeroGradient; }} walls {{ type zeroGradient; }} }}\n"
+        ),
+    )?;
 
     std::fs::write(
         sys_dir.join("controlDict"),

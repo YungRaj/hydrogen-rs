@@ -330,6 +330,7 @@ pub fn run_full_campaign(
     let mut mlip_summary: Option<(f64, f64, usize)> = None;
     let mut mlip_thermo: Option<AdsorptionThermochemistry> = None;
     let mut mlip_neb: Option<MlipNebSummary> = None;
+    let mut winner_thermos: Vec<Option<AdsorptionThermochemistry>> = vec![None; winners.len()];
     if let Some(p) = onnx_path {
         let relax_cfg = RelaxationConfig {
             max_steps: 3,
@@ -349,8 +350,9 @@ pub fn run_full_campaign(
                     w.objectives[1] = thermo.coking_index_ev.clamp(-1.5, 2.0);
                     w.objectives[2] = (thermo.de_h_ev.abs() * 0.5).clamp(0.0, 1.5);
                     if mlip_thermo.is_none() {
-                        mlip_thermo = Some(thermo);
+                        mlip_thermo = Some(thermo.clone());
                     }
+                    winner_thermos[idx] = Some(thermo);
                 } else {
                     let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
                     w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
@@ -358,7 +360,7 @@ pub fn run_full_campaign(
                 if idx == 0 {
                     let (init_st, final_st) = build_ch_dissociation_endpoints(&rel.structure);
                     if let Ok(neb) =
-                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 4, 0.15, "eSen-MD-Direct")
+                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 12, 0.25, "eSen-MD-Direct")
                     {
                         if neb.converged
                             && neb.forward_barrier_ev > 0.05
@@ -671,7 +673,71 @@ pub fn run_full_campaign(
     if let Some(parent) = report_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&report_path, render_markdown_report(&sample_summary))?;
+    let mut md_report = render_markdown_report(&sample_summary);
+    md_report.push_str("\n## Cross-Class Catalyst Leaderboard\n\n");
+    md_report.push_str(
+        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Base LCOH ($/kg H2) |\n\
+         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+    );
+    let mut leaderboard_rows = Vec::with_capacity(winners.len());
+    let eq_conv_ref = sample_summary.equilibrium_conversion;
+    for (rank, w) in winners.iter().enumerate() {
+        let elems = candidate_at(w.global_index)
+            .map(|g| extract_genome_elements(&g))
+            .unwrap_or_default();
+        let comp = if elems.is_empty() {
+            "C-N".to_owned()
+        } else {
+            elems.join("-")
+        };
+        let thermo = winner_thermos.get(rank).and_then(|t| t.as_ref());
+        let de_c = thermo.map(|t| t.de_c_ev);
+        let de_h = thermo.map(|t| t.de_h_ev);
+        let coking = thermo.map(|t| t.coking_index_ev).unwrap_or(w.objectives[1]);
+        let host_melt = elems.first().and_then(|s| low_melting_host_k(s));
+        let life_h = estimate_catalyst_lifetime_hours(&w.material_class, coking, 1073.15, host_melt);
+        let conv_est = (eq_conv_ref * (-0.35 * (w.objectives[0] - 0.85).max(0.0)).exp()).clamp(0.05, 0.99);
+        let base_lcoh = estimate_scenario_range(
+            conv_est,
+            TEAOptions {
+                temperature_k: Some(1073.15),
+                catalyst_lifetime_h: Some(life_h),
+                ..Default::default()
+            },
+        )
+        .ok()
+        .and_then(|r| r.estimates.get("base").map(|e| e.h2_cost_usd_kg))
+        .unwrap_or(0.0);
+        let fmt_opt = |v: Option<f64>| v.map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
+        md_report.push_str(&format!(
+            "| {} | {} | {} | {} | {:.3} | {} | {} | {:.3} | {:.0} | ${:.3} |\n",
+            rank + 1,
+            w.material_class,
+            w.global_index,
+            comp,
+            w.objectives[0],
+            fmt_opt(de_c),
+            fmt_opt(de_h),
+            coking,
+            life_h,
+            base_lcoh
+        ));
+        leaderboard_rows.push(serde_json::json!({
+            "rank": rank + 1,
+            "material_class": w.material_class,
+            "global_index": w.global_index,
+            "composition": comp,
+            "e_act_ev": w.objectives[0],
+            "de_c_ev": de_c,
+            "de_h_ev": de_h,
+            "coking_index_ev": coking,
+            "lifetime_h": life_h,
+            "base_lcoh_usd_kg": base_lcoh,
+        }));
+    }
+    let leaderboard_path = results_root.join("evidence").join("cross_class_leaderboard.json");
+    write_atomic_json(&leaderboard_path, &leaderboard_rows)?;
+    std::fs::write(&report_path, md_report)?;
     let eq_1073 = equilibrium_ch4_conversion_tp(1073.15, 101_325.0, 0.95).unwrap_or(0.89);
     let champ_e_act = winners.first().map(|w| w.objectives[0]).unwrap_or(0.89);
     let residuals_path = results_root.join("evidence").join("experimental_residuals.json");
