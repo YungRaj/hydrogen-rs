@@ -393,9 +393,13 @@ pub fn run_full_campaign(
                     w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
                 }
                 if idx < 3 {
-                    let (raw_init, raw_final) = build_ch_dissociation_endpoints(&rel.structure);
+                    let mut frozen_rel = rel.structure.clone();
+                    for a in &mut frozen_rel.atoms {
+                        a.fixed = true;
+                    }
+                    let (raw_init, raw_final) = build_ch_dissociation_endpoints(&frozen_rel);
                     let end_cfg = RelaxationConfig {
-                        max_steps: 2,
+                        max_steps: 12,
                         fmax_ev_a: 0.15,
                         ..RelaxationConfig::default()
                     };
@@ -406,7 +410,7 @@ pub fn run_full_campaign(
                         .map(|r| r.structure)
                         .unwrap_or(raw_final);
                     if let Ok(neb) =
-                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 20, 0.25, "eSen-MD-Direct")
+                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 50, 0.25, "eSen-MD-Direct")
                     {
                         if neb.converged
                             && neb.forward_barrier_ev > 0.05

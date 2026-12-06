@@ -341,6 +341,7 @@ fn run_remote_ci_and_campaign(
     ssh_key: &str,
     repo_root: &Path,
     features: &[&str],
+    production_14m: bool,
 ) -> Result<i32, String> {
     println!("[runpod-ci] Streaming hydrogen-rs snapshot to pod...");
     let files_out = Command::new("git")
@@ -452,13 +453,27 @@ if [ ! -x /opt/envs/qe-env/bin/pw.x ]; then
   micromamba create -y -p /opt/envs/qe-env -c conda-forge qe
 fi
 mkdir -p /opt/qe_pseudos
-for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF; do
+for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF Ti.pbe-spn-kjpaw_psl.1.0.0.UPF Al.pbe-n-kjpaw_psl.1.0.0.UPF V.pbe-spnl-kjpaw_psl.1.0.0.UPF Cr.pbe-spn-kjpaw_psl.1.0.0.UPF Ag.pbe-n-kjpaw_psl.1.0.0.UPF Sn.pbe-dn-kjpaw_psl.1.0.0.UPF Y.pbe-spn-kjpaw_psl.1.0.0.UPF N.pbe-n-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF Pd.pbe-n-kjpaw_psl.1.0.0.UPF Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Hf.pbe-spn-kjpaw_psl.1.0.0.UPF Mn.pbe-spn-kjpaw_psl.0.3.1.UPF Sc.pbe-spn-kjpaw_psl.1.0.0.UPF; do
   if [ ! -f "/opt/qe_pseudos/$upf" ]; then
-    curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "/opt/qe_pseudos/$upf" || true
+    curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "/opt/qe_pseudos/$upf" || rm -f "/opt/qe_pseudos/$upf"
   fi
 done
 "#,
     );
+
+    let (dft_max, dft_fast_ci, campaign_args) = if production_14m {
+        (
+            "5",
+            "0",
+            "--campaign full_14class --results-dir /workspace/hydrogen-rs/results --samples-per-class 100000 --top-k 14",
+        )
+    } else {
+        (
+            "1",
+            "1",
+            "--campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10",
+        )
+    };
 
     let remote_script = format!(
         r#"set -euo pipefail
@@ -484,8 +499,8 @@ export QE_KPOINTS="1 1 1"
 export QE_NSPIN="1"
 export QE_CONV_THR="1.0e-3"
 export QE_MIXING_BETA="0.5"
-export HYDROGEN_DFT_MAX_STRUCTURES="1"
-export HYDROGEN_DFT_FAST_CI="1"
+export HYDROGEN_DFT_MAX_STRUCTURES="{dft_max}"
+export HYDROGEN_DFT_FAST_CI="{dft_fast_ci}"
 export OMP_NUM_THREADS=4
 if ! command -v multiphaseEulerFoam >/dev/null 2>&1; then
   curl -fsSL https://dl.openfoam.com/add-debian-repo.sh | bash >/dev/null 2>&1 || true
@@ -496,7 +511,7 @@ source /usr/lib/openfoam/openfoam2406/etc/bashrc 2>/dev/null || true
 set -u
 echo "[pod] Solver binaries: pw.x=$(command -v pw.x || echo missing) multiphaseEulerFoam=$(command -v multiphaseEulerFoam || echo missing)"
 echo "[pod] Running 6-phase production campaign..."
-./target/release/hydrogen --campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10
+./target/release/hydrogen {campaign_args}
 echo "[pod] === Generated results/ summary ==="
 ls -lh /workspace/hydrogen-rs/results/ /workspace/hydrogen-rs/results/evidence/ /workspace/hydrogen-rs/results/fuel_cell/ /workspace/hydrogen-rs/results/reports/ /workspace/hydrogen-rs/results/screening/
 cat /workspace/hydrogen-rs/results/pipeline_state.json
@@ -681,6 +696,7 @@ fn main() {
     let mut include_cantera = false;
     let mut include_cudaq = false;
     let mut include_mlip = false;
+    let mut production_14m = false;
     let mut bench_vs_python: Option<String> = None;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
     let mut ssh_key = default_ssh_key();
@@ -692,6 +708,7 @@ fn main() {
             "--include-cantera" => include_cantera = true,
             "--include-cudaq" => include_cudaq = true,
             "--include-mlip" => include_mlip = true,
+            "--production-14m" => production_14m = true,
             "--bench-vs-python" => {
                 if let Some(v) = args.next() {
                     bench_vs_python = Some(v);
@@ -709,7 +726,7 @@ fn main() {
             }
             "--help" | "-h" => {
                 println!(
-                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--max-cost-per-hr USD] [--ssh-key PATH]"
+                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--production-14m] [--max-cost-per-hr USD] [--ssh-key PATH]"
                 );
                 return;
             }
@@ -756,7 +773,39 @@ fn main() {
         }
     };
 
-    let result = run_remote_ci_and_campaign(&ip, port, &ssh_key, repo_root, &features);
+    let result = run_remote_ci_and_campaign(
+        &ip,
+        port,
+        &ssh_key,
+        repo_root,
+        &features,
+        production_14m,
+    );
+    if matches!(result, Ok(0)) && production_14m {
+        let local_out = repo_root.join("results_pod_14m");
+        let _ = std::fs::remove_dir_all(&local_out);
+        println!("[runpod-ci] Downloading results_pod_14m from pod...");
+        let scp_status = Command::new("scp")
+            .args([
+                "-r",
+                "-o",
+                "StrictHostKeyChecking=no",
+                "-o",
+                "UserKnownHostsFile=/dev/null",
+                "-o",
+                "LogLevel=ERROR",
+                "-P",
+                &port.to_string(),
+                "-i",
+                &ssh_key,
+                &format!("root@{ip}:/workspace/hydrogen-rs/results"),
+                &local_out.display().to_string(),
+            ])
+            .status();
+        if let Err(e) = scp_status {
+            eprintln!("[runpod-ci] scp download warning: {e}");
+        }
+    }
     if matches!(result, Ok(0)) {
         if let Some(py_dir) = bench_vs_python.as_deref() {
             if let Err(err) = run_remote_bench_vs_python(&ip, port, &ssh_key, Path::new(py_dir)) {
