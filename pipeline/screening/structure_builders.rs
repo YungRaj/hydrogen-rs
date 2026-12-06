@@ -321,6 +321,60 @@ pub fn build_gas_molecule(formula: &str, box_a: f64) -> Structure {
     }
 }
 
+/// Build initial (`CH4*` physisorbed) and final (`CH3* + H*` dissociated) structures for C–H NEB.
+pub fn build_ch_dissociation_endpoints(slab: &Structure) -> (Structure, Structure) {
+    let site = slab
+        .atoms
+        .iter()
+        .filter(|a| !matches!(a.symbol.as_str(), "C" | "N" | "H" | "O"))
+        .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+        .or_else(|| {
+            slab.atoms
+                .iter()
+                .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+        })
+        .map(|a| a.position)
+        .unwrap_or([0.0, 0.0, 0.0]);
+
+    let mut initial = slab.clone();
+    let mut final_st = slab.clone();
+
+    let (sx, sy, sz) = (site[0], site[1], site[2]);
+    // Physisorbed CH4 above site
+    let init_ch4 = [
+        ("C", [sx, sy, sz + 2.65]),
+        ("H", [sx, sy, sz + 1.56]),
+        ("H", [sx + 1.03, sy, sz + 3.01]),
+        ("H", [sx - 0.51, sy + 0.89, sz + 3.01]),
+        ("H", [sx - 0.51, sy - 0.89, sz + 3.01]),
+    ];
+    // Dissociated CH3* + H* on adjacent site
+    let final_ch3_h = [
+        ("C", [sx, sy, sz + 1.95]),
+        ("H", [sx + 1.45, sy, sz + 1.55]),
+        ("H", [sx + 1.03, sy, sz + 2.31]),
+        ("H", [sx - 0.51, sy + 0.89, sz + 2.31]),
+        ("H", [sx - 0.51, sy - 0.89, sz + 2.31]),
+    ];
+    for (sym, pos) in init_ch4 {
+        initial.atoms.push(Atom {
+            symbol: sym.to_owned(),
+            position: pos,
+            fixed: false,
+            magmom: 0.0,
+        });
+    }
+    for (sym, pos) in final_ch3_h {
+        final_st.atoms.push(Atom {
+            symbol: sym.to_owned(),
+            position: pos,
+            fixed: false,
+            magmom: 0.0,
+        });
+    }
+    (initial, final_st)
+}
+
 impl Structure {
     /// Format as extended XYZ string.
     pub fn to_xyz(&self) -> String {

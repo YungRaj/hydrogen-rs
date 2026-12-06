@@ -29,10 +29,12 @@ use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode
 use crate::screening::esen_ort::{
     evaluate_adsorption_thermochemistry_onnx, evaluate_esen_onnx, AdsorptionThermochemistry,
 };
+use crate::screening::mlip_neb::{run_mlip_neb_onnx, MlipNebSummary};
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
 use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
 use crate::screening::structure_builders::{
-    build_fcc111_slab, build_hea_slab, build_sac_graphene, lattice_constant_a, Structure,
+    build_ch_dissociation_endpoints, build_fcc111_slab, build_hea_slab, build_sac_graphene,
+    lattice_constant_a, Structure,
 };
 use crate::search::exhaustive_search::ScoredCandidate;
 use crate::search::indexed_space::candidate_at;
@@ -42,7 +44,7 @@ use crate::search::scope::{
 };
 use crate::simulation::executables::resolve_executable;
 use crate::stages::candidate_io::save_candidates;
-use crate::stages::dft::run_dft_stage;
+use crate::stages::dft::run_dft_stage_with_energies;
 use crate::stages::discovery::run_discovery_stage;
 use crate::stages::fuel_cell::run_fuel_cell_stage_for_class;
 use crate::stages::reactor_batch::run_reactor_batch_stage;
@@ -322,12 +324,13 @@ pub fn run_full_campaign(
         .or_else(|| default_onnx.is_file().then_some(default_onnx));
     let mut mlip_summary: Option<(f64, f64, usize)> = None;
     let mut mlip_thermo: Option<AdsorptionThermochemistry> = None;
+    let mut mlip_neb: Option<MlipNebSummary> = None;
     if let Some(p) = onnx_path {
         let relax_cfg = RelaxationConfig {
             max_steps: 3,
             ..RelaxationConfig::default()
         };
-        for w in &mut winners {
+        for (idx, w) in winners.iter_mut().enumerate() {
             let slab = build_candidate_structure(w);
             let n_atoms = slab.atoms.len().max(1) as f64;
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
@@ -346,6 +349,17 @@ pub fn run_full_campaign(
                 } else {
                     let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
                     w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
+                }
+                if idx == 0 {
+                    let (init_st, final_st) = build_ch_dissociation_endpoints(&rel.structure);
+                    if let Ok(neb) =
+                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 4, 0.15, "eSen-MD-Direct")
+                    {
+                        if neb.forward_barrier_ev > 0.05 && neb.forward_barrier_ev < 4.5 {
+                            w.objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
+                        }
+                        mlip_neb = Some(neb);
+                    }
                 }
                 if mlip_summary.is_none() {
                     mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
@@ -377,6 +391,20 @@ pub fn run_full_campaign(
         phase1_map.insert(
             "mlip_e_act_bep_ev".to_owned(),
             serde_json::json!(thermo.e_act_bep_ev),
+        );
+    }
+    if let Some(neb) = mlip_neb {
+        phase1_map.insert(
+            "mlip_neb_forward_barrier_ev".to_owned(),
+            serde_json::json!(neb.forward_barrier_ev),
+        );
+        phase1_map.insert(
+            "mlip_neb_reverse_barrier_ev".to_owned(),
+            serde_json::json!(neb.reverse_barrier_ev),
+        );
+        phase1_map.insert(
+            "mlip_neb_converged".to_owned(),
+            serde_json::json!(neb.converged),
         );
     }
     phase1_map.insert("elapsed_s".to_owned(), serde_json::json!(t1.elapsed().as_secs_f64()));
@@ -448,23 +476,33 @@ pub fn run_full_campaign(
         };
         built_slabs.push((cid, slab));
     }
-    let dft_state = if let Some(pw_exe) = resolve_executable("pw.x", Some("QE_PW_EXECUTABLE"), Some("cp2k-env")) {
+    let (dft_state, dft_energies) = if let Some(pw_exe) =
+        resolve_executable("pw.x", Some("QE_PW_EXECUTABLE"), Some("cp2k-env"))
+    {
         let refs: Vec<(&str, &crate::screening::structure_builders::Structure)> =
             built_slabs.iter().map(|(id, st)| (id.as_str(), st)).collect();
-        run_dft_stage(
+        run_dft_stage_with_energies(
             &pw_exe.display().to_string(),
             &results_root.join("dft"),
             &refs,
         )
     } else {
-        crate::data_models::stages::DFTState {
-            n_validated: 0,
-            n_converged: 0,
-            n_failed: 0,
-        }
+        (
+            crate::data_models::stages::DFTState {
+                n_validated: 0,
+                n_converged: 0,
+                n_failed: 0,
+            },
+            Vec::new(),
+        )
     };
     let mut phase3_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&dft_state)?)?;
+    if let Some((ref cid, e_ev)) = dft_energies.first() {
+        phase3_map.insert("dft_calibrated".to_owned(), serde_json::json!(true));
+        phase3_map.insert("dft_champion_id".to_owned(), serde_json::json!(cid));
+        phase3_map.insert("dft_champion_energy_ev".to_owned(), serde_json::json!(e_ev));
+    }
     phase3_map.insert("elapsed_s".to_owned(), serde_json::json!(t3.elapsed().as_secs_f64()));
 
     // Phase 4: VQE (invokes CUDA-Q + cuQuantum when compiled with `--features cudaq-ffi`)
@@ -508,18 +546,39 @@ pub fn run_full_campaign(
         serde_json::from_value(serde_json::to_value(&fc_state)?)?;
     phase5_map.insert("elapsed_s".to_owned(), serde_json::json!(t5.elapsed().as_secs_f64()));
 
-    // Coupled Multipathway Scorecard
+    // Coupled Multipathway Scorecard (with post-DFT TEA calibration when `pw.x` converged)
+    let has_dft_cal = !dft_energies.is_empty();
+    let champ_lifetime_h = winners.first().map(|w| {
+        estimate_catalyst_lifetime_hours(&w.material_class, w.objectives[1], 1073.15, None)
+    });
     let best_of = |rows: &[crate::reactors::models::ReactorDispatchResult], rt: &str| {
         let best = rows
             .iter()
             .max_by(|a, b| a.ch4_conversion.total_cmp(&b.ch4_conversion))
             .unwrap();
+        let dft_tea = if has_dft_cal {
+            estimate_scenario_range(
+                best.ch4_conversion.clamp(0.01, 0.99),
+                TEAOptions {
+                    temperature_k: Some(best.temperature_k),
+                    solid_c_selectivity: best.solid_c_selectivity,
+                    h2_selectivity: best.h2_selectivity,
+                    specific_energy_kwh_kg_h2: best.specific_energy_kwh_kg_h2,
+                    compression_delta_p_bar: best.ergun_delta_p_bar.unwrap_or(0.0),
+                    catalyst_lifetime_h: champ_lifetime_h,
+                    ..Default::default()
+                },
+            )
+            .ok()
+        } else {
+            None
+        };
         CoupledReactorInput {
             feedstock: Some("CH4".to_owned()),
             reactor_type: Some(rt.to_owned()),
             champion_catalyst: Some(format!("{rt}:{champ_name}")),
             catalyst_name: None,
-            dft_calibrated_single_pass_ch4_conversion: None,
+            dft_calibrated_single_pass_ch4_conversion: has_dft_cal.then_some(best.ch4_conversion),
             single_pass_feedstock_conversion: Some(best.ch4_conversion),
             single_pass_ch4_conversion: Some(best.ch4_conversion),
             ch4_conversion: Some(best.ch4_conversion),
@@ -531,10 +590,16 @@ pub fn run_full_campaign(
             exit_x_c2h4: None,
             t_k: Some(best.temperature_k),
             specific_energy_kwh_kg_h2: best.specific_energy_kwh_kg_h2,
-            dft_calibrated_energy_input_kwh_kg_h2_base: None,
+            dft_calibrated_energy_input_kwh_kg_h2_base: dft_tea
+                .as_ref()
+                .and_then(|t| t.estimates.get("base").map(|e| e.energy_input_kwh_kg_h2)),
             ergun_delta_p_bar: best.ergun_delta_p_bar,
-            dft_calibrated_tea_base_h2_usd_kg: None,
-            dft_calibrated_tea_optimistic_h2_usd_kg: None,
+            dft_calibrated_tea_base_h2_usd_kg: dft_tea
+                .as_ref()
+                .and_then(|t| t.estimates.get("base").map(|e| e.h2_cost_usd_kg)),
+            dft_calibrated_tea_optimistic_h2_usd_kg: dft_tea
+                .as_ref()
+                .and_then(|t| t.estimates.get("optimistic").map(|e| e.h2_cost_usd_kg)),
         }
     };
     let scorecard = build_multipathway_scorecard(
