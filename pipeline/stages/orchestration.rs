@@ -14,9 +14,12 @@ use crate::electrochemistry::native_models::{
     CoupledElectrochemicalConditions, CoupledNtecConditions,
 };
 use crate::evidence::campaign_status::assess_campaign;
-use crate::evidence::multipathway_scorecard::{build_multipathway_scorecard, MultipathwayScorecard};
+use crate::evidence::multipathway_scorecard::{
+    build_multipathway_scorecard_with_options, MultipathwayScorecard,
+};
 use crate::evidence::readiness::build_readiness_report;
 use crate::evidence::report_generator::render_markdown_report;
+use crate::fuel_cell::pemfc::tafel_slope_by_class;
 use crate::fuel_cell::stack::{
     couple_reactor_to_pemfc_stack, CoupledReactorInput, CoupledReactorPEMFCResult,
     CouplingOptions,
@@ -702,14 +705,20 @@ pub fn run_full_campaign(
                 .and_then(|t| t.estimates.get("optimistic").map(|e| e.h2_cost_usd_kg)),
         }
     };
-    let scorecard = build_multipathway_scorecard(
+    let scorecard = build_multipathway_scorecard_with_options(
         &[
             best_of(&pfr_res, "PFR"),
             best_of(&pbr_res, "PBR"),
             best_of(&fl_res, "Fluidized"),
             best_of(&mm_res, "MMBCR"),
         ],
-        400,
+        CouplingOptions {
+            cathode_catalyst: &fc_cathode,
+            orr_overpotential_v: fc_eta,
+            orr_tafel_slope_mv_dec: tafel_slope_by_class(fc_class),
+            n_cells: 400,
+            ..Default::default()
+        },
     )?;
     write_atomic_json(
         &results_root
