@@ -8,7 +8,10 @@ pub mod equilibrium;
 pub mod feedstocks;
 pub mod fluidized_bed;
 pub mod mechanism_yaml;
-pub mod mechanisms;
+/// Gas-only and catalytic surface mechanism generation helpers (re-exported from [`mechanism_yaml`]).
+pub mod mechanisms {
+    pub use super::mechanism_yaml::write_gas_only_mechanism;
+}
 pub mod mmbcr;
 pub mod modes;
 pub mod models;

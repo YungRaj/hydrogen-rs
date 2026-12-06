@@ -147,3 +147,10 @@ pub fn write_surface_mechanism_yaml(
         render_surface_mechanism_yaml(catalyst_name, e_act_ev, de_h_ev, de_c_ev),
     )
 }
+
+/// Write an uncatalyzed gas-only `gas_only.yaml` mechanism into `dir` and return its path.
+pub fn write_gas_only_mechanism(dir: &Path) -> std::io::Result<std::path::PathBuf> {
+    let path = dir.join("gas_only.yaml");
+    write_surface_mechanism_yaml(&path, "gas_only", 3.68, 0.0, 0.0)?;
+    Ok(path)
+}

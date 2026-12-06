@@ -97,3 +97,30 @@ pub fn run_external_solver(
         ok,
     ))
 }
+
+/// Build a default [`crate::data_models::quantum::SolverExecution`] descriptor clamped to at least 1 MPI rank and 1 OpenMP thread.
+pub fn default_solver_execution(
+    mpi_ranks: usize,
+    omp_threads: usize,
+) -> crate::data_models::quantum::SolverExecution {
+    crate::data_models::quantum::SolverExecution {
+        mpi_ranks: mpi_ranks.max(1),
+        omp_threads: omp_threads.max(1),
+        kpoint_pools: 1,
+        image_groups: 1,
+        require_gpu: true,
+    }
+}
+
+/// Compute the lowercase hexadecimal SHA-256 digest of `bytes`.
+pub fn sha256(bytes: &[u8]) -> String {
+    crate::io::hashing::bytes_sha256(bytes)
+}
+
+/// Verify that `residual_relative` is finite and within positive `tolerance_relative`.
+pub fn validate_coupling_state(residual_relative: f64, tolerance_relative: f64) -> bool {
+    residual_relative.is_finite()
+        && tolerance_relative.is_finite()
+        && tolerance_relative > 0.0
+        && residual_relative <= tolerance_relative
+}
