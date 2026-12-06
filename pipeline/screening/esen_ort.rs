@@ -139,20 +139,53 @@ pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
 
         use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
         let relax_ads_cfg = RelaxationConfig {
-            max_steps: 3,
+            max_steps: 6,
             fmax_ev_a: 0.10,
             ..RelaxationConfig::default()
         };
         let e_slab = evaluate_esen_onnx(onnx_path, slab, model_name)?.total_energy_ev;
-        let slab_c_top = add_adsorbate_on_top(slab, "C", 1.75);
-        // Also probe 3-fold hollow site shifted laterally by ~1.35 A, 0.78 A at z + 1.35 A
+
+        // Freeze substrate atoms during adsorbate relaxation so E(slab+ads) - E(slab)
+        // measures pure adsorbate binding without substrate reconstruction drift.
+        let mut frozen_slab = slab.clone();
+        for atom in &mut frozen_slab.atoms {
+            atom.fixed = true;
+        }
+        let ensure_clearance = |st: &mut Structure, min_dist_a: f64| {
+            let n = st.atoms.len();
+            if n < 2 {
+                return;
+            }
+            let ads_pos = st.atoms[n - 1].position;
+            let mut dz = 0.0_f64;
+            for a in &st.atoms[..n - 1] {
+                let dx = ads_pos[0] - a.position[0];
+                let dy = ads_pos[1] - a.position[1];
+                let dxy2 = dx * dx + dy * dy;
+                if dxy2 < min_dist_a * min_dist_a {
+                    let req_z = a.position[2] + (min_dist_a * min_dist_a - dxy2).sqrt();
+                    if req_z > ads_pos[2] + dz {
+                        dz = req_z - ads_pos[2];
+                    }
+                }
+            }
+            if dz > 0.0 {
+                st.atoms[n - 1].position[2] += dz;
+            }
+        };
+
+        let mut slab_c_top = add_adsorbate_on_top(&frozen_slab, "C", 1.80);
+        ensure_clearance(&mut slab_c_top, 1.55);
+        // Also probe 3-fold hollow site shifted laterally by ~1.35 A, 0.78 A at z - 0.35 A
         let mut slab_c_hollow = slab_c_top.clone();
         if let Some(c_atom) = slab_c_hollow.atoms.last_mut() {
             c_atom.position[0] += 1.35;
             c_atom.position[1] += 0.78;
-            c_atom.position[2] -= 0.40;
+            c_atom.position[2] -= 0.35;
         }
-        let slab_h = add_adsorbate_on_top(slab, "H", 1.50);
+        ensure_clearance(&mut slab_c_hollow, 1.55);
+        let mut slab_h = add_adsorbate_on_top(&frozen_slab, "H", 1.55);
+        ensure_clearance(&mut slab_h, 1.25);
         let e_c_top = relax_structure_onnx(onnx_path, &slab_c_top, model_name, &relax_ads_cfg)
             .map(|r| r.final_energy_ev)
             .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_c_top, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));

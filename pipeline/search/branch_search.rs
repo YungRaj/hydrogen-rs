@@ -17,7 +17,7 @@ pub fn run_branch_search(
     for &cls in ALL_MATERIAL_CLASSES {
         let size = class_size(cls).unwrap();
         let stop = offset + size.min(samples_per_class);
-        let summary = sweep_shard_parallel(offset, stop, top_k.max(4))?;
+        let summary = sweep_shard_parallel(offset, stop, (top_k * 4).max(32))?;
         if !summary.top_candidates.is_empty() {
             let mut rows = summary.top_candidates;
             rows.sort_by(|a, b| {
@@ -58,7 +58,7 @@ pub fn run_branch_search(
         }
     }
 
-    // Pass 2: fill any remaining slots up to top_k by global Pareto rank & E_act
+    // Pass 2: fill any remaining slots up to top_k with distinct (class, composition) pairs
     if selected.len() < top_k {
         let mut pool: Vec<ScoredCandidate> = per_class.into_iter().flatten().collect();
         pool.sort_by(|a, b| {
@@ -66,6 +66,19 @@ pub fn run_branch_search(
                 .cmp(&b.pareto_rank)
                 .then_with(|| a.objectives[0].total_cmp(&b.objectives[0]))
         });
+        for c in &pool {
+            if selected.len() >= top_k {
+                break;
+            }
+            let elems = candidate_at(c.global_index)
+                .map(|g| extract_genome_elements(&g))
+                .unwrap_or_default();
+            let comp_key = (c.material_class.clone(), elems);
+            if seen_compositions.insert(comp_key) && seen_indices.insert(c.global_index) {
+                selected.push(c.clone());
+            }
+        }
+        // Fallback only if fewer than top_k distinct compositions exist (e.g. tiny unit-test sweeps)
         for c in pool {
             if selected.len() >= top_k {
                 break;

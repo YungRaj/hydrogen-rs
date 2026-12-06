@@ -362,13 +362,18 @@ pub fn run_full_campaign(
     let mut mlip_neb: Option<MlipNebSummary> = None;
     let mut winner_thermos: Vec<Option<AdsorptionThermochemistry>> = vec![None; winners.len()];
     if let Some(p) = onnx_path {
-        let relax_cfg = RelaxationConfig {
-            max_steps: 3,
-            ..RelaxationConfig::default()
-        };
         for (idx, w) in winners.iter_mut().enumerate() {
             let slab = build_candidate_structure(w);
             let n_atoms = slab.atoms.len().max(1) as f64;
+            let is_complex_slab = matches!(
+                w.material_class.as_str(),
+                "Perovskite" | "Spinel" | "MAXPhase" | "MXene" | "MoltenMetal"
+            );
+            let relax_cfg = RelaxationConfig {
+                max_steps: if is_complex_slab { 15 } else { 3 },
+                fmax_ev_a: if is_complex_slab { 0.15 } else { 0.05 },
+                ..RelaxationConfig::default()
+            };
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
                 if let Ok(thermo) = evaluate_adsorption_thermochemistry_onnx(
                     p,
