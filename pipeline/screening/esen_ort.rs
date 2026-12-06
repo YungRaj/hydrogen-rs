@@ -67,16 +67,41 @@ pub struct AdsorptionThermochemistry {
     pub de_h_ev: f64,
     /// Slab coking susceptibility index `ΔE_C - 2*ΔE_H` `[eV]`.
     pub coking_index_ev: f64,
+    /// Operating temperature `[K]` used for `ΔG(T)` ZPE + entropy corrections.
+    pub temperature_k: f64,
+    /// Operating-temperature carbon adsorption free energy `ΔG_C(T) = ΔE_C + ΔZPE - TΔS` `[eV]`.
+    pub dg_c_ev: f64,
+    /// Operating-temperature hydrogen adsorption free energy `ΔG_H(T) = ΔE_H + ΔZPE - TΔS` `[eV]`.
+    pub dg_h_ev: f64,
+    /// Free-energy coking susceptibility index `ΔG_C(T) - 2*ΔG_H(T)` `[eV]`.
+    pub dg_coking_index_ev: f64,
     /// Class-aware BEP C–H activation barrier `[eV]`.
     pub e_act_bep_ev: f64,
 }
 
-/// Evaluate `ΔE_C`, `ΔE_H`, coking index, and BEP activation barrier via the ONNX MLIP model.
+/// Evaluate `ΔE_C`, `ΔE_H`, `ΔG(T)` (at `1073.15 K`), coking index, and BEP activation barrier.
 pub fn evaluate_adsorption_thermochemistry_onnx(
     onnx_path: &Path,
     slab: &Structure,
     material_class: &str,
     model_name: &str,
+) -> Result<AdsorptionThermochemistry, MlipError> {
+    evaluate_adsorption_thermochemistry_onnx_at_temp(
+        onnx_path,
+        slab,
+        material_class,
+        model_name,
+        1073.15,
+    )
+}
+
+/// Evaluate `ΔE_C`, `ΔE_H`, `ΔG(T)` at `temperature_k` `[K]`, coking index, and BEP activation barrier.
+pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
+    onnx_path: &Path,
+    slab: &Structure,
+    material_class: &str,
+    model_name: &str,
+    temperature_k: f64,
 ) -> Result<AdsorptionThermochemistry, MlipError> {
     if !onnx_path.is_file() {
         return Err(MlipError::CheckpointNotFound(onnx_path.display().to_string()));
@@ -144,6 +169,14 @@ pub fn evaluate_adsorption_thermochemistry_onnx(
         let de_c_ev = e_slab_c - e_slab - e_c_ref;
         let de_h_ev = e_slab_h - e_slab - e_h_ref;
         let coking_index_ev = de_c_ev - 2.0 * de_h_ev;
+        let t_op = temperature_k.max(298.15);
+        // Harmonic ZPE + gas-phase translational/rotational entropy corrections:
+        // ΔZPE_H = ZPE(H*) - 0.5*ZPE(H2) ≈ +0.030 eV; -TΔS_H ≈ +0.00068*T (0.5*S_H2 loss)
+        // ΔZPE_C = ZPE(C*) - ZPE(graphene) ≈ -0.085 eV; -TΔS_C ≈ -0.00005*T
+        let dg_h_ev = de_h_ev + 0.030 + 0.00068 * t_op;
+        let dg_c_ev = de_c_ev - 0.085 - 0.00005 * t_op;
+        let dg_coking_index_ev = dg_c_ev - 2.0 * dg_h_ev;
+
         // Scale C* -> CH3* reaction energy descriptor for CH4 -> CH3* + H* BEP correlation
         // (accounting for C* vs graphene reference ~ 3.5 eV)
         let delta_e_ch3_h = (0.25 * (de_c_ev - 3.5) + de_h_ev).clamp(-1.0, 1.0);
@@ -167,12 +200,16 @@ pub fn evaluate_adsorption_thermochemistry_onnx(
             de_c_ev,
             de_h_ev,
             coking_index_ev,
+            temperature_k: t_op,
+            dg_c_ev,
+            dg_h_ev,
+            dg_coking_index_ev,
             e_act_bep_ev,
         })
     }
     #[cfg(not(feature = "mlip-ort"))]
     {
-        let _ = (slab, material_class, model_name);
+        let _ = (slab, material_class, model_name, temperature_k);
         Err(MlipError::NotCompiledWithMlipOrt)
     }
 }

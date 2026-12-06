@@ -375,6 +375,242 @@ pub fn build_ch_dissociation_endpoints(slab: &Structure) -> (Structure, Structur
     (initial, final_st)
 }
 
+/// Build an `ABO3` `(001)` perovskite slab (alternating `AO` and `BO2` layers with oxygen anions).
+pub fn build_perovskite_001_slab(
+    a_site: &str,
+    b_site: &str,
+    b_dopant: Option<&str>,
+    vacuum_a: f64,
+) -> Structure {
+    let a_perov = 3.90_f64;
+    let nx = 2usize;
+    let ny = 2usize;
+    let nz = 2usize;
+    let mut atoms = Vec::new();
+    let mut doped = false;
+    for iz in 0..nz {
+        let z_ao = (iz as f64) * a_perov;
+        let z_bo2 = z_ao + 0.5 * a_perov;
+        for ix in 0..nx {
+            for iy in 0..ny {
+                let x0 = (ix as f64) * a_perov;
+                let y0 = (iy as f64) * a_perov;
+                // AO layer: A at corner, O at face center
+                atoms.push(Atom {
+                    symbol: a_site.to_owned(),
+                    position: [x0, y0, z_ao],
+                    fixed: iz == 0,
+                    magmom: default_magmom(a_site),
+                });
+                atoms.push(Atom {
+                    symbol: "O".to_owned(),
+                    position: [x0 + 0.5 * a_perov, y0 + 0.5 * a_perov, z_ao],
+                    fixed: iz == 0,
+                    magmom: 0.0,
+                });
+                // BO2 layer: B at body center, two O at edge centers
+                let b_sym = if iz == nz - 1 && !doped {
+                    if let Some(dop) = b_dopant {
+                        doped = true;
+                        dop
+                    } else {
+                        b_site
+                    }
+                } else {
+                    b_site
+                };
+                atoms.push(Atom {
+                    symbol: b_sym.to_owned(),
+                    position: [x0 + 0.5 * a_perov, y0 + 0.5 * a_perov, z_bo2],
+                    fixed: false,
+                    magmom: default_magmom(b_sym),
+                });
+                atoms.push(Atom {
+                    symbol: "O".to_owned(),
+                    position: [x0 + 0.5 * a_perov, y0, z_bo2],
+                    fixed: false,
+                    magmom: 0.0,
+                });
+                atoms.push(Atom {
+                    symbol: "O".to_owned(),
+                    position: [x0, y0 + 0.5 * a_perov, z_bo2],
+                    fixed: false,
+                    magmom: 0.0,
+                });
+            }
+        }
+    }
+    let total_z = (nz as f64 - 0.5) * a_perov + vacuum_a;
+    Structure {
+        atoms,
+        cell: [
+            [(nx as f64) * a_perov, 0.0, 0.0],
+            [0.0, (ny as f64) * a_perov, 0.0],
+            [0.0, 0.0, total_z],
+        ],
+        pbc: [true, true, false],
+    }
+}
+
+/// Build an `AB2O4` spinel oxide slab with tetrahedral `A`, octahedral `B`, and `O` sublattice.
+pub fn build_spinel_slab(
+    a_metal: &str,
+    b_metal: &str,
+    dopant: Option<&str>,
+    vacuum_a: f64,
+) -> Structure {
+    let a_lat = 4.04_f64;
+    let mut atoms = Vec::new();
+    let layers = 2usize;
+    let mut doped = false;
+    for iz in 0..layers {
+        let z0 = (iz as f64) * a_lat;
+        for ix in 0..2usize {
+            for iy in 0..2usize {
+                let x0 = (ix as f64) * (0.5 * a_lat * 1.414);
+                let y0 = (iy as f64) * (0.5 * a_lat * 1.414);
+                atoms.push(Atom {
+                    symbol: a_metal.to_owned(),
+                    position: [x0, y0, z0],
+                    fixed: iz == 0,
+                    magmom: default_magmom(a_metal),
+                });
+                let b_sym = if iz == layers - 1 && !doped {
+                    if let Some(d) = dopant {
+                        doped = true;
+                        d
+                    } else {
+                        b_metal
+                    }
+                } else {
+                    b_metal
+                };
+                atoms.push(Atom {
+                    symbol: b_sym.to_owned(),
+                    position: [x0 + 1.43, y0 + 1.43, z0 + 1.01],
+                    fixed: false,
+                    magmom: default_magmom(b_sym),
+                });
+                atoms.push(Atom {
+                    symbol: b_metal.to_owned(),
+                    position: [x0 + 1.43, y0, z0 + 2.02],
+                    fixed: false,
+                    magmom: default_magmom(b_metal),
+                });
+                for (ox, oy, oz) in [
+                    (0.71, 0.71, 0.50),
+                    (2.14, 0.71, 1.51),
+                    (0.71, 2.14, 1.51),
+                    (2.14, 2.14, 2.52),
+                ] {
+                    atoms.push(Atom {
+                        symbol: "O".to_owned(),
+                        position: [x0 + ox, y0 + oy, z0 + oz],
+                        fixed: iz == 0 && oz < 1.0,
+                        magmom: 0.0,
+                    });
+                }
+            }
+        }
+    }
+    let cell_xy = 2.0 * 0.5 * a_lat * 1.414;
+    let total_z = (layers as f64) * a_lat + vacuum_a;
+    Structure {
+        atoms,
+        cell: [[cell_xy, 0.0, 0.0], [0.0, cell_xy, 0.0], [0.0, 0.0, total_z]],
+        pbc: [true, true, false],
+    }
+}
+
+/// Build a layered hexagonal `M2AX` MAX-phase slab (`M-X-M-A` stacking).
+pub fn build_max_phase_slab(
+    m_elem: &str,
+    a_elem: &str,
+    x_elem: &str,
+    m_dopant: Option<&str>,
+    vacuum_a: f64,
+) -> Structure {
+    let a_hex = lattice_constant_a(m_elem).map(|(a, _)| a * 0.98).unwrap_or(3.05);
+    let v1 = [a_hex, 0.0, 0.0];
+    let v2 = [0.5 * a_hex, 0.5 * 3.0_f64.sqrt() * a_hex, 0.0];
+    let z_layers = [
+        (0.00, m_elem, true),
+        (1.15, x_elem, false),
+        (2.30, m_elem, false),
+        (4.10, a_elem, false),
+        (5.90, m_elem, false),
+    ];
+    let mut atoms = Vec::new();
+    let mut doped = false;
+    for &(z, sym, fixed) in &z_layers {
+        for ix in 0..2usize {
+            for iy in 0..2usize {
+                let actual_sym = if !fixed && sym == m_elem && z > 5.0 && !doped {
+                    if let Some(d) = m_dopant {
+                        doped = true;
+                        d
+                    } else {
+                        sym
+                    }
+                } else {
+                    sym
+                };
+                let shift = if sym == x_elem { 0.33 * a_hex } else { 0.0 };
+                let x = (ix as f64) * v1[0] + (iy as f64) * v2[0] + shift;
+                let y = (iy as f64) * v2[1] + shift;
+                atoms.push(Atom {
+                    symbol: actual_sym.to_owned(),
+                    position: [x, y, z],
+                    fixed,
+                    magmom: default_magmom(actual_sym),
+                });
+            }
+        }
+    }
+    Structure {
+        atoms,
+        cell: [
+            [2.0 * v1[0], 0.0, 0.0],
+            [2.0 * v2[0], 2.0 * v2[1], 0.0],
+            [0.0, 0.0, 5.90 + vacuum_a],
+        ],
+        pbc: [true, true, false],
+    }
+}
+
+/// Build a thermally expanded & disordered molten-metal slab (`~4%` liquid expansion, mobile surface).
+pub fn build_molten_metal_slab(
+    host: &str,
+    promoter: Option<&str>,
+    vacuum_a: f64,
+) -> Result<Structure, StructureError> {
+    let mut slab = build_fcc111_slab(host, 2, 2, 3, vacuum_a)?;
+    // Apply ~4% liquid-state volume expansion and deterministic thermal disorder
+    let expand = 1.04_f64;
+    for (idx, atom) in slab.atoms.iter_mut().enumerate() {
+        atom.fixed = false;
+        let jitter_x = (((idx * 37) % 11) as f64 - 5.0) * 0.03;
+        let jitter_y = (((idx * 53) % 11) as f64 - 5.0) * 0.03;
+        let jitter_z = (((idx * 71) % 9) as f64 - 4.0) * 0.025;
+        atom.position[0] = atom.position[0] * expand + jitter_x;
+        atom.position[1] = atom.position[1] * expand + jitter_y;
+        atom.position[2] = atom.position[2] * expand + jitter_z;
+    }
+    for row in &mut slab.cell {
+        row[0] *= expand;
+        row[1] *= expand;
+    }
+    if let Some(prom) = promoter {
+        if prom != host {
+            if let Some(last) = slab.atoms.last_mut() {
+                last.symbol = prom.to_owned();
+                last.magmom = default_magmom(prom);
+            }
+        }
+    }
+    Ok(slab)
+}
+
 impl Structure {
     /// Format as extended XYZ string.
     pub fn to_xyz(&self) -> String {

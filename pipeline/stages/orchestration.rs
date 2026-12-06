@@ -39,7 +39,8 @@ use crate::screening::objectives::element_descriptors;
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
 use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
 use crate::screening::structure_builders::{
-    build_ch_dissociation_endpoints, build_fcc111_slab, build_hea_slab, build_sac_graphene,
+    build_ch_dissociation_endpoints, build_fcc111_slab, build_hea_slab, build_max_phase_slab,
+    build_molten_metal_slab, build_perovskite_001_slab, build_sac_graphene, build_spinel_slab,
     lattice_constant_a, Structure,
 };
 use crate::search::design_space::ALL_MATERIAL_CLASSES;
@@ -217,16 +218,9 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
     match w.material_class.as_str() {
         "MoltenMetal" => {
             let host = metals.first().copied().unwrap_or("Sn");
-            let mut slab = build_fcc111_slab(host, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab("Sn", 2, 2, 3, 12.0).unwrap());
-            if let Some(&promoter) = metals.get(1) {
-                if promoter != host {
-                    if let Some(last) = slab.atoms.last_mut() {
-                        last.symbol = promoter.to_owned();
-                    }
-                }
-            }
-            slab
+            let promoter = metals.get(1).copied();
+            build_molten_metal_slab(host, promoter, 12.0)
+                .unwrap_or_else(|_| build_fcc111_slab("Sn", 2, 2, 3, 12.0).unwrap())
         }
         "SolidCatalyst" => {
             let active = metals.first().copied().unwrap_or("Pt");
@@ -267,9 +261,24 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
                 build_sac_graphene("N", 15.0)
             }
         }
-        "Perovskite" => build_multi_or_single(&metals, "La"),
+        "Perovskite" => {
+            let a_site = metals.first().copied().unwrap_or("La");
+            let b_site = metals.get(1).copied().unwrap_or("Co");
+            let b_dop = metals.get(2).copied();
+            build_perovskite_001_slab(a_site, b_site, b_dop, 12.0)
+        }
         "MetalHydride" => build_multi_or_single(&metals, "Mg"),
-        "MAXPhase" => build_multi_or_single(&metals, "Ti"),
+        "MAXPhase" => {
+            let m_elem = metals.first().copied().unwrap_or("Ti");
+            let a_elem = metals.get(1).copied().unwrap_or("Al");
+            let x_elem = tokens
+                .iter()
+                .map(String::as_str)
+                .find(|&t| matches!(t, "C" | "N"))
+                .unwrap_or("C");
+            let m_dop = metals.get(2).copied();
+            build_max_phase_slab(m_elem, a_elem, x_elem, m_dop, 12.0)
+        }
         "HEA" => {
             let hea_elems: Vec<&str> = if metals.len() >= 2 {
                 metals
@@ -279,8 +288,22 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
             build_hea_slab(&hea_elems, 2, 2, 3, 12.0)
                 .unwrap_or_else(|_| build_fcc111_slab("Fe", 2, 2, 3, 12.0).unwrap())
         }
-        "Spinel" => build_multi_or_single(&metals, "Co"),
-        "MXene" => build_multi_or_single(&metals, "Ti"),
+        "Spinel" => {
+            let a_metal = metals.first().copied().unwrap_or("Co");
+            let b_metal = metals.get(1).copied().unwrap_or("Al");
+            let dop = metals.get(2).copied();
+            build_spinel_slab(a_metal, b_metal, dop, 12.0)
+        }
+        "MXene" => {
+            let m_elem = metals.first().copied().unwrap_or("Ti");
+            let x_elem = tokens
+                .iter()
+                .map(String::as_str)
+                .find(|&t| matches!(t, "C" | "N"))
+                .unwrap_or("C");
+            let sac_metal = metals.get(1).copied();
+            build_max_phase_slab(m_elem, m_elem, x_elem, sac_metal, 12.0)
+        }
         "SAA" => {
             // SAA genome order: [class, trace_metal, host_metal, facet, loading_ppm]
             let host = metals.get(1).copied().or_else(|| metals.first().copied()).unwrap_or("Cu");
@@ -421,6 +444,12 @@ pub fn run_full_campaign(
         phase1_map.insert(
             "mlip_e_act_bep_ev".to_owned(),
             serde_json::json!(thermo.e_act_bep_ev),
+        );
+        phase1_map.insert("mlip_dg_c_1073k_ev".to_owned(), serde_json::json!(thermo.dg_c_ev));
+        phase1_map.insert("mlip_dg_h_1073k_ev".to_owned(), serde_json::json!(thermo.dg_h_ev));
+        phase1_map.insert(
+            "mlip_dg_coking_index_ev".to_owned(),
+            serde_json::json!(thermo.dg_coking_index_ev),
         );
     }
     if let Some(neb) = mlip_neb {
@@ -836,10 +865,12 @@ pub fn run_full_campaign(
             .as_ref()
             .and_then(|r| r.estimates.get("base").map(|e| e.h2_cost_usd_kg))
             .unwrap_or(0.0);
+        let cid_row = format!("{}_{}", w.material_class, w.global_index);
+        let dft_converged_for_row = dft_energies.iter().any(|(id, _)| id == &cid_row);
         let overbound = de_h.is_some_and(|h| h < -0.50);
         let lab_conf = (w.ood_confidence
             * if overbound { 0.70 } else { 1.0 }
-            * if has_dft_cal && rank == 0 { 1.0 } else { 0.90 })
+            * if dft_converged_for_row { 1.0 } else { 0.90 })
         .clamp(0.0, 1.0);
         let fmt_opt = |v: Option<f64>| v.map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
         md_report.push_str(&format!(
