@@ -119,29 +119,48 @@ pub fn evaluate_adsorption_thermochemistry_onnx(
             ..RelaxationConfig::default()
         };
         let e_slab = evaluate_esen_onnx(onnx_path, slab, model_name)?.total_energy_ev;
-        let slab_c = add_adsorbate_on_top(slab, "C", 1.75);
+        let slab_c_top = add_adsorbate_on_top(slab, "C", 1.75);
+        // Also probe 3-fold hollow site shifted laterally by ~1.35 A, 0.78 A at z + 1.35 A
+        let mut slab_c_hollow = slab_c_top.clone();
+        if let Some(c_atom) = slab_c_hollow.atoms.last_mut() {
+            c_atom.position[0] += 1.35;
+            c_atom.position[1] += 0.78;
+            c_atom.position[2] -= 0.40;
+        }
         let slab_h = add_adsorbate_on_top(slab, "H", 1.50);
-        let e_slab_c = relax_structure_onnx(onnx_path, &slab_c, model_name, &relax_ads_cfg)
+        let e_c_top = relax_structure_onnx(onnx_path, &slab_c_top, model_name, &relax_ads_cfg)
             .map(|r| r.final_energy_ev)
-            .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_c, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));
+            .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_c_top, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));
+        let e_c_hollow = relax_structure_onnx(onnx_path, &slab_c_hollow, model_name, &relax_ads_cfg)
+            .map(|r| r.final_energy_ev)
+            .unwrap_or(e_c_top);
+        let e_slab_c = e_c_top.min(e_c_hollow);
         let e_slab_h = relax_structure_onnx(onnx_path, &slab_h, model_name, &relax_ads_cfg)
             .map(|r| r.final_energy_ev)
             .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_h, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));
 
+        let e_c_ref = e_c_ref;
         let e_h_ref = 0.5 * e_h2;
         let de_c_ev = e_slab_c - e_slab - e_c_ref;
         let de_h_ev = e_slab_h - e_slab - e_h_ref;
         let coking_index_ev = de_c_ev - 2.0 * de_h_ev;
         // Scale C* -> CH3* reaction energy descriptor for CH4 -> CH3* + H* BEP correlation
-        // (accounting for 1-fold on-top C* vs 3-fold graphene C reference ~ 3.8 eV)
-        let delta_e_ch3_h = (0.25 * (de_c_ev - 3.8) + de_h_ev).clamp(-1.0, 1.0);
-        let e_act_bep_ev = bep_activation_energy(
+        // (accounting for C* vs graphene reference ~ 3.5 eV)
+        let delta_e_ch3_h = (0.25 * (de_c_ev - 3.5) + de_h_ev).clamp(-1.0, 1.0);
+        let raw_bep = bep_activation_energy(
             delta_e_ch3_h,
             0.87,
             0.75,
             Some(material_class),
             true,
         );
+        // Sabatier over-binding guard: overly strong H*/C* binding poisons turnover/desorption
+        let overbinding_penalty = if de_h_ev < -0.35 {
+            0.55 * (-0.35 - de_h_ev)
+        } else {
+            0.0
+        };
+        let e_act_bep_ev = (raw_bep.max(0.45) + overbinding_penalty).clamp(0.45, 2.55);
 
         Ok(AdsorptionThermochemistry {
             e_slab_ev: e_slab,

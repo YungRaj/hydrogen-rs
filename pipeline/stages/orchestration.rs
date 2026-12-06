@@ -35,17 +35,19 @@ use crate::screening::esen_ort::{
 };
 use crate::screening::fc_cathode_screener::screen_cathode_across_membranes;
 use crate::screening::mlip_neb::{run_mlip_neb_onnx, MlipNebSummary};
+use crate::screening::objectives::element_descriptors;
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
 use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
 use crate::screening::structure_builders::{
     build_ch_dissociation_endpoints, build_fcc111_slab, build_hea_slab, build_sac_graphene,
     lattice_constant_a, Structure,
 };
+use crate::search::design_space::ALL_MATERIAL_CLASSES;
 use crate::search::exhaustive_search::ScoredCandidate;
-use crate::search::indexed_space::candidate_at;
+use crate::search::indexed_space::{candidate_at, class_size};
 use crate::search::scope::{
-    low_melting_host_k, phase_stable_at_application_t, GenomeElement, ScopeResult,
-    APPLICATION_PYROLYSIS, DIRECT_PEMFC_CATHODE_CLASSES,
+    low_melting_host_k, pemfc_cathode_scope, phase_stable_at_application_t, GenomeElement,
+    ScopeResult, ScopeStatus, APPLICATION_PYROLYSIS,
 };
 use crate::simulation::case_preparation::{
     prepare_moose_ntec_case, prepare_openfoam_fluidized_case,
@@ -362,7 +364,7 @@ pub fn run_full_campaign(
                     let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
                     w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
                 }
-                if idx == 0 {
+                if idx < 3 {
                     let (raw_init, raw_final) = build_ch_dissociation_endpoints(&rel.structure);
                     let end_cfg = RelaxationConfig {
                         max_steps: 2,
@@ -384,7 +386,9 @@ pub fn run_full_campaign(
                         {
                             w.objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
                         }
-                        mlip_neb = Some(neb);
+                        if mlip_neb.is_none() {
+                            mlip_neb = Some(neb);
+                        }
                     }
                 }
                 if mlip_summary.is_none() {
@@ -584,22 +588,58 @@ pub fn run_full_campaign(
         serde_json::from_value(serde_json::to_value(&vqe_state)?)?;
     phase4_map.insert("elapsed_s".to_owned(), serde_json::json!(t4.elapsed().as_secs_f64()));
 
-    // Phase 5: Multi-Cathode & Multi-Membrane Fuel Cell & 400-Cell Stack Screening
+    // Phase 5: Dedicated PEMFC ORR Cathode Discovery & Multi-Membrane 400-Cell Stack Screening
     let t5 = Instant::now();
     let mut best_fc_cathode = "Pt_C_baseline".to_owned();
-    let mut best_fc_class = "SolidCatalyst";
+    let mut best_fc_comp = "Pt".to_owned();
+    let mut best_fc_class: &'static str = "SolidCatalyst";
     let mut best_fc_eta = 0.2583_f64;
     let mut best_fc_membrane = "Nafion_211".to_owned();
     let mut best_pemfc_res: Option<crate::fuel_cell::pemfc::PEMFCResult> = None;
     let mut n_cathodes_screened = 0usize;
     let mut n_pemfc_sims = 0usize;
-    for w in winners
-        .iter()
-        .filter(|w| DIRECT_PEMFC_CATHODE_CLASSES.contains(&w.material_class.as_str()))
-    {
-        let cid = format!("{}_{}", w.material_class, w.global_index);
-        let eta = (0.22 + 0.08 * w.objectives[2]).clamp(0.18, 0.55);
-        if let Ok(mem_runs) = screen_cathode_across_membranes(&cid, eta, &w.material_class) {
+
+    // Dedicated ORR search across all PEMFC-admissible material classes using Hammer-Norskov d-band volcano
+    let mut orr_candidates: Vec<(u64, &'static str, String, f64)> = Vec::new();
+    let mut cls_offset = 0_u64;
+    let orr_scan_per_class = samples_per_class.clamp(16, 256);
+    for &cls in ALL_MATERIAL_CLASSES {
+        let size = class_size(cls).unwrap_or(0);
+        let limit = size.min(orr_scan_per_class);
+        let mut best_for_cls: Option<(u64, &'static str, String, f64)> = None;
+        for local in 0..limit {
+            let gidx = cls_offset + local;
+            if let Ok(g) = candidate_at(gidx) {
+                if pemfc_cathode_scope(&g).status != ScopeStatus::Candidate {
+                    continue;
+                }
+                let elems = extract_genome_elements(&g);
+                let mut d_sum = 0.0_f64;
+                let mut d_cnt = 0usize;
+                for sym in &elems {
+                    if let Some((d_band, _, _)) = element_descriptors(sym) {
+                        d_sum += d_band;
+                        d_cnt += 1;
+                    }
+                }
+                let d_avg = if d_cnt > 0 { d_sum / (d_cnt as f64) } else { -2.0 };
+                // Optimal ORR d-band center near Pt (-2.25 eV) -> lowest overpotential
+                let eta_orr = (0.20 + 0.14 * (d_avg + 2.25).abs()).clamp(0.18, 0.55);
+                let comp = if elems.is_empty() { "C-N".to_owned() } else { elems.join("-") };
+                if best_for_cls.as_ref().is_none_or(|b| eta_orr < b.3) {
+                    best_for_cls = Some((gidx, cls, comp, eta_orr));
+                }
+            }
+        }
+        if let Some(c) = best_for_cls {
+            orr_candidates.push(c);
+        }
+        cls_offset += size;
+    }
+
+    for (gidx, cls, comp, eta) in orr_candidates {
+        let cid = format!("{cls}_{gidx}");
+        if let Ok(mem_runs) = screen_cathode_across_membranes(&cid, eta, cls) {
             n_cathodes_screened += 1;
             n_pemfc_sims += mem_runs.len();
             for res in mem_runs {
@@ -608,7 +648,8 @@ pub fn run_full_campaign(
                     .is_none_or(|cur| res.peak_power_w_cm2 > cur.peak_power_w_cm2);
                 if is_better {
                     best_fc_cathode = cid.clone();
-                    best_fc_class = w.material_class.as_str();
+                    best_fc_comp = comp.clone();
+                    best_fc_class = cls;
                     best_fc_eta = eta;
                     best_fc_membrane = res.membrane.clone();
                     best_pemfc_res = Some(res);
@@ -633,7 +674,9 @@ pub fn run_full_campaign(
     )?;
     let mut phase5_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&fc_state)?)?;
+    phase5_map.insert("pemfc_orr_discovery".to_owned(), serde_json::json!(true));
     phase5_map.insert("best_cathode".to_owned(), serde_json::json!(fc_cathode));
+    phase5_map.insert("best_cathode_composition".to_owned(), serde_json::json!(best_fc_comp));
     phase5_map.insert("best_membrane".to_owned(), serde_json::json!(best_fc_membrane));
     phase5_map.insert("elapsed_s".to_owned(), serde_json::json!(t5.elapsed().as_secs_f64()));
 
@@ -741,10 +784,13 @@ pub fn run_full_campaign(
         std::fs::create_dir_all(parent)?;
     }
     let mut md_report = render_markdown_report(&sample_summary);
-    md_report.push_str("\n## Cross-Class Catalyst Leaderboard\n\n");
+    md_report.push_str(&format!(
+        "\n## Dedicated PEMFC ORR Cathode Champion\n- **Cathode:** `{fc_cathode}` (`{best_fc_comp}`, `{fc_class}`)\n- **Membrane:** `{best_fc_membrane}`\n- **ORR Overpotential:** `{fc_eta:.3} V`\n- **Screened:** `{n_cathodes_screened}` cathodes across `{n_pemfc_sims}` membrane simulations\n"
+    ));
+    md_report.push_str("\n## Cross-Class Turquoise Hydrogen Catalyst Leaderboard\n\n");
     md_report.push_str(
-        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Gross LCOH ($/kg) | Net LCOH ($/kg) |\n\
-         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Gross LCOH ($/kg) | Net LCOH ($/kg) | Lab Confidence |\n\
+         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
     let mut leaderboard_rows = Vec::with_capacity(winners.len());
     let eq_conv_ref = sample_summary.equilibrium_conversion;
@@ -790,9 +836,14 @@ pub fn run_full_campaign(
             .as_ref()
             .and_then(|r| r.estimates.get("base").map(|e| e.h2_cost_usd_kg))
             .unwrap_or(0.0);
+        let overbound = de_h.is_some_and(|h| h < -0.50);
+        let lab_conf = (w.ood_confidence
+            * if overbound { 0.70 } else { 1.0 }
+            * if has_dft_cal && rank == 0 { 1.0 } else { 0.90 })
+        .clamp(0.0, 1.0);
         let fmt_opt = |v: Option<f64>| v.map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
         md_report.push_str(&format!(
-            "| {} | {} | {} | {} | {:.3} | {} | {} | {:.3} | {:.0} | ${:.3} | ${:.3} |\n",
+            "| {} | {} | {} | {} | {:.3} | {} | {} | {:.3} | {:.0} | ${:.3} | ${:.3} | {:.2} |\n",
             rank + 1,
             w.material_class,
             w.global_index,
@@ -803,7 +854,8 @@ pub fn run_full_campaign(
             coking,
             life_h,
             gross_lcoh,
-            base_lcoh
+            base_lcoh,
+            lab_conf
         ));
         leaderboard_rows.push(serde_json::json!({
             "rank": rank + 1,
@@ -819,6 +871,7 @@ pub fn run_full_campaign(
             "reactor_type": reactor_for_class,
             "gross_lcoh_usd_kg": gross_lcoh,
             "base_lcoh_usd_kg": base_lcoh,
+            "lab_confidence": lab_conf,
         }));
     }
     let leaderboard_path = results_root.join("evidence").join("cross_class_leaderboard.json");
