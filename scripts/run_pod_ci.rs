@@ -461,16 +461,18 @@ done
 "#,
     );
 
-    let (dft_max, dft_fast_ci, campaign_args) = if production_14m {
+    let (dft_max, dft_fast_ci, dft_ads, campaign_args) = if production_14m {
         (
-            "5",
+            "3",
             "0",
+            "1",
             "--campaign full_14class --results-dir /workspace/hydrogen-rs/results --samples-per-class 100000 --top-k 14",
         )
     } else {
         (
             "1",
             "1",
+            "0",
             "--campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10",
         )
     };
@@ -501,6 +503,7 @@ export QE_CONV_THR="1.0e-3"
 export QE_MIXING_BETA="0.5"
 export HYDROGEN_DFT_MAX_STRUCTURES="{dft_max}"
 export HYDROGEN_DFT_FAST_CI="{dft_fast_ci}"
+export HYDROGEN_DFT_ADSORPTION="{dft_ads}"
 export OMP_NUM_THREADS=4
 if ! command -v multiphaseEulerFoam >/dev/null 2>&1; then
   curl -fsSL https://dl.openfoam.com/add-debian-repo.sh | bash >/dev/null 2>&1 || true

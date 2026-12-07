@@ -410,7 +410,7 @@ pub fn run_full_campaign(
                         .map(|r| r.structure)
                         .unwrap_or(raw_final);
                     if let Ok(neb) =
-                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 50, 0.25, "eSen-MD-Direct")
+                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 120, 0.35, "eSen-MD-Direct")
                     {
                         if neb.converged
                             && neb.forward_barrier_ev > 0.05
@@ -418,7 +418,9 @@ pub fn run_full_campaign(
                         {
                             w.objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
                         }
-                        if mlip_neb.is_none() {
+                        if mlip_neb.is_none()
+                            || (neb.converged && !mlip_neb.as_ref().is_some_and(|m| m.converged))
+                        {
                             mlip_neb = Some(neb);
                         }
                     }
@@ -566,6 +568,7 @@ pub fn run_full_campaign(
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(3);
     let fast_ci_cell = std::env::var("HYDROGEN_DFT_FAST_CI").is_ok_and(|v| v == "1");
+    let run_dft_ads = std::env::var("HYDROGEN_DFT_ADSORPTION").is_ok_and(|v| v == "1");
     let mut built_slabs = Vec::new();
     for w in winners.iter().take(max_dft) {
         let cid = format!("{}_{}", w.material_class, w.global_index);
@@ -576,16 +579,63 @@ pub fn run_full_campaign(
         };
         built_slabs.push((cid, slab));
     }
-    let (dft_state, dft_energies) = if let Some(pw_exe) =
+    let mut ads_structures: Vec<(String, crate::screening::structure_builders::Structure)> =
+        Vec::new();
+    if run_dft_ads && !built_slabs.is_empty() {
+        use crate::screening::structure_builders::{
+            add_adsorbate_on_top, build_gas_molecule, build_sac_graphene,
+        };
+        ads_structures.push(("ref_H2".to_owned(), build_gas_molecule("H2", 12.0)));
+        ads_structures.push(("ref_graphene".to_owned(), build_sac_graphene("C", 12.0)));
+        for (cid, slab) in built_slabs.iter().take(3) {
+            ads_structures.push((format!("{cid}__C"), add_adsorbate_on_top(slab, "C", 1.80)));
+            ads_structures.push((format!("{cid}__H"), add_adsorbate_on_top(slab, "H", 1.55)));
+        }
+    }
+    let (dft_state, dft_energies, dft_adsorption) = if let Some(pw_exe) =
         resolve_executable("pw.x", Some("QE_PW_EXECUTABLE"), Some("cp2k-env"))
     {
+        let pw_str = pw_exe.display().to_string();
+        let dft_root = results_root.join("dft");
         let refs: Vec<(&str, &crate::screening::structure_builders::Structure)> =
             built_slabs.iter().map(|(id, st)| (id.as_str(), st)).collect();
-        run_dft_stage_with_energies(
-            &pw_exe.display().to_string(),
-            &results_root.join("dft"),
-            &refs,
-        )
+        let (st, en) = run_dft_stage_with_energies(&pw_str, &dft_root, &refs);
+        let mut ads_records = Vec::new();
+        if run_dft_ads && !ads_structures.is_empty() {
+            let ads_refs: Vec<(&str, &crate::screening::structure_builders::Structure)> =
+                ads_structures.iter().map(|(id, st)| (id.as_str(), st)).collect();
+            let (_, ads_en) = run_dft_stage_with_energies(&pw_str, &dft_root, &ads_refs);
+            let e_map: std::collections::HashMap<String, f64> =
+                en.iter().chain(ads_en.iter()).cloned().collect();
+            let e_h2 = e_map.get("ref_H2").copied();
+            let n_graphene = ads_structures
+                .iter()
+                .find(|(id, _)| id == "ref_graphene")
+                .map(|(_, s)| s.atoms.len().max(1) as f64)
+                .unwrap_or(18.0);
+            let e_c_ref = e_map.get("ref_graphene").copied().map(|e| e / n_graphene);
+            for (cid, _) in built_slabs.iter().take(3) {
+                if let Some(&e_slab) = e_map.get(cid) {
+                    let de_c = e_map
+                        .get(&format!("{cid}__C"))
+                        .zip(e_c_ref)
+                        .map(|(&ec, er)| ec - e_slab - er);
+                    let de_h = e_map
+                        .get(&format!("{cid}__H"))
+                        .zip(e_h2)
+                        .map(|(&eh, eh2)| eh - e_slab - 0.5 * eh2);
+                    let coking = de_c.zip(de_h).map(|(c, h)| c - 2.0 * h);
+                    ads_records.push(serde_json::json!({
+                        "cid": cid,
+                        "dft_slab_ev": e_slab,
+                        "dft_de_c_ev": de_c,
+                        "dft_de_h_ev": de_h,
+                        "dft_coking_index_ev": coking,
+                    }));
+                }
+            }
+        }
+        (st, en, ads_records)
     } else {
         (
             crate::data_models::stages::DFTState {
@@ -594,10 +644,14 @@ pub fn run_full_campaign(
                 n_failed: 0,
             },
             Vec::new(),
+            Vec::new(),
         )
     };
     let mut phase3_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&dft_state)?)?;
+    if !dft_adsorption.is_empty() {
+        phase3_map.insert("dft_adsorption".to_owned(), serde_json::json!(dft_adsorption));
+    }
     if let Some((ref cid, e_ev)) = dft_energies.first() {
         phase3_map.insert("dft_calibrated".to_owned(), serde_json::json!(true));
         phase3_map.insert("dft_champion_id".to_owned(), serde_json::json!(cid));
