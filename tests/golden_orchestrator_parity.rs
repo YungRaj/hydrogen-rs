@@ -111,7 +111,7 @@ fn cantera_cudaq_and_esen_report_feature_gates_cleanly() {
         Err(MlipError::CheckpointNotFound("/nonexistent/esen.onnx".to_owned()))
     );
 
-    #[cfg(feature = "mlip-ort")]
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
     {
         let onnx_bytes = build_minimal_mlip_onnx();
         let onnx_path = std::env::temp_dir().join("hydrogen_rs_mini_mlip.onnx");
@@ -159,7 +159,7 @@ fn cantera_cudaq_and_esen_report_feature_gates_cleanly() {
     }
 }
 
-#[cfg(feature = "mlip-ort")]
+#[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
 fn build_minimal_mlip_onnx() -> Vec<u8> {
     fn varint(mut v: u64, out: &mut Vec<u8>) {
         loop {

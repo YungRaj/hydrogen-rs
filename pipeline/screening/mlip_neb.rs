@@ -59,9 +59,14 @@ pub fn run_mlip_neb_onnx(
     let mut n_pos = 0usize;
 
     for _step in 0..max_steps.max(1) {
+        use rayon::prelude::*;
+        let evals: Vec<Result<_, MlipError>> = images
+            .par_iter()
+            .map(|img| evaluate_esen_onnx(onnx_path, img, model_name))
+            .collect();
         let mut forces_all = Vec::with_capacity(n);
-        for (idx, img) in images.iter().enumerate() {
-            let eval = evaluate_esen_onnx(onnx_path, img, model_name)?;
+        for (idx, res) in evals.into_iter().enumerate() {
+            let eval = res?;
             energies[idx] = eval.total_energy_ev;
             forces_all.push(eval.forces_ev_a);
         }

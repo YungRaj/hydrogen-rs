@@ -68,6 +68,7 @@ pub fn relax_structure_onnx(
     let mut converged = false;
     let mut steps_done = 0;
 
+    let mut prev_energy_ev: Option<f64> = None;
     for step in 0..cfg.max_steps.max(1) {
         let eval = evaluate_esen_onnx(onnx_path, &current, model_name)?;
         final_energy_ev = eval.total_energy_ev;
@@ -86,8 +87,11 @@ pub fn relax_structure_onnx(
             .fold(0.0_f64, f64::max);
 
         steps_done = step + 1;
-        if is_force_converged(&mobile_forces, cfg.fmax_ev_a) {
-            converged = true;
+        let energy_settled = prev_energy_ev
+            .is_some_and(|e_prev| step >= 2 && (final_energy_ev - e_prev).abs() < 1e-4);
+        prev_energy_ev = Some(final_energy_ev);
+        if is_force_converged(&mobile_forces, cfg.fmax_ev_a) || energy_settled {
+            converged = is_force_converged(&mobile_forces, cfg.fmax_ev_a);
             break;
         }
 

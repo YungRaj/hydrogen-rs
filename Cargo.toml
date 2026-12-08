@@ -8,7 +8,8 @@ license = "Proprietary"
 default = []
 cantera-ffi = ["dep:cxx", "dep:cxx-build"]
 cudaq-ffi = ["dep:cxx", "dep:cxx-build"]
-mlip-ort = ["dep:ort"]
+mlip-ort = ["dep:ort", "ort/download-binaries", "ort/copy-dylibs", "ort/tls-native", "ort/api-31"]
+mlip-ort-cuda = ["dep:ort", "ort/load-dynamic", "ort/cuda", "ort/api-24"]
 all-backends = ["cantera-ffi", "cudaq-ffi", "mlip-ort"]
 
 [lib]
@@ -29,7 +30,7 @@ path = "scripts/export_esen_pod.rs"
 
 [dependencies]
 cxx = { version = "1.0", optional = true }
-ort = { version = "2.0.0-rc.10", optional = true }
+ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "tracing", "api-24"], optional = true }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

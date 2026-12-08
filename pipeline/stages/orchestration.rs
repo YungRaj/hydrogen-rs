@@ -362,7 +362,17 @@ pub fn run_full_campaign(
     let mut mlip_neb: Option<MlipNebSummary> = None;
     let mut winner_thermos: Vec<Option<AdsorptionThermochemistry>> = vec![None; winners.len()];
     if let Some(p) = onnx_path {
-        for (idx, w) in winners.iter_mut().enumerate() {
+        use rayon::prelude::*;
+        let n_workers = if cfg!(feature = "mlip-ort-cuda") { 4 } else { 1 };
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(n_workers)
+            .build()
+            .ok();
+        let eval_one = |(idx, w): (usize, &mut crate::search::exhaustive_search::ScoredCandidate)| -> (
+            Option<AdsorptionThermochemistry>,
+            Option<MlipNebSummary>,
+            Option<(f64, f64, usize)>,
+        ) {
             let slab = build_candidate_structure(w);
             let n_atoms = slab.atoms.len().max(1) as f64;
             let is_complex_slab = matches!(
@@ -374,6 +384,9 @@ pub fn run_full_campaign(
                 fmax_ev_a: if is_complex_slab { 0.15 } else { 0.05 },
                 ..RelaxationConfig::default()
             };
+            let mut local_thermo = None;
+            let mut local_neb = None;
+            let mut local_summary = None;
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
                 if let Ok(thermo) = evaluate_adsorption_thermochemistry_onnx(
                     p,
@@ -384,10 +397,7 @@ pub fn run_full_campaign(
                     w.objectives[0] = thermo.e_act_bep_ev;
                     w.objectives[1] = thermo.coking_index_ev.clamp(-1.5, 2.0);
                     w.objectives[2] = (thermo.de_h_ev.abs() * 0.5).clamp(0.0, 1.5);
-                    if mlip_thermo.is_none() {
-                        mlip_thermo = Some(thermo.clone());
-                    }
-                    winner_thermos[idx] = Some(thermo);
+                    local_thermo = Some(thermo);
                 } else {
                     let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
                     w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
@@ -418,19 +428,37 @@ pub fn run_full_campaign(
                         {
                             w.objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
                         }
-                        if mlip_neb.is_none()
-                            || (neb.converged && !mlip_neb.as_ref().is_some_and(|m| m.converged))
-                        {
-                            mlip_neb = Some(neb);
-                        }
+                        local_neb = Some(neb);
                     }
                 }
-                if mlip_summary.is_none() {
-                    mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
-                }
+                local_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
             } else if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-MD-Direct") {
                 let e_per_atom = (mlip.total_energy_ev / n_atoms).abs();
                 w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
+            }
+            (local_thermo, local_neb, local_summary)
+        };
+        let results: Vec<_> = if let Some(tp) = pool {
+            tp.install(|| winners.par_iter_mut().enumerate().map(eval_one).collect())
+        } else {
+            winners.iter_mut().enumerate().map(eval_one).collect()
+        };
+        for (idx, (th, nb, sm)) in results.into_iter().enumerate() {
+            if th.is_some() {
+                if mlip_thermo.is_none() {
+                    mlip_thermo = th.clone();
+                }
+                winner_thermos[idx] = th;
+            }
+            if let Some(neb) = nb {
+                if mlip_neb.is_none()
+                    || (neb.converged && !mlip_neb.as_ref().is_some_and(|m| m.converged))
+                {
+                    mlip_neb = Some(neb);
+                }
+            }
+            if mlip_summary.is_none() && sm.is_some() {
+                mlip_summary = sm;
             }
         }
     }
@@ -1337,7 +1365,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "mlip-ort")]
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
     #[test]
     fn test_esen_adsorption_thermochemistry_on_ni_and_pt() {
         let onnx_path = Path::new("models/esen_sm.onnx");

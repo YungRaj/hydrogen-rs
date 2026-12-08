@@ -107,7 +107,7 @@ pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
         return Err(MlipError::CheckpointNotFound(onnx_path.display().to_string()));
     }
 
-    #[cfg(feature = "mlip-ort")]
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
     {
         use crate::screening::structure_builders::{
             add_adsorbate_on_top, build_gas_molecule, build_sac_graphene,
@@ -240,7 +240,7 @@ pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
             e_act_bep_ev,
         })
     }
-    #[cfg(not(feature = "mlip-ort"))]
+    #[cfg(not(any(feature = "mlip-ort", feature = "mlip-ort-cuda")))]
     {
         let _ = (slab, material_class, model_name, temperature_k);
         Err(MlipError::NotCompiledWithMlipOrt)
@@ -256,22 +256,54 @@ pub fn evaluate_esen_onnx(
     if !onnx_path.is_file() {
         return Err(MlipError::CheckpointNotFound(onnx_path.display().to_string()));
     }
-    #[cfg(feature = "mlip-ort")]
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
     {
         use ort::value::{DynValue, Tensor};
         use std::collections::HashMap;
         use std::path::PathBuf;
         use std::sync::{Mutex, OnceLock};
 
+        use std::sync::Condvar;
+
+        struct SessionPool {
+            max_sessions: usize,
+            idle: HashMap<PathBuf, Vec<ort::session::Session>>,
+            created: HashMap<PathBuf, usize>,
+        }
+
         static ORT_ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
         let env = ORT_ENV
-            .get_or_init(|| ort::init().build().map_err(|e| e.to_string()))
+            .get_or_init(|| {
+                #[cfg(feature = "mlip-ort-cuda")]
+                {
+                    if let Ok(dylib_path) = std::env::var("ORT_DYLIB_PATH") {
+                        return ort::init_from(&dylib_path)
+                            .map_err(|e| e.to_string())?
+                            .build()
+                            .map_err(|e| e.to_string());
+                    }
+                }
+                ort::init().build().map_err(|e| e.to_string())
+            })
             .as_ref()
             .map_err(|e| MlipError::Inference(e.clone()))?;
 
-        static SESSION_CACHE: OnceLock<Mutex<HashMap<PathBuf, ort::session::Session>>> =
-            OnceLock::new();
-        let cache = SESSION_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        static SESSION_POOL: OnceLock<(Mutex<SessionPool>, Condvar)> = OnceLock::new();
+        let max_streams = std::env::var("HYDROGEN_ORT_STREAMS")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or_else(|| if cfg!(feature = "mlip-ort-cuda") { 3 } else { 1 })
+            .max(1);
+        let (pool_lock, pool_cv) = SESSION_POOL.get_or_init(|| {
+            (
+                Mutex::new(SessionPool {
+                    max_sessions: max_streams,
+                    idle: HashMap::new(),
+                    created: HashMap::new(),
+                }),
+                Condvar::new(),
+            )
+        });
         let cache_key = std::fs::canonicalize(onnx_path).unwrap_or_else(|_| onnx_path.to_path_buf());
 
         let n_atoms = structure.atoms.len();
@@ -291,21 +323,86 @@ pub fn evaluate_esen_onnx(
             .flat_map(|row| [row[0] as f32, row[1] as f32, row[2] as f32])
             .collect();
 
-        let mut guard = cache
-            .lock()
-            .map_err(|e| MlipError::Inference(format!("session cache poisoned: {e}")))?;
-        if !guard.contains_key(&cache_key) {
-            let sess = ort::session::Session::builder(env)
-                .map_err(|e| MlipError::Inference(e.to_string()))?
-                .with_intra_threads(1)
-                .map_err(|e| MlipError::Inference(e.to_string()))?
-                .commit_from_file(onnx_path)
-                .map_err(|e| MlipError::Inference(e.to_string()))?;
-            guard.insert(cache_key.clone(), sess);
+        // Check out an idle session or create one up to `max_sessions` (drops lock before `session.run`)
+        let session = {
+            let mut pool = pool_lock
+                .lock()
+                .map_err(|e| MlipError::Inference(format!("session pool poisoned: {e}")))?;
+            loop {
+                if let Some(sess) = pool.idle.get_mut(&cache_key).and_then(|v| v.pop()) {
+                    break sess;
+                }
+                let count = pool.created.get(&cache_key).copied().unwrap_or(0);
+                if count < pool.max_sessions {
+                    pool.created.insert(cache_key.clone(), count + 1);
+                    drop(pool);
+                    // Keep intra_threads = 1 by default: ORT's multi-threaded CPU ScatterND
+                    // has non-atomic reduction races on eSEN message-passing graphs.
+                    let intra_threads = std::env::var("HYDROGEN_ORT_THREADS")
+                        .ok()
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(1);
+                    #[allow(unused_mut)]
+                    let mut builder = ort::session::Session::builder(env)
+                        .map_err(|e| MlipError::Inference(e.to_string()))?
+                        .with_intra_threads(intra_threads)
+                        .map_err(|e| MlipError::Inference(e.to_string()))?;
+                    #[cfg(feature = "mlip-ort-cuda")]
+                    let mut builder = builder
+                        .with_execution_providers([
+                            ort::ep::CUDA::default()
+                                .with_tf32(true)
+                                .with_conv_algorithm_search(
+                                    ort::ep::cuda::ConvAlgorithmSearch::Heuristic,
+                                )
+                                .with_arena_extend_strategy(
+                                    ort::ep::ArenaExtendStrategy::SameAsRequested,
+                                )
+                                .build(),
+                        ])
+                        .map_err(|e| MlipError::Inference(e.to_string()))?;
+                    match builder.commit_from_file(onnx_path) {
+                        Ok(sess) => break sess,
+                        Err(e) => {
+                            if let Ok(mut p) = pool_lock.lock() {
+                                if let Some(c) = p.created.get_mut(&cache_key) {
+                                    *c = c.saturating_sub(1);
+                                }
+                                pool_cv.notify_one();
+                            }
+                            return Err(MlipError::Inference(e.to_string()));
+                        }
+                    }
+                }
+                pool = pool_cv
+                    .wait(pool)
+                    .map_err(|e| MlipError::Inference(format!("session pool wait poisoned: {e}")))?;
+            }
+        };
+
+        struct PoolReturnGuard<'a> {
+            key: PathBuf,
+            session: Option<ort::session::Session>,
+            lock: &'a Mutex<SessionPool>,
+            cv: &'a Condvar,
         }
-        let session = guard
-            .get_mut(&cache_key)
-            .ok_or_else(|| MlipError::Inference("session missing from cache".to_owned()))?;
+        impl Drop for PoolReturnGuard<'_> {
+            fn drop(&mut self) {
+                if let Some(sess) = self.session.take() {
+                    if let Ok(mut pool) = self.lock.lock() {
+                        pool.idle.entry(self.key.clone()).or_default().push(sess);
+                        self.cv.notify_one();
+                    }
+                }
+            }
+        }
+        let mut guard = PoolReturnGuard {
+            key: cache_key,
+            session: Some(session),
+            lock: pool_lock,
+            cv: pool_cv,
+        };
+        let session = guard.session.as_mut().expect("session checked out");
 
         let mut feed: Vec<(String, DynValue)> = Vec::new();
         for inp in session.inputs() {
@@ -371,7 +468,7 @@ pub fn evaluate_esen_onnx(
             backend: "onnxruntime".to_owned(),
         });
     }
-    #[cfg(not(feature = "mlip-ort"))]
+    #[cfg(not(any(feature = "mlip-ort", feature = "mlip-ort-cuda")))]
     {
         let _ = (structure, model_name);
         Err(MlipError::NotCompiledWithMlipOrt)
@@ -383,7 +480,7 @@ mod tests {
     use super::*;
     use crate::screening::structure_builders::build_fcc111_slab;
 
-    #[cfg(feature = "mlip-ort")]
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
     #[test]
     fn bundled_esen_sm_onnx_evaluates_ni_slab() {
         let model_path = Path::new("models/esen_sm.onnx");
@@ -422,7 +519,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "mlip-ort")]
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
     #[test]
     fn bundled_esen_sm_onnx_multi_material_parity() {
         use crate::screening::structure_builders::Atom;
@@ -486,7 +583,7 @@ mod tests {
         assert!(energies[3].1 < energies[5].1, "Ni < Cu: {energies:?}");
     }
 
-    #[cfg(feature = "mlip-ort")]
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
     #[test]
     fn bundled_esen_sm_onnx_distinguishes_metals() {
         let model_path = Path::new("models/esen_sm.onnx");
@@ -510,7 +607,7 @@ mod tests {
         assert!(matches!(err, MlipError::CheckpointNotFound(_)));
     }
 
-    #[cfg(not(feature = "mlip-ort"))]
+    #[cfg(not(any(feature = "mlip-ort", feature = "mlip-ort-cuda")))]
     #[test]
     fn without_mlip_ort_feature_returns_not_compiled() {
         let slab = build_fcc111_slab("Ni", 2, 2, 3, 12.0).expect("build Ni slab");

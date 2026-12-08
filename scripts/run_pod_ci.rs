@@ -426,7 +426,7 @@ echo "[pod] nvq++=$(command -v nvq++ || echo missing) CUDAQ_INCLUDE_DIR=${CUDAQ_
 "#,
         );
     }
-    if features.iter().any(|f| *f == "mlip-ort") {
+    if features.iter().any(|f| *f == "mlip-ort" || *f == "mlip-ort-cuda") {
         let onnx_hex = mini_mlip_onnx_hex();
         bootstrap.push_str(&format!(
             r#"
@@ -436,6 +436,47 @@ if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
   export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
 else
   export HYDROGEN_ESEN_ONNX="/opt/esen_models/esen_sm.onnx"
+fi
+if [ ! -f /opt/ort-gpu/lib/libonnxruntime.so ]; then
+  echo "[pod] Installing official onnxruntime-linux-x64-gpu (CUDA 12 + cuDNN 9)..."
+  ORT_URL=$(curl -fsSL https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -o 'https://[^"]*onnxruntime-linux-x64-gpu-[^"]*\.tgz' | head -n1 || true)
+  if [ -z "$ORT_URL" ]; then
+    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-linux-x64-gpu-1.24.2.tgz"
+  fi
+  mkdir -p /opt/ort-gpu
+  curl -fsSL "$ORT_URL" | tar -xz --strip-components=1 -C /opt/ort-gpu
+fi
+export ORT_DYLIB_PATH="/opt/ort-gpu/lib/libonnxruntime.so"
+export LD_LIBRARY_PATH="/opt/ort-gpu/lib:${{LD_LIBRARY_PATH:-}}"
+echo "[pod] ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
+if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
+  pip install --break-system-packages -q onnx >/dev/null 2>&1 || pip install -q onnx >/dev/null 2>&1 || true
+  python3 - <<'PY' || true
+import onnx, numpy as np
+from onnx import numpy_helper, TensorProto
+m = onnx.load("/workspace/hydrogen-rs/models/esen_sm.onnx")
+changed = 0
+for init in m.graph.initializer:
+    if init.data_type == TensorProto.DOUBLE:
+        init.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(init).astype(np.float32), name=init.name))
+        changed += 1
+for node in m.graph.node:
+    if node.op_type == "Cast":
+        for attr in node.attribute:
+            if attr.name == "to" and attr.i == TensorProto.DOUBLE:
+                attr.i = TensorProto.FLOAT
+                changed += 1
+    for attr in node.attribute:
+        if attr.type == onnx.AttributeProto.TENSOR and attr.t.data_type == TensorProto.DOUBLE:
+            attr.t.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(attr.t).astype(np.float32), name=attr.t.name))
+            changed += 1
+for vi in list(m.graph.value_info) + list(m.graph.input) + list(m.graph.output):
+    if vi.type.tensor_type.elem_type == TensorProto.DOUBLE:
+        vi.type.tensor_type.elem_type = TensorProto.FLOAT
+if changed:
+    onnx.save(m, "/workspace/hydrogen-rs/models/esen_sm.onnx")
+    print(f"[pod] Converted {{changed}} DOUBLE nodes/initializers -> FLOAT32 for CUDA EP")
+PY
 fi
 "#
         ));
@@ -694,12 +735,175 @@ PY
     Ok(())
 }
 
+fn run_remote_gpu_dry_run(
+    ip: &str,
+    port: u16,
+    ssh_key: &str,
+    repo_root: &Path,
+) -> Result<i32, String> {
+    println!("[gpu-dry-run] Streaming hydrogen-rs snapshot to pod...");
+    let files_out = Command::new("git")
+        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
+        .current_dir(repo_root)
+        .output()
+        .map_err(|e| format!("git ls-files failed: {e}"))?;
+    if !files_out.status.success() {
+        return Err("git ls-files failed".to_owned());
+    }
+    let files: Vec<&str> = std::str::from_utf8(&files_out.stdout)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.is_empty() && repo_root.join(l).exists())
+        .collect();
+    let mut tar_child = Command::new("tar")
+        .args(["-czf", "-", "--no-xattrs", "-T", "-"])
+        .env("COPYFILE_DISABLE", "1")
+        .current_dir(repo_root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("tar failed: {e}"))?;
+    if let Some(mut stdin) = tar_child.stdin.take() {
+        stdin
+            .write_all(files.join("\n").as_bytes())
+            .map_err(|e| format!("tar stdin write failed: {e}"))?;
+    }
+    let tar_out = tar_child
+        .wait_with_output()
+        .map_err(|e| format!("tar wait failed: {e}"))?;
+    if !tar_out.status.success() {
+        return Err("tar failed to package repository".to_owned());
+    }
+
+    let remote_script = r#"set -euo pipefail
+mkdir -p /workspace/hydrogen-rs
+tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-rs
+cd /workspace/hydrogen-rs
+if ! command -v cargo >/dev/null 2>&1; then
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >/dev/null 2>&1
+fi
+export PATH="$HOME/.cargo/bin:$PATH"
+echo "=== HOST HARDWARE & CUDA ENV ==="
+echo "nproc=$(nproc)"
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+nvcc --version 2>/dev/null | tail -n1 || true
+ldconfig -p | grep -E "libcudnn\.so|libcublas\.so|libonnxruntime" | head -n 10 || true
+python3 -c "import torch; print('torch:', torch.__version__, 'cuda:', torch.version.cuda, 'cudnn:', torch.backends.cudnn.version())" 2>/dev/null || true
+python3 -c "import onnxruntime as ort; print('py_ort:', ort.__version__, ort.get_available_providers())" 2>/dev/null || true
+
+if ! command -v pkg-config >/dev/null 2>&1; then
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libssl-dev >/dev/null || true
+fi
+echo "=== INSTALLING onnxruntime-linux-x64-gpu (CUDA 12) ==="
+if [ ! -f /opt/ort-gpu/lib/libonnxruntime.so ]; then
+  ORT_URL=$(curl -fsSL https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -o 'https://[^"]*onnxruntime-linux-x64-gpu-[^"]*\.tgz' | head -n1 || true)
+  if [ -z "$ORT_URL" ]; then
+    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-linux-x64-gpu-1.24.2.tgz"
+  fi
+  echo "Downloading $ORT_URL"
+  mkdir -p /opt/ort-gpu
+  curl -fsSL "$ORT_URL" | tar -xz --strip-components=1 -C /opt/ort-gpu
+fi
+export ORT_DYLIB_PATH="/opt/ort-gpu/lib/libonnxruntime.so"
+export LD_LIBRARY_PATH="/opt/ort-gpu/lib:${LD_LIBRARY_PATH:-}"
+ls -lh /opt/ort-gpu/lib/libonnxruntime*
+echo "ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
+
+echo "=== CONVERTING eSEN ONNX DOUBLE (11) -> FLOAT32 (1) FOR CUDA ScatterND ==="
+pip install --break-system-packages -q onnx || pip install -q onnx
+python3 - <<'PY'
+import onnx
+from onnx import numpy_helper, TensorProto
+import numpy as np
+
+m = onnx.load("models/esen_sm.onnx")
+n_init = 0
+for init in m.graph.initializer:
+    if init.data_type == TensorProto.DOUBLE:
+        arr = numpy_helper.to_array(init).astype(np.float32)
+        init.CopyFrom(numpy_helper.from_array(arr, name=init.name))
+        n_init += 1
+n_cast = 0
+for node in m.graph.node:
+    if node.op_type == "Cast":
+        for attr in node.attribute:
+            if attr.name == "to" and attr.i == TensorProto.DOUBLE:
+                attr.i = TensorProto.FLOAT
+                n_cast += 1
+    for attr in node.attribute:
+        if attr.type == onnx.AttributeProto.TENSOR and attr.t.data_type == TensorProto.DOUBLE:
+            arr = numpy_helper.to_array(attr.t).astype(np.float32)
+            attr.t.CopyFrom(numpy_helper.from_array(arr, name=attr.t.name))
+            n_cast += 1
+for vi in list(m.graph.value_info) + list(m.graph.input) + list(m.graph.output):
+    if vi.type.tensor_type.elem_type == TensorProto.DOUBLE:
+        vi.type.tensor_type.elem_type = TensorProto.FLOAT
+onnx.save(m, "models/esen_sm.onnx")
+print(f"Converted DOUBLE->FLOAT32: initializers={n_init}, cast_or_const={n_cast}")
+PY
+
+echo "=== BUILDING RELEASE (--features mlip-ort-cuda) ==="
+cargo build --release --features mlip-ort-cuda --bin hydrogen
+echo "=== TESTING MLIP-ORT-CUDA UNIT TEST ==="
+cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
+export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
+export HYDROGEN_DFT_MAX_STRUCTURES="0"
+
+echo "=== PROFILING GPU PHASE 1 (100 samples/class, top_k=14) ==="
+nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used --format=csv -l 1 > /tmp/gpu_util.log &
+NV_PID=$!
+T0=$(date +%s)
+./target/release/hydrogen --campaign quick --samples-per-class 100 --top-k 14 --results-dir /tmp/gpu_dry_results > /tmp/hydrogen_dry.json
+T1=$(date +%s)
+echo "wall_s=$((T1-T0))"
+kill $NV_PID 2>/dev/null || true
+wait $NV_PID 2>/dev/null || true
+
+echo "=== PHASE 1 MLIP VERIFICATION ==="
+python3 - <<'PY'
+import json
+d = json.load(open('/tmp/hydrogen_dry.json'))
+p1 = d['state']['phase1']
+for k in ('elapsed_s', 'mlip_relaxed_energy_ev', 'mlip_e_act_bep_ev', 'mlip_neb_converged', 'mlip_neb_forward_barrier_ev', 'top_catalysts_count'):
+    print(f"  {k}: {p1.get(k)}")
+assert p1.get('mlip_relaxed_energy_ev') is not None, "ERROR: MLIP ONNX did NOT execute (mlip_relaxed_energy_ev is None)!"
+PY
+
+echo "=== GPU UTILIZATION SAMPLES ==="
+head -n 25 /tmp/gpu_util.log
+echo "=== MAX GPU UTIL & VRAM ==="
+awk -F',' 'NR>1 {gsub(/[^0-9]/,"",$2); gsub(/[^0-9]/,"",$4); if($2+0>max) max=$2+0; if($4+0>vram) vram=$4+0; count++} END {printf "samples=%d max_gpu_util=%d%% max_vram_mib=%d\n", count, max, vram}' /tmp/gpu_util.log
+"#;
+
+    let mut ssh_child = Command::new("ssh")
+        .args([
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR",
+            "-p", &port.to_string(),
+            "-i", ssh_key,
+            &format!("root@{ip}"),
+            remote_script,
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("ssh spawn failed: {e}"))?;
+    if let Some(mut stdin) = ssh_child.stdin.take() {
+        stdin
+            .write_all(&tar_out.stdout)
+            .map_err(|e| format!("ssh tar stream failed: {e}"))?;
+    }
+    let status = ssh_child.wait().map_err(|e| format!("ssh wait failed: {e}"))?;
+    Ok(status.code().unwrap_or(1))
+}
+
 fn main() {
     let mut dry_run = false;
     let mut include_cantera = false;
     let mut include_cudaq = false;
     let mut include_mlip = false;
     let mut production_14m = false;
+    let mut gpu_dry_run = false;
     let mut bench_vs_python: Option<String> = None;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
     let mut ssh_key = default_ssh_key();
@@ -712,6 +916,7 @@ fn main() {
             "--include-cudaq" => include_cudaq = true,
             "--include-mlip" => include_mlip = true,
             "--production-14m" => production_14m = true,
+            "--gpu-dry-run" => gpu_dry_run = true,
             "--bench-vs-python" => {
                 if let Some(v) = args.next() {
                     bench_vs_python = Some(v);
@@ -729,7 +934,7 @@ fn main() {
             }
             "--help" | "-h" => {
                 println!(
-                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--production-14m] [--max-cost-per-hr USD] [--ssh-key PATH]"
+                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--production-14m] [--gpu-dry-run] [--max-cost-per-hr USD] [--ssh-key PATH]"
                 );
                 return;
             }
@@ -748,7 +953,7 @@ fn main() {
         features.push("cudaq-ffi");
     }
     if include_mlip {
-        features.push("mlip-ort");
+        features.push("mlip-ort-cuda");
     }
 
     let repo_root = Path::new(".");
@@ -776,14 +981,18 @@ fn main() {
         }
     };
 
-    let result = run_remote_ci_and_campaign(
-        &ip,
-        port,
-        &ssh_key,
-        repo_root,
-        &features,
-        production_14m,
-    );
+    let result = if gpu_dry_run {
+        run_remote_gpu_dry_run(&ip, port, &ssh_key, repo_root)
+    } else {
+        run_remote_ci_and_campaign(
+            &ip,
+            port,
+            &ssh_key,
+            repo_root,
+            &features,
+            production_14m,
+        )
+    };
     if matches!(result, Ok(0)) && production_14m {
         let local_out = repo_root.join("results_pod_14m");
         let _ = std::fs::remove_dir_all(&local_out);
