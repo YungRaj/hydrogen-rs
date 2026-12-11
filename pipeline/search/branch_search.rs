@@ -1,7 +1,7 @@
 //! Branch-and-bound hierarchical catalyst search across material classes.
 
 use crate::search::design_space::ALL_MATERIAL_CLASSES;
-use crate::search::exhaustive_search::{sweep_shard_parallel, ScoredCandidate};
+use crate::search::exhaustive_search::{sweep_strided_parallel, ScoredCandidate};
 use crate::search::indexed_space::{candidate_at, class_size, IndexedSpaceError};
 use crate::stages::orchestration::extract_genome_elements;
 use std::collections::HashSet;
@@ -16,8 +16,8 @@ pub fn run_branch_search(
     let mut offset = 0u64;
     for &cls in ALL_MATERIAL_CLASSES {
         let size = class_size(cls).unwrap();
-        let stop = offset + size.min(samples_per_class);
-        let summary = sweep_shard_parallel(offset, stop, (top_k * 4).max(32))?;
+        let summary =
+            sweep_strided_parallel(offset, offset + size, samples_per_class, (top_k * 4).max(32))?;
         if !summary.top_candidates.is_empty() {
             let mut rows = summary.top_candidates;
             rows.sort_by(|a, b| {

@@ -342,6 +342,7 @@ fn run_remote_ci_and_campaign(
     repo_root: &Path,
     features: &[&str],
     production_14m: bool,
+    production_wide: bool,
 ) -> Result<i32, String> {
     println!("[runpod-ci] Streaming hydrogen-rs snapshot to pod...");
     let files_out = Command::new("git")
@@ -494,7 +495,7 @@ if [ ! -x /opt/envs/qe-env/bin/pw.x ]; then
   micromamba create -y -p /opt/envs/qe-env -c conda-forge qe
 fi
 mkdir -p /opt/qe_pseudos
-for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF Ti.pbe-spn-kjpaw_psl.1.0.0.UPF Al.pbe-n-kjpaw_psl.1.0.0.UPF V.pbe-spnl-kjpaw_psl.1.0.0.UPF Cr.pbe-spn-kjpaw_psl.1.0.0.UPF Ag.pbe-n-kjpaw_psl.1.0.0.UPF Sn.pbe-dn-kjpaw_psl.1.0.0.UPF Y.pbe-spn-kjpaw_psl.1.0.0.UPF N.pbe-n-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF Pd.pbe-n-kjpaw_psl.1.0.0.UPF Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Hf.pbe-spn-kjpaw_psl.1.0.0.UPF Mn.pbe-spn-kjpaw_psl.0.3.1.UPF Sc.pbe-spn-kjpaw_psl.1.0.0.UPF; do
+for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF Ti.pbe-spn-kjpaw_psl.1.0.0.UPF Al.pbe-n-kjpaw_psl.1.0.0.UPF V.pbe-spnl-kjpaw_psl.1.0.0.UPF Cr.pbe-spn-kjpaw_psl.1.0.0.UPF Ag.pbe-n-kjpaw_psl.1.0.0.UPF Sn.pbe-dn-kjpaw_psl.1.0.0.UPF Y.pbe-spn-kjpaw_psl.1.0.0.UPF N.pbe-n-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF Pd.pbe-n-kjpaw_psl.1.0.0.UPF Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Hf.pbe-spn-kjpaw_psl.1.0.0.UPF Mn.pbe-spn-kjpaw_psl.0.3.1.UPF Sc.pbe-spn-kjpaw_psl.1.0.0.UPF Zr.pbe-spn-kjpaw_psl.1.0.0.UPF Nb.pbe-spn-kjpaw_psl.1.0.0.UPF Mo.pbe-spn-kjpaw_psl.1.0.0.UPF Ru.pbe-spn-kjpaw_psl.1.0.0.UPF Rh.pbe-spn-kjpaw_psl.1.0.0.UPF W.pbe-spn-kjpaw_psl.1.0.0.UPF Ir.pbe-n-kjpaw_psl.0.2.3.UPF Au.pbe-n-kjpaw_psl.1.0.0.UPF Zn.pbe-dn-kjpaw_psl.1.0.0.UPF Ga.pbe-dn-kjpaw_psl.1.0.0.UPF In.pbe-dn-kjpaw_psl.1.0.0.UPF Bi.pbe-dn-kjpaw_psl.1.0.0.UPF Si.pbe-n-kjpaw_psl.1.0.0.UPF La.pbe-spfn-kjpaw_psl.1.0.0.UPF Sr.pbe-spn-kjpaw_psl.1.0.0.UPF Ba.pbe-spn-kjpaw_psl.1.0.0.UPF Ca.pbe-spn-kjpaw_psl.1.0.0.UPF; do
   if [ ! -f "/opt/qe_pseudos/$upf" ]; then
     curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "/opt/qe_pseudos/$upf" || rm -f "/opt/qe_pseudos/$upf"
   fi
@@ -502,7 +503,14 @@ done
 "#,
     );
 
-    let (dft_max, dft_fast_ci, dft_ads, campaign_args) = if production_14m {
+    let (dft_max, dft_fast_ci, dft_ads, campaign_args) = if production_wide {
+        (
+            "3",
+            "0",
+            "1",
+            "--campaign full_14class --results-dir /workspace/hydrogen-rs/results --samples-per-class 1000000 --top-k 56",
+        )
+    } else if production_14m {
         (
             "3",
             "0",
@@ -903,6 +911,7 @@ fn main() {
     let mut include_cudaq = false;
     let mut include_mlip = false;
     let mut production_14m = false;
+    let mut production_wide = false;
     let mut gpu_dry_run = false;
     let mut bench_vs_python: Option<String> = None;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
@@ -916,6 +925,7 @@ fn main() {
             "--include-cudaq" => include_cudaq = true,
             "--include-mlip" => include_mlip = true,
             "--production-14m" => production_14m = true,
+            "--production-wide" => production_wide = true,
             "--gpu-dry-run" => gpu_dry_run = true,
             "--bench-vs-python" => {
                 if let Some(v) = args.next() {
@@ -991,12 +1001,18 @@ fn main() {
             repo_root,
             &features,
             production_14m,
+            production_wide,
         )
     };
-    if matches!(result, Ok(0)) && production_14m {
-        let local_out = repo_root.join("results_pod_14m");
+    if matches!(result, Ok(0)) && (production_14m || production_wide) {
+        let local_name = if production_wide {
+            "results_pod_wide"
+        } else {
+            "results_pod_14m"
+        };
+        let local_out = repo_root.join(local_name);
         let _ = std::fs::remove_dir_all(&local_out);
-        println!("[runpod-ci] Downloading results_pod_14m from pod...");
+        println!("[runpod-ci] Downloading {local_name} from pod...");
         let scp_status = Command::new("scp")
             .args([
                 "-r",

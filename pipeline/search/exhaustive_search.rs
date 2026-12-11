@@ -156,3 +156,109 @@ pub fn sweep_shard_parallel(
         top_candidates: ranked,
     })
 }
+
+/// Uniformly stride up to `max_samples` candidates across the entire `[start, stop)`
+/// class range in parallel, pre-filter Pareto extremes in `O(N)` time, and return
+/// the top `top_k` Pareto-ranked admissible candidates.
+pub fn sweep_strided_parallel(
+    start: u64,
+    stop: u64,
+    max_samples: u64,
+    top_k: usize,
+) -> Result<ShardSweepSummary, IndexedSpaceError> {
+    let total = total_size();
+    if start > stop || stop > total {
+        return Err(IndexedSpaceError::InvalidShardBounds);
+    }
+    let span = stop - start;
+    if span == 0 || max_samples == 0 {
+        return Ok(ShardSweepSummary {
+            start,
+            stop,
+            evaluated: 0,
+            admissible: 0,
+            top_candidates: Vec::new(),
+        });
+    }
+    let n_samples = span.min(max_samples);
+
+    let admissible_rows: Vec<(u64, String, f64, [f64; 4])> = if n_samples == span {
+        (start..stop)
+            .into_par_iter()
+            .filter_map(score_candidate)
+            .collect()
+    } else {
+        (0..n_samples)
+            .into_par_iter()
+            .filter_map(|i| {
+                let idx = start + ((i as u128 * span as u128) / (n_samples as u128)) as u64;
+                score_candidate(idx)
+            })
+            .collect()
+    };
+
+    let admissible = admissible_rows.len() as u64;
+    let pool: Vec<(u64, String, f64, [f64; 4])> = if admissible_rows.len() > 2048 {
+        let mut by_eact: Vec<usize> = (0..admissible_rows.len()).collect();
+        by_eact.select_nth_unstable_by(1024, |&a, &b| {
+            admissible_rows[a].3[0].total_cmp(&admissible_rows[b].3[0])
+        });
+        let mut by_coke: Vec<usize> = (0..admissible_rows.len()).collect();
+        by_coke.select_nth_unstable_by(512, |&a, &b| {
+            admissible_rows[a].3[1].total_cmp(&admissible_rows[b].3[1])
+        });
+        let mut by_comp: Vec<usize> = (0..admissible_rows.len()).collect();
+        let composite = |r: &(u64, String, f64, [f64; 4])| {
+            r.3[0] + 0.5 * r.3[1] + 0.5 * r.3[2] + 0.5 * r.3[3]
+        };
+        by_comp.select_nth_unstable_by(512, |&a, &b| {
+            composite(&admissible_rows[a]).total_cmp(&composite(&admissible_rows[b]))
+        });
+        let mut keep = std::collections::HashSet::with_capacity(2048);
+        let mut out = Vec::with_capacity(2048);
+        for idx in by_eact
+            .into_iter()
+            .take(1024)
+            .chain(by_coke.into_iter().take(512))
+            .chain(by_comp.into_iter().take(512))
+        {
+            if keep.insert(idx) {
+                out.push(admissible_rows[idx].clone());
+            }
+        }
+        out
+    } else {
+        admissible_rows
+    };
+
+    let obj_vecs: Vec<Vec<f64>> = pool.iter().map(|row| row.3.to_vec()).collect();
+    let fronts = fast_non_dominated_sort(&obj_vecs);
+
+    let mut ranked = Vec::new();
+    for (rank, front) in fronts.into_iter().enumerate() {
+        for idx in front {
+            let (global_index, material_class, ood_confidence, objectives) = pool[idx].clone();
+            ranked.push(ScoredCandidate {
+                global_index,
+                material_class,
+                ood_confidence,
+                objectives,
+                pareto_rank: rank,
+            });
+            if ranked.len() >= top_k {
+                break;
+            }
+        }
+        if ranked.len() >= top_k {
+            break;
+        }
+    }
+
+    Ok(ShardSweepSummary {
+        start,
+        stop,
+        evaluated: n_samples,
+        admissible,
+        top_candidates: ranked,
+    })
+}
