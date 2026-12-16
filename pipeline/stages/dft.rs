@@ -14,31 +14,65 @@ pub fn run_dft_stage(
     run_dft_stage_with_energies(pw_executable, work_root, structures).0
 }
 
-/// Run Quantum ESPRESSO `pw.x` over `structures` and return both `DFTState` and converged `(cid, energy_ev)` pairs.
+/// Run Quantum ESPRESSO `pw.x` over `structures` (in parallel across available CPU cores)
+/// and return both `DFTState` and converged `(cid, energy_ev)` pairs in deterministic input order.
 pub fn run_dft_stage_with_energies(
     pw_executable: &str,
     work_root: &Path,
     structures: &[(&str, &Structure)],
 ) -> (DFTState, Vec<(String, f64)>) {
-    let mut n_converged = 0usize;
-    let mut n_failed = 0usize;
-    let mut energies = Vec::new();
-    for &(cid, st) in structures {
+    use rayon::prelude::*;
+
+    let omp_threads = std::env::var("OMP_NUM_THREADS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(4)
+        .max(1);
+    let avail_cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let dft_workers = std::env::var("HYDROGEN_DFT_WORKERS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or_else(|| (avail_cpus / omp_threads).max(1))
+        .max(1)
+        .min(structures.len().max(1));
+
+    let run_one = |&(cid, st): &(&str, &Structure)| -> (bool, Option<(String, f64)>) {
         let mut qe_cfg = QEConfig::default();
         let has_magnetic = st.atoms.iter().any(|a| default_magmom(&a.symbol) > 0.0);
         qe_cfg.nspin = if has_magnetic { 2 } else { 1 };
         match run_pw_x(pw_executable, &work_root.join(cid), st, &qe_cfg) {
-            Ok(res) if res.converged && res.job_done => {
-                n_converged += 1;
-                if let Some(e_ev) = res.total_energy_ev {
-                    energies.push((cid.to_owned(), e_ev));
-                }
-            }
-            Ok(_) => n_failed += 1,
+            Ok(res) if res.converged && res.job_done => (true, res.total_energy_ev.map(|e| (cid.to_owned(), e))),
+            Ok(_) => (false, None),
             Err(err) => {
                 eprintln!("[dft] {cid} pw.x error: {err}");
-                n_failed += 1;
+                (false, None)
             }
+        }
+    };
+
+    let outcomes: Vec<(bool, Option<(String, f64)>)> = if dft_workers > 1 {
+        if let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(dft_workers).build() {
+            pool.install(|| structures.par_iter().map(run_one).collect())
+        } else {
+            structures.iter().map(run_one).collect()
+        }
+    } else {
+        structures.iter().map(run_one).collect()
+    };
+
+    let mut n_converged = 0usize;
+    let mut n_failed = 0usize;
+    let mut energies = Vec::new();
+    for (ok, energy) in outcomes {
+        if ok {
+            n_converged += 1;
+            if let Some(pair) = energy {
+                energies.push(pair);
+            }
+        } else {
+            n_failed += 1;
         }
     }
     (

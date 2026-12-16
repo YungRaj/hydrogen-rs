@@ -363,7 +363,17 @@ pub fn run_full_campaign(
     let mut winner_thermos: Vec<Option<AdsorptionThermochemistry>> = vec![None; winners.len()];
     if let Some(p) = onnx_path {
         use rayon::prelude::*;
-        let n_workers = if cfg!(feature = "mlip-ort-cuda") { 4 } else { 1 };
+        let n_workers = std::env::var("HYDROGEN_PHASE1_WORKERS")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or_else(|| {
+                if cfg!(feature = "mlip-ort-cuda") {
+                    crate::screening::esen_ort::default_mlip_stream_count().max(4)
+                } else {
+                    1
+                }
+            })
+            .max(1);
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(n_workers)
             .build()
@@ -413,12 +423,18 @@ pub fn run_full_campaign(
                         fmax_ev_a: 0.15,
                         ..RelaxationConfig::default()
                     };
-                    let init_st = relax_structure_onnx(p, &raw_init, "eSen-MD-Direct", &end_cfg)
-                        .map(|r| r.structure)
-                        .unwrap_or(raw_init);
-                    let final_st = relax_structure_onnx(p, &raw_final, "eSen-MD-Direct", &end_cfg)
-                        .map(|r| r.structure)
-                        .unwrap_or(raw_final);
+                    let (init_st, final_st) = rayon::join(
+                        || {
+                            relax_structure_onnx(p, &raw_init, "eSen-MD-Direct", &end_cfg)
+                                .map(|r| r.structure)
+                                .unwrap_or(raw_init)
+                        },
+                        || {
+                            relax_structure_onnx(p, &raw_final, "eSen-MD-Direct", &end_cfg)
+                                .map(|r| r.structure)
+                                .unwrap_or(raw_final)
+                        },
+                    );
                     if let Ok(neb) =
                         run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 120, 0.35, "eSen-MD-Direct")
                     {
@@ -625,16 +641,29 @@ pub fn run_full_campaign(
     {
         let pw_str = pw_exe.display().to_string();
         let dft_root = results_root.join("dft");
-        let refs: Vec<(&str, &crate::screening::structure_builders::Structure)> =
+        let n_slabs = built_slabs.len();
+        let mut combined_refs: Vec<(&str, &crate::screening::structure_builders::Structure)> =
             built_slabs.iter().map(|(id, st)| (id.as_str(), st)).collect();
-        let (st, en) = run_dft_stage_with_energies(&pw_str, &dft_root, &refs);
+        if run_dft_ads && !ads_structures.is_empty() {
+            combined_refs.extend(ads_structures.iter().map(|(id, st)| (id.as_str(), st)));
+        }
+        let (_, all_en) = run_dft_stage_with_energies(&pw_str, &dft_root, &combined_refs);
+        let slab_ids: std::collections::HashSet<&str> =
+            built_slabs.iter().map(|(id, _)| id.as_str()).collect();
+        let en: Vec<(String, f64)> = all_en
+            .iter()
+            .filter(|(cid, _)| slab_ids.contains(cid.as_str()))
+            .cloned()
+            .collect();
+        let n_slab_conv = en.len();
+        let st = crate::data_models::stages::DFTState {
+            n_validated: n_slabs,
+            n_converged: n_slab_conv,
+            n_failed: n_slabs.saturating_sub(n_slab_conv),
+        };
         let mut ads_records = Vec::new();
         if run_dft_ads && !ads_structures.is_empty() {
-            let ads_refs: Vec<(&str, &crate::screening::structure_builders::Structure)> =
-                ads_structures.iter().map(|(id, st)| (id.as_str(), st)).collect();
-            let (_, ads_en) = run_dft_stage_with_energies(&pw_str, &dft_root, &ads_refs);
-            let e_map: std::collections::HashMap<String, f64> =
-                en.iter().chain(ads_en.iter()).cloned().collect();
+            let e_map: std::collections::HashMap<String, f64> = all_en.into_iter().collect();
             let e_h2 = e_map.get("ref_H2").copied();
             let n_graphene = ads_structures
                 .iter()

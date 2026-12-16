@@ -58,18 +58,30 @@ pub fn run_mlip_neb_onnx(
     let mut alpha = 0.1_f64;
     let mut n_pos = 0usize;
 
+    // Fixed endpoints (0 and n-1) never move during NEB; evaluate them once before the loop.
+    let (res_init, res_final) = rayon::join(
+        || evaluate_esen_onnx(onnx_path, &images[0], model_name),
+        || evaluate_esen_onnx(onnx_path, &images[n - 1], model_name),
+    );
+    let eval_init = res_init?;
+    let eval_final = res_final?;
+    energies[0] = eval_init.total_energy_ev;
+    energies[n - 1] = eval_final.total_energy_ev;
+
     for _step in 0..max_steps.max(1) {
         use rayon::prelude::*;
-        let evals: Vec<Result<_, MlipError>> = images
+        let interior_evals: Vec<Result<_, MlipError>> = images[1..(n - 1)]
             .par_iter()
             .map(|img| evaluate_esen_onnx(onnx_path, img, model_name))
             .collect();
-        let mut forces_all = Vec::with_capacity(n);
-        for (idx, res) in evals.into_iter().enumerate() {
+        let mut forces_all: Vec<Vec<[f64; 3]>> = Vec::with_capacity(n);
+        forces_all.push(eval_init.forces_ev_a.clone());
+        for (offset, res) in interior_evals.into_iter().enumerate() {
             let eval = res?;
-            energies[idx] = eval.total_energy_ev;
+            energies[offset + 1] = eval.total_energy_ev;
             forces_all.push(eval.forces_ev_a);
         }
+        forces_all.push(eval_final.forces_ev_a.clone());
 
         let mut max_neb_f = 0.0_f64;
         let mut neb_forces = vec![vec![[0.0_f64; 3]; images[0].atoms.len()]; n];

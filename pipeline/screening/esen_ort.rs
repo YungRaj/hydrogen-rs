@@ -79,6 +79,42 @@ pub struct AdsorptionThermochemistry {
     pub e_act_bep_ev: f64,
 }
 
+/// Return the active ONNX Runtime session-pool stream count (`HYDROGEN_ORT_STREAMS` override,
+/// or GPU-VRAM auto-scaled up to 16 streams on CUDA, `1` on CPU).
+pub fn default_mlip_stream_count() -> usize {
+    if let Ok(v) = std::env::var("HYDROGEN_ORT_STREAMS") {
+        if let Ok(n) = v.parse::<usize>() {
+            return n.max(1);
+        }
+    }
+    #[cfg(feature = "mlip-ort-cuda")]
+    {
+        use std::sync::OnceLock;
+        static AUTO_STREAMS: OnceLock<usize> = OnceLock::new();
+        *AUTO_STREAMS.get_or_init(|| {
+            let vram_mib = std::process::Command::new("nvidia-smi")
+                .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .next()
+                        .and_then(|line| line.trim().parse::<usize>().ok())
+                });
+            match vram_mib {
+                Some(mib) => (mib / 5120).clamp(3, 16),
+                None => 3,
+            }
+        })
+    }
+    #[cfg(not(feature = "mlip-ort-cuda"))]
+    {
+        1
+    }
+}
+
 /// Evaluate `ΔE_C`, `ΔE_H`, `ΔG(T)` (at `1073.15 K`), coking index, and BEP activation barrier.
 pub fn evaluate_adsorption_thermochemistry_onnx(
     onnx_path: &Path,
@@ -186,16 +222,33 @@ pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
         ensure_clearance(&mut slab_c_hollow, 1.55);
         let mut slab_h = add_adsorbate_on_top(&frozen_slab, "H", 1.55);
         ensure_clearance(&mut slab_h, 1.25);
-        let e_c_top = relax_structure_onnx(onnx_path, &slab_c_top, model_name, &relax_ads_cfg)
-            .map(|r| r.final_energy_ev)
-            .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_c_top, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));
-        let e_c_hollow = relax_structure_onnx(onnx_path, &slab_c_hollow, model_name, &relax_ads_cfg)
-            .map(|r| r.final_energy_ev)
-            .unwrap_or(e_c_top);
+        let eval_ads_energy = |st: &Structure, fallback: f64| -> f64 {
+            relax_structure_onnx(onnx_path, st, model_name, &relax_ads_cfg)
+                .map(|r| r.final_energy_ev)
+                .unwrap_or_else(|_| {
+                    evaluate_esen_onnx(onnx_path, st, model_name)
+                        .map(|e| e.total_energy_ev)
+                        .unwrap_or(fallback)
+                })
+        };
+        let (e_c_top, e_c_hollow, e_slab_h) = if default_mlip_stream_count() > 1 {
+            let ((ct, ch), sh) = rayon::join(
+                || {
+                    rayon::join(
+                        || eval_ads_energy(&slab_c_top, e_slab),
+                        || eval_ads_energy(&slab_c_hollow, f64::INFINITY),
+                    )
+                },
+                || eval_ads_energy(&slab_h, e_slab),
+            );
+            (ct, if ch.is_finite() { ch } else { ct }, sh)
+        } else {
+            let ct = eval_ads_energy(&slab_c_top, e_slab);
+            let ch = eval_ads_energy(&slab_c_hollow, ct);
+            let sh = eval_ads_energy(&slab_h, e_slab);
+            (ct, ch, sh)
+        };
         let e_slab_c = e_c_top.min(e_c_hollow);
-        let e_slab_h = relax_structure_onnx(onnx_path, &slab_h, model_name, &relax_ads_cfg)
-            .map(|r| r.final_energy_ev)
-            .unwrap_or_else(|_| evaluate_esen_onnx(onnx_path, &slab_h, model_name).map(|e| e.total_energy_ev).unwrap_or(e_slab));
 
         let e_c_ref = e_c_ref;
         let e_h_ref = 0.5 * e_h2;
@@ -289,11 +342,7 @@ pub fn evaluate_esen_onnx(
             .map_err(|e| MlipError::Inference(e.clone()))?;
 
         static SESSION_POOL: OnceLock<(Mutex<SessionPool>, Condvar)> = OnceLock::new();
-        let max_streams = std::env::var("HYDROGEN_ORT_STREAMS")
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .unwrap_or_else(|| if cfg!(feature = "mlip-ort-cuda") { 3 } else { 1 })
-            .max(1);
+        let max_streams = default_mlip_stream_count();
         let (pool_lock, pool_cv) = SESSION_POOL.get_or_init(|| {
             (
                 Mutex::new(SessionPool {
@@ -349,9 +398,13 @@ pub fn evaluate_esen_onnx(
                         .map_err(|e| MlipError::Inference(e.to_string()))?;
                     #[cfg(feature = "mlip-ort-cuda")]
                     let mut builder = builder
+                        .with_parallel_execution(false)
+                        .map_err(|e| MlipError::Inference(e.to_string()))?
                         .with_execution_providers([
                             ort::ep::CUDA::default()
                                 .with_tf32(true)
+                                .with_prefer_nhwc(true)
+                                .with_fuse_conv_bias(true)
                                 .with_conv_algorithm_search(
                                     ort::ep::cuda::ConvAlgorithmSearch::Heuristic,
                                 )

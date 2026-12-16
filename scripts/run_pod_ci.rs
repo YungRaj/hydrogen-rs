@@ -172,6 +172,7 @@ fn wait_for_ssh(
 fn deploy_fresh_pod(
     api_key: &str,
     max_cost_per_hr: f64,
+    gpu_type_filter: Option<&str>,
     ssh_key: &str,
 ) -> Result<(String, String, u16), String> {
     let pub_key = load_ssh_public_key(ssh_key)?;
@@ -184,7 +185,13 @@ fn deploy_fresh_pod(
     let mut eligible: Vec<(f64, u8, String)> = Vec::new();
     for g in gpus {
         let gid = g["id"].as_str().unwrap_or_default().to_owned();
-        if !gid.starts_with("NVIDIA") || g["secureCloud"].as_bool() != Some(true) {
+        let display = g["displayName"].as_str().unwrap_or_default();
+        if let Some(filter) = gpu_type_filter {
+            let f_low = filter.to_ascii_lowercase();
+            if gid.to_ascii_lowercase() != f_low && display.to_ascii_lowercase() != f_low {
+                continue;
+            }
+        } else if !gid.starts_with("NVIDIA") || g["secureCloud"].as_bool() != Some(true) {
             continue;
         }
         let price = g["lowestPrice"]["uninterruptablePrice"].as_f64();
@@ -203,7 +210,7 @@ fn deploy_fresh_pod(
     eligible.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     if eligible.is_empty() {
         return Err(format!(
-            "No Secure Cloud NVIDIA GPU available under ${max_cost_per_hr:.2}/hr"
+            "No Secure Cloud NVIDIA GPU (filter={gpu_type_filter:?}) available under ${max_cost_per_hr:.2}/hr"
         ));
     }
 
@@ -335,16 +342,84 @@ fn mini_mlip_onnx_hex() -> String {
     model.iter().map(|b| format!("\\x{b:02x}")).collect()
 }
 
-fn run_remote_ci_and_campaign(
-    ip: &str,
-    port: u16,
-    ssh_key: &str,
-    repo_root: &Path,
-    features: &[&str],
-    production_14m: bool,
-    production_wide: bool,
-) -> Result<i32, String> {
-    println!("[runpod-ci] Streaming hydrogen-rs snapshot to pod...");
+const REMOTE_SETUP_WORKSPACE_AND_RUST: &str = r#"mkdir -p /workspace/hydrogen-rs
+tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-rs
+cd /workspace/hydrogen-rs
+if ! command -v cargo >/dev/null 2>&1; then
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >/dev/null 2>&1
+fi
+export PATH="$HOME/.cargo/bin:$PATH"
+if ! command -v pkg-config >/dev/null 2>&1; then
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libssl-dev >/dev/null || true
+fi"#;
+
+const REMOTE_SETUP_ORT_GPU_AND_FP32: &str = r#"if [ ! -f /opt/ort-gpu/lib/libonnxruntime.so ]; then
+  echo "[pod] Installing official onnxruntime-linux-x64-gpu (CUDA 12 + cuDNN 9)..."
+  ORT_URL=$(curl -fsSL https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -o 'https://[^"]*onnxruntime-linux-x64-gpu-[^"]*\.tgz' | head -n1 || true)
+  if [ -z "$ORT_URL" ]; then
+    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-linux-x64-gpu-1.24.2.tgz"
+  fi
+  mkdir -p /opt/ort-gpu
+  curl -fsSL "$ORT_URL" | tar -xz --strip-components=1 -C /opt/ort-gpu
+fi
+export ORT_DYLIB_PATH="/opt/ort-gpu/lib/libonnxruntime.so"
+export LD_LIBRARY_PATH="/opt/ort-gpu/lib:${LD_LIBRARY_PATH:-}"
+echo "[pod] ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
+if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
+  pip install --break-system-packages -q onnx >/dev/null 2>&1 || pip install -q onnx >/dev/null 2>&1 || true
+  python3 - <<'PY' || true
+import onnx, numpy as np
+from onnx import numpy_helper, TensorProto
+m = onnx.load("/workspace/hydrogen-rs/models/esen_sm.onnx")
+changed = 0
+for init in m.graph.initializer:
+    if init.data_type == TensorProto.DOUBLE:
+        init.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(init).astype(np.float32), name=init.name))
+        changed += 1
+for node in m.graph.node:
+    if node.op_type == "Cast":
+        for attr in node.attribute:
+            if attr.name == "to" and attr.i == TensorProto.DOUBLE:
+                attr.i = TensorProto.FLOAT
+                changed += 1
+    for attr in node.attribute:
+        if attr.type == onnx.AttributeProto.TENSOR and attr.t.data_type == TensorProto.DOUBLE:
+            attr.t.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(attr.t).astype(np.float32), name=attr.t.name))
+            changed += 1
+for vi in list(m.graph.value_info) + list(m.graph.input) + list(m.graph.output):
+    if vi.type.tensor_type.elem_type == TensorProto.DOUBLE:
+        vi.type.tensor_type.elem_type = TensorProto.FLOAT
+if changed:
+    onnx.save(m, "/workspace/hydrogen-rs/models/esen_sm.onnx")
+    print(f"[pod] Converted {changed} DOUBLE nodes/initializers -> FLOAT32 for CUDA EP")
+PY
+fi"#;
+
+const REMOTE_SETUP_QE_AND_UPFS: &str = r#"if ! command -v micromamba >/dev/null 2>&1; then
+  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C /usr/local/bin --strip-components=1 bin/micromamba >/dev/null 2>&1
+fi
+if [ ! -x /opt/envs/qe-env/bin/pw.x ]; then
+  echo "[pod] Installing quantum-espresso (qe) via micromamba..."
+  micromamba create -y -p /opt/envs/qe-env -c conda-forge qe >/dev/null 2>&1
+fi
+mkdir -p /opt/qe_pseudos
+for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF Ti.pbe-spn-kjpaw_psl.1.0.0.UPF Al.pbe-n-kjpaw_psl.1.0.0.UPF V.pbe-spnl-kjpaw_psl.1.0.0.UPF Cr.pbe-spn-kjpaw_psl.1.0.0.UPF Ag.pbe-n-kjpaw_psl.1.0.0.UPF Sn.pbe-dn-kjpaw_psl.1.0.0.UPF Y.pbe-spn-kjpaw_psl.1.0.0.UPF N.pbe-n-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF Pd.pbe-n-kjpaw_psl.1.0.0.UPF Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Hf.pbe-spn-kjpaw_psl.1.0.0.UPF Mn.pbe-spn-kjpaw_psl.0.3.1.UPF Sc.pbe-spn-kjpaw_psl.1.0.0.UPF Zr.pbe-spn-kjpaw_psl.1.0.0.UPF Nb.pbe-spn-kjpaw_psl.1.0.0.UPF Mo.pbe-spn-kjpaw_psl.1.0.0.UPF Ru.pbe-spn-kjpaw_psl.1.0.0.UPF Rh.pbe-spn-kjpaw_psl.1.0.0.UPF W.pbe-spn-kjpaw_psl.1.0.0.UPF Ir.pbe-n-kjpaw_psl.0.2.3.UPF Au.pbe-n-kjpaw_psl.1.0.0.UPF Zn.pbe-dn-kjpaw_psl.1.0.0.UPF Ga.pbe-dn-kjpaw_psl.1.0.0.UPF In.pbe-dn-kjpaw_psl.1.0.0.UPF Bi.pbe-dn-kjpaw_psl.1.0.0.UPF Si.pbe-n-kjpaw_psl.1.0.0.UPF La.pbe-spfn-kjpaw_psl.1.0.0.UPF Sr.pbe-spn-kjpaw_psl.1.0.0.UPF Ba.pbe-spn-kjpaw_psl.1.0.0.UPF Ca.pbe-spn-kjpaw_psl.1.0.0.UPF; do
+  if [ ! -f "/opt/qe_pseudos/$upf" ]; then
+    curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "/opt/qe_pseudos/$upf" || rm -f "/opt/qe_pseudos/$upf"
+  fi
+done
+export PATH="/opt/envs/qe-env/bin:$PATH"
+export QE_PW_EXECUTABLE="/opt/envs/qe-env/bin/pw.x"
+export QE_PSEUDO_DIR="/opt/qe_pseudos"
+export QE_CALCULATION="scf"
+export QE_ECUTWFC="30.0"
+export QE_KPOINTS="1 1 1"
+export QE_NSPIN="1"
+export QE_CONV_THR="1.0e-3"
+export QE_MIXING_BETA="0.5"
+export OMP_NUM_THREADS=4"#;
+
+fn package_repo_tarball(repo_root: &Path) -> Result<Vec<u8>, String> {
     let files_out = Command::new("git")
         .args(["ls-files", "--cached", "--others", "--exclude-standard"])
         .current_dir(repo_root)
@@ -358,7 +433,6 @@ fn run_remote_ci_and_campaign(
         .lines()
         .filter(|l| !l.is_empty() && repo_root.join(l).exists())
         .collect();
-
     let mut tar_child = Command::new("tar")
         .args(["-czf", "-", "--no-xattrs", "-T", "-"])
         .env("COPYFILE_DISABLE", "1")
@@ -378,6 +452,51 @@ fn run_remote_ci_and_campaign(
     if !tar_out.status.success() {
         return Err("tar failed to package repository".to_owned());
     }
+    Ok(tar_out.stdout)
+}
+
+fn run_remote_script_with_stdin(
+    ip: &str,
+    port: u16,
+    ssh_key: &str,
+    remote_script: &str,
+    stdin_bytes: &[u8],
+) -> Result<i32, String> {
+    let mut ssh_child = Command::new("ssh")
+        .args([
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR",
+            "-p", &port.to_string(),
+            "-i", ssh_key,
+            &format!("root@{ip}"),
+            remote_script,
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("ssh spawn failed: {e}"))?;
+    if let Some(mut stdin) = ssh_child.stdin.take() {
+        stdin
+            .write_all(stdin_bytes)
+            .map_err(|e| format!("ssh stdin stream failed: {e}"))?;
+    }
+    let status = ssh_child
+        .wait()
+        .map_err(|e| format!("ssh wait failed: {e}"))?;
+    Ok(status.code().unwrap_or(1))
+}
+
+fn run_remote_ci_and_campaign(
+    ip: &str,
+    port: u16,
+    ssh_key: &str,
+    repo_root: &Path,
+    features: &[&str],
+    production_14m: bool,
+    production_wide: bool,
+) -> Result<i32, String> {
+    println!("[runpod-ci] Streaming hydrogen-rs snapshot to pod...");
+    let tar_bytes = package_repo_tarball(repo_root)?;
 
     let feature_flag = if features.is_empty() {
         String::new()
@@ -438,70 +557,12 @@ if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
 else
   export HYDROGEN_ESEN_ONNX="/opt/esen_models/esen_sm.onnx"
 fi
-if [ ! -f /opt/ort-gpu/lib/libonnxruntime.so ]; then
-  echo "[pod] Installing official onnxruntime-linux-x64-gpu (CUDA 12 + cuDNN 9)..."
-  ORT_URL=$(curl -fsSL https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -o 'https://[^"]*onnxruntime-linux-x64-gpu-[^"]*\.tgz' | head -n1 || true)
-  if [ -z "$ORT_URL" ]; then
-    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-linux-x64-gpu-1.24.2.tgz"
-  fi
-  mkdir -p /opt/ort-gpu
-  curl -fsSL "$ORT_URL" | tar -xz --strip-components=1 -C /opt/ort-gpu
-fi
-export ORT_DYLIB_PATH="/opt/ort-gpu/lib/libonnxruntime.so"
-export LD_LIBRARY_PATH="/opt/ort-gpu/lib:${{LD_LIBRARY_PATH:-}}"
-echo "[pod] ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
-if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
-  pip install --break-system-packages -q onnx >/dev/null 2>&1 || pip install -q onnx >/dev/null 2>&1 || true
-  python3 - <<'PY' || true
-import onnx, numpy as np
-from onnx import numpy_helper, TensorProto
-m = onnx.load("/workspace/hydrogen-rs/models/esen_sm.onnx")
-changed = 0
-for init in m.graph.initializer:
-    if init.data_type == TensorProto.DOUBLE:
-        init.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(init).astype(np.float32), name=init.name))
-        changed += 1
-for node in m.graph.node:
-    if node.op_type == "Cast":
-        for attr in node.attribute:
-            if attr.name == "to" and attr.i == TensorProto.DOUBLE:
-                attr.i = TensorProto.FLOAT
-                changed += 1
-    for attr in node.attribute:
-        if attr.type == onnx.AttributeProto.TENSOR and attr.t.data_type == TensorProto.DOUBLE:
-            attr.t.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(attr.t).astype(np.float32), name=attr.t.name))
-            changed += 1
-for vi in list(m.graph.value_info) + list(m.graph.input) + list(m.graph.output):
-    if vi.type.tensor_type.elem_type == TensorProto.DOUBLE:
-        vi.type.tensor_type.elem_type = TensorProto.FLOAT
-if changed:
-    onnx.save(m, "/workspace/hydrogen-rs/models/esen_sm.onnx")
-    print(f"[pod] Converted {{changed}} DOUBLE nodes/initializers -> FLOAT32 for CUDA EP")
-PY
-fi
+{REMOTE_SETUP_ORT_GPU_AND_FP32}
 "#
         ));
     }
-    bootstrap.push_str(
-        r#"
-if ! command -v pkg-config >/dev/null 2>&1; then
-  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libssl-dev >/dev/null || true
-fi
-if ! command -v micromamba >/dev/null 2>&1; then
-  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C /usr/local/bin --strip-components=1 bin/micromamba
-fi
-if [ ! -x /opt/envs/qe-env/bin/pw.x ]; then
-  echo "[pod] Installing quantum-espresso (qe) via micromamba..."
-  micromamba create -y -p /opt/envs/qe-env -c conda-forge qe
-fi
-mkdir -p /opt/qe_pseudos
-for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF Ti.pbe-spn-kjpaw_psl.1.0.0.UPF Al.pbe-n-kjpaw_psl.1.0.0.UPF V.pbe-spnl-kjpaw_psl.1.0.0.UPF Cr.pbe-spn-kjpaw_psl.1.0.0.UPF Ag.pbe-n-kjpaw_psl.1.0.0.UPF Sn.pbe-dn-kjpaw_psl.1.0.0.UPF Y.pbe-spn-kjpaw_psl.1.0.0.UPF N.pbe-n-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF Pd.pbe-n-kjpaw_psl.1.0.0.UPF Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Hf.pbe-spn-kjpaw_psl.1.0.0.UPF Mn.pbe-spn-kjpaw_psl.0.3.1.UPF Sc.pbe-spn-kjpaw_psl.1.0.0.UPF Zr.pbe-spn-kjpaw_psl.1.0.0.UPF Nb.pbe-spn-kjpaw_psl.1.0.0.UPF Mo.pbe-spn-kjpaw_psl.1.0.0.UPF Ru.pbe-spn-kjpaw_psl.1.0.0.UPF Rh.pbe-spn-kjpaw_psl.1.0.0.UPF W.pbe-spn-kjpaw_psl.1.0.0.UPF Ir.pbe-n-kjpaw_psl.0.2.3.UPF Au.pbe-n-kjpaw_psl.1.0.0.UPF Zn.pbe-dn-kjpaw_psl.1.0.0.UPF Ga.pbe-dn-kjpaw_psl.1.0.0.UPF In.pbe-dn-kjpaw_psl.1.0.0.UPF Bi.pbe-dn-kjpaw_psl.1.0.0.UPF Si.pbe-n-kjpaw_psl.1.0.0.UPF La.pbe-spfn-kjpaw_psl.1.0.0.UPF Sr.pbe-spn-kjpaw_psl.1.0.0.UPF Ba.pbe-spn-kjpaw_psl.1.0.0.UPF Ca.pbe-spn-kjpaw_psl.1.0.0.UPF; do
-  if [ ! -f "/opt/qe_pseudos/$upf" ]; then
-    curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "/opt/qe_pseudos/$upf" || rm -f "/opt/qe_pseudos/$upf"
-  fi
-done
-"#,
-    );
+    bootstrap.push('\n');
+    bootstrap.push_str(REMOTE_SETUP_QE_AND_UPFS);
 
     let (dft_max, dft_fast_ci, dft_ads, campaign_args) = if production_wide {
         (
@@ -528,32 +589,16 @@ done
 
     let remote_script = format!(
         r#"set -euo pipefail
-mkdir -p /workspace/hydrogen-rs
-tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-rs
-cd /workspace/hydrogen-rs
-if ! command -v cargo >/dev/null 2>&1; then
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-fi
-export PATH="$HOME/.cargo/bin:$PATH"
+{REMOTE_SETUP_WORKSPACE_AND_RUST}
 {bootstrap}
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 echo "[pod] Running cargo test --all-targets {feature_flag}..."
 cargo test --all-targets {feature_flag}
 echo "[pod] Building release binary {feature_flag}..."
 cargo build --release {feature_flag}
-export PATH="/opt/envs/qe-env/bin:$PATH"
-export QE_PW_EXECUTABLE="/opt/envs/qe-env/bin/pw.x"
-export QE_PSEUDO_DIR="/opt/qe_pseudos"
-export QE_CALCULATION="scf"
-export QE_ECUTWFC="30.0"
-export QE_KPOINTS="1 1 1"
-export QE_NSPIN="1"
-export QE_CONV_THR="1.0e-3"
-export QE_MIXING_BETA="0.5"
 export HYDROGEN_DFT_MAX_STRUCTURES="{dft_max}"
 export HYDROGEN_DFT_FAST_CI="{dft_fast_ci}"
 export HYDROGEN_DFT_ADSORPTION="{dft_ads}"
-export OMP_NUM_THREADS=4
 if ! command -v multiphaseEulerFoam >/dev/null 2>&1; then
   curl -fsSL https://dl.openfoam.com/add-debian-repo.sh | bash >/dev/null 2>&1 || true
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openfoam2406-default >/dev/null 2>&1 || true
@@ -572,34 +617,7 @@ cat /workspace/hydrogen-rs/results/reports/campaign_report.md
 "#,
     );
 
-    let mut ssh_child = Command::new("ssh")
-        .args([
-            "-o",
-            "StrictHostKeyChecking=no",
-            "-o",
-            "UserKnownHostsFile=/dev/null",
-            "-o",
-            "LogLevel=ERROR",
-            "-p",
-            &port.to_string(),
-            "-i",
-            ssh_key,
-            &format!("root@{ip}"),
-            &remote_script,
-        ])
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("ssh spawn failed: {e}"))?;
-
-    if let Some(mut stdin) = ssh_child.stdin.take() {
-        stdin
-            .write_all(&tar_out.stdout)
-            .map_err(|e| format!("ssh stdin stream failed: {e}"))?;
-    }
-    let status = ssh_child
-        .wait()
-        .map_err(|e| format!("ssh wait failed: {e}"))?;
-    Ok(status.code().unwrap_or(1))
+    run_remote_script_with_stdin(ip, port, ssh_key, &remote_script, &tar_bytes)
 }
 
 fn run_remote_bench_vs_python(
@@ -717,28 +735,9 @@ for k in ("indexed_space_100k_ms", "eq_tea_10k_ms", "stack_1k_ms", "campaign_896
 PY
 "#;
 
-    let mut ssh_child = Command::new("ssh")
-        .args([
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "LogLevel=ERROR",
-            "-p", &port.to_string(),
-            "-i", ssh_key,
-            &format!("root@{ip}"),
-            remote_bench,
-        ])
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("ssh bench spawn failed: {e}"))?;
-
-    if let Some(mut stdin) = ssh_child.stdin.take() {
-        stdin
-            .write_all(&py_tar.stdout)
-            .map_err(|e| format!("ssh bench stdin failed: {e}"))?;
-    }
-    let status = ssh_child.wait().map_err(|e| format!("ssh bench wait failed: {e}"))?;
-    if !status.success() {
-        return Err(format!("remote bench exited with {}", status.code().unwrap_or(1)));
+    let code = run_remote_script_with_stdin(ip, port, ssh_key, remote_bench, &py_tar.stdout)?;
+    if code != 0 {
+        return Err(format!("remote bench exited with {code}"));
     }
     Ok(())
 }
@@ -750,113 +749,21 @@ fn run_remote_gpu_dry_run(
     repo_root: &Path,
 ) -> Result<i32, String> {
     println!("[gpu-dry-run] Streaming hydrogen-rs snapshot to pod...");
-    let files_out = Command::new("git")
-        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
-        .current_dir(repo_root)
-        .output()
-        .map_err(|e| format!("git ls-files failed: {e}"))?;
-    if !files_out.status.success() {
-        return Err("git ls-files failed".to_owned());
-    }
-    let files: Vec<&str> = std::str::from_utf8(&files_out.stdout)
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| !l.is_empty() && repo_root.join(l).exists())
-        .collect();
-    let mut tar_child = Command::new("tar")
-        .args(["-czf", "-", "--no-xattrs", "-T", "-"])
-        .env("COPYFILE_DISABLE", "1")
-        .current_dir(repo_root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("tar failed: {e}"))?;
-    if let Some(mut stdin) = tar_child.stdin.take() {
-        stdin
-            .write_all(files.join("\n").as_bytes())
-            .map_err(|e| format!("tar stdin write failed: {e}"))?;
-    }
-    let tar_out = tar_child
-        .wait_with_output()
-        .map_err(|e| format!("tar wait failed: {e}"))?;
-    if !tar_out.status.success() {
-        return Err("tar failed to package repository".to_owned());
-    }
-
-    let remote_script = r#"set -euo pipefail
-mkdir -p /workspace/hydrogen-rs
-tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-rs
-cd /workspace/hydrogen-rs
-if ! command -v cargo >/dev/null 2>&1; then
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >/dev/null 2>&1
-fi
-export PATH="$HOME/.cargo/bin:$PATH"
+    let tar_bytes = package_repo_tarball(repo_root)?;
+    let remote_script = format!(
+        r#"set -euo pipefail
+{REMOTE_SETUP_WORKSPACE_AND_RUST}
 echo "=== HOST HARDWARE & CUDA ENV ==="
 echo "nproc=$(nproc)"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 nvcc --version 2>/dev/null | tail -n1 || true
-ldconfig -p | grep -E "libcudnn\.so|libcublas\.so|libonnxruntime" | head -n 10 || true
-python3 -c "import torch; print('torch:', torch.__version__, 'cuda:', torch.version.cuda, 'cudnn:', torch.backends.cudnn.version())" 2>/dev/null || true
-python3 -c "import onnxruntime as ort; print('py_ort:', ort.__version__, ort.get_available_providers())" 2>/dev/null || true
-
-if ! command -v pkg-config >/dev/null 2>&1; then
-  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libssl-dev >/dev/null || true
-fi
-echo "=== INSTALLING onnxruntime-linux-x64-gpu (CUDA 12) ==="
-if [ ! -f /opt/ort-gpu/lib/libonnxruntime.so ]; then
-  ORT_URL=$(curl -fsSL https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -o 'https://[^"]*onnxruntime-linux-x64-gpu-[^"]*\.tgz' | head -n1 || true)
-  if [ -z "$ORT_URL" ]; then
-    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-linux-x64-gpu-1.24.2.tgz"
-  fi
-  echo "Downloading $ORT_URL"
-  mkdir -p /opt/ort-gpu
-  curl -fsSL "$ORT_URL" | tar -xz --strip-components=1 -C /opt/ort-gpu
-fi
-export ORT_DYLIB_PATH="/opt/ort-gpu/lib/libonnxruntime.so"
-export LD_LIBRARY_PATH="/opt/ort-gpu/lib:${LD_LIBRARY_PATH:-}"
-ls -lh /opt/ort-gpu/lib/libonnxruntime*
-echo "ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
-
-echo "=== CONVERTING eSEN ONNX DOUBLE (11) -> FLOAT32 (1) FOR CUDA ScatterND ==="
-pip install --break-system-packages -q onnx || pip install -q onnx
-python3 - <<'PY'
-import onnx
-from onnx import numpy_helper, TensorProto
-import numpy as np
-
-m = onnx.load("models/esen_sm.onnx")
-n_init = 0
-for init in m.graph.initializer:
-    if init.data_type == TensorProto.DOUBLE:
-        arr = numpy_helper.to_array(init).astype(np.float32)
-        init.CopyFrom(numpy_helper.from_array(arr, name=init.name))
-        n_init += 1
-n_cast = 0
-for node in m.graph.node:
-    if node.op_type == "Cast":
-        for attr in node.attribute:
-            if attr.name == "to" and attr.i == TensorProto.DOUBLE:
-                attr.i = TensorProto.FLOAT
-                n_cast += 1
-    for attr in node.attribute:
-        if attr.type == onnx.AttributeProto.TENSOR and attr.t.data_type == TensorProto.DOUBLE:
-            arr = numpy_helper.to_array(attr.t).astype(np.float32)
-            attr.t.CopyFrom(numpy_helper.from_array(arr, name=attr.t.name))
-            n_cast += 1
-for vi in list(m.graph.value_info) + list(m.graph.input) + list(m.graph.output):
-    if vi.type.tensor_type.elem_type == TensorProto.DOUBLE:
-        vi.type.tensor_type.elem_type = TensorProto.FLOAT
-onnx.save(m, "models/esen_sm.onnx")
-print(f"Converted DOUBLE->FLOAT32: initializers={n_init}, cast_or_const={n_cast}")
-PY
-
+{REMOTE_SETUP_ORT_GPU_AND_FP32}
 echo "=== BUILDING RELEASE (--features mlip-ort-cuda) ==="
 cargo build --release --features mlip-ort-cuda --bin hydrogen
 echo "=== TESTING MLIP-ORT-CUDA UNIT TEST ==="
 cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
 export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
 export HYDROGEN_DFT_MAX_STRUCTURES="0"
-
 echo "=== PROFILING GPU PHASE 1 (100 samples/class, top_k=14) ==="
 nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used --format=csv -l 1 > /tmp/gpu_util.log &
 NV_PID=$!
@@ -866,43 +773,124 @@ T1=$(date +%s)
 echo "wall_s=$((T1-T0))"
 kill $NV_PID 2>/dev/null || true
 wait $NV_PID 2>/dev/null || true
-
-echo "=== PHASE 1 MLIP VERIFICATION ==="
 python3 - <<'PY'
 import json
 d = json.load(open('/tmp/hydrogen_dry.json'))
 p1 = d['state']['phase1']
 for k in ('elapsed_s', 'mlip_relaxed_energy_ev', 'mlip_e_act_bep_ev', 'mlip_neb_converged', 'mlip_neb_forward_barrier_ev', 'top_catalysts_count'):
-    print(f"  {k}: {p1.get(k)}")
-assert p1.get('mlip_relaxed_energy_ev') is not None, "ERROR: MLIP ONNX did NOT execute (mlip_relaxed_energy_ev is None)!"
+    print(f"  {{k}}: {{p1.get(k)}}")
+assert p1.get('mlip_relaxed_energy_ev') is not None, "ERROR: MLIP ONNX did NOT execute!"
 PY
+awk -F',' 'NR>1 {{gsub(/[^0-9]/,"",$2); gsub(/[^0-9]/,"",$4); if($2+0>max) max=$2+0; if($4+0>vram) vram=$4+0; count++}} END {{printf "samples=%d max_gpu_util=%d%% max_vram_mib=%d\n", count, max, vram}}' /tmp/gpu_util.log
+"#
+    );
+    run_remote_script_with_stdin(ip, port, ssh_key, &remote_script, &tar_bytes)
+}
 
-echo "=== GPU UTILIZATION SAMPLES ==="
-head -n 25 /tmp/gpu_util.log
-echo "=== MAX GPU UTIL & VRAM ==="
-awk -F',' 'NR>1 {gsub(/[^0-9]/,"",$2); gsub(/[^0-9]/,"",$4); if($2+0>max) max=$2+0; if($4+0>vram) vram=$4+0; count++} END {printf "samples=%d max_gpu_util=%d%% max_vram_mib=%d\n", count, max, vram}' /tmp/gpu_util.log
-"#;
+fn run_remote_gpu_benchmark(
+    ip: &str,
+    port: u16,
+    ssh_key: &str,
+    repo_root: &Path,
+) -> Result<i32, String> {
+    println!("[gpu-bench] Streaming hydrogen-rs snapshot to GPU pod...");
+    let tar_bytes = package_repo_tarball(repo_root)?;
+    let remote_script = format!(
+        r#"set -euo pipefail
+{REMOTE_SETUP_WORKSPACE_AND_RUST}
+echo "=== GPU HOST HARDWARE & CUDA ENV ==="
+echo "nproc=$(nproc) mem_gb=$(awk '/MemTotal/ {{printf "%.1f", $2/1048576}}' /proc/meminfo)"
+lscpu | grep -E "Model name|Socket|Core|Thread" | head -n 5 || true
+nvidia-smi --query-gpu=name,memory.total,power.limit,clocks.max.sm,clocks.max.mem,driver_version --format=csv
+python3 -c "import torch; p=torch.cuda.get_device_properties(0); print(f'torch={{torch.__version__}} cuda={{torch.version.cuda}} cudnn={{torch.backends.cudnn.version()}} sm_count={{p.multi_processor_count}} cc={{p.major}}.{{p.minor}} vram_gb={{p.total_memory/1e9:.2f}}')" 2>/dev/null || true
+{REMOTE_SETUP_ORT_GPU_AND_FP32}
+echo "=== BUILDING RELEASE BINARY & BENCH_PARITY (--features mlip-ort-cuda) ==="
+cargo build --release --features mlip-ort-cuda --bin hydrogen --example bench_parity
+echo "=== 1. PURE RUST KERNEL BENCHMARK (HOST CPU) ==="
+./target/release/examples/bench_parity
+echo "=== 2. eSEN CUDA UNIT TEST VERIFICATION ==="
+cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
+export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
+export HYDROGEN_DFT_MAX_STRUCTURES="0"
 
-    let mut ssh_child = Command::new("ssh")
-        .args([
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "LogLevel=ERROR",
-            "-p", &port.to_string(),
-            "-i", ssh_key,
-            &format!("root@{ip}"),
-            remote_script,
-        ])
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("ssh spawn failed: {e}"))?;
-    if let Some(mut stdin) = ssh_child.stdin.take() {
-        stdin
-            .write_all(&tar_out.stdout)
-            .map_err(|e| format!("ssh tar stream failed: {e}"))?;
-    }
-    let status = ssh_child.wait().map_err(|e| format!("ssh wait failed: {e}"))?;
-    Ok(status.code().unwrap_or(1))
+run_stream_bench() {{
+  local label="$1" streams="$2" workers="$3" samples="$4" topk="$5"
+  local log="/tmp/gpu_${{label}}.csv" out="/tmp/out_${{label}}.json"
+  rm -rf "/tmp/res_${{label}}" "$log" "$out"
+  nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw,clocks.gr --format=csv,noheader,nounits -lms 500 > "$log" &
+  local nv_pid=$!
+  local t0 t1
+  t0=$(python3 -c "import time; print(time.perf_counter())")
+  HYDROGEN_ORT_STREAMS="$streams" HYDROGEN_PHASE1_WORKERS="$workers" \
+    ./target/release/hydrogen --campaign full_14class --samples-per-class "$samples" --top-k "$topk" --results-dir "/tmp/res_${{label}}" > "$out"
+  t1=$(python3 -c "import time; print(time.perf_counter())")
+  kill "$nv_pid" 2>/dev/null || true
+  wait "$nv_pid" 2>/dev/null || true
+  python3 - "$label" "$streams" "$workers" "$samples" "$topk" "$t0" "$t1" "$log" "$out" <<'PY'
+import sys, json, statistics
+label, streams, workers, samples, topk, t0, t1, log_path, out_path = sys.argv[1:]
+wall_s = float(t1) - float(t0)
+p1 = json.load(open(out_path))["state"]["phase1"]
+assert p1.get("mlip_relaxed_energy_ev") is not None, f"{{label}}: MLIP did not run!"
+cols = [[], [], [], [], []]
+for line in open(log_path):
+    parts = [p.strip() for p in line.split(",")]
+    if len(parts) >= 6:
+        try:
+            for idx in range(5):
+                cols[idx].append(float(parts[idx + 1]))
+        except ValueError:
+            pass
+def stat(arr):
+    if not arr: return (0.0, 0.0, 0.0)
+    s = sorted(arr)
+    return (statistics.mean(arr), s[int(0.95 * (len(s) - 1))], max(arr))
+g, m, v, p, c = [stat(col) for col in cols]
+print(
+    f"[BENCH {{label}}] streams={{streams}} workers={{workers}} total_cands={{int(samples)*14}} top_k={{topk}} | "
+    f"wall={{wall_s:.2f}}s phase1={{p1.get('elapsed_s',0):.2f}}s | "
+    f"gpu_util avg={{g[0]:.1f}}% p95={{g[1]:.1f}}% max={{g[2]:.0f}}% | "
+    f"mem_util avg={{m[0]:.1f}}% max={{m[2]:.0f}}% | vram_max={{v[2]:.0f}}MiB | "
+    f"power avg={{p[0]:.1f}}W p95={{p[1]:.1f}}W max={{p[2]:.1f}}W | sm_clk_max={{c[2]:.0f}}MHz | "
+    f"E_rel={{p1.get('mlip_relaxed_energy_ev'):.4f}}eV E_act={{p1.get('mlip_e_act_bep_ev'):.4f}}eV"
+)
+PY
+}}
+
+VRAM_MIB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -n1 | tr -d ' ')
+MAX_SAFE_STREAMS=$(( VRAM_MIB / 4500 ))
+echo "=== 3. GPU STREAM-SCALING SWEEP (14M strided, top_k=56, 120-step NEB; vram=${{VRAM_MIB}}MiB) ==="
+run_stream_bench "s3_w4_baseline" 3 4 1000000 56
+for s in 8 16 24 32; do
+  if [ "$s" -le "$MAX_SAFE_STREAMS" ]; then
+    run_stream_bench "s${{s}}_w${{s}}" "$s" "$s" 1000000 56
+  fi
+done
+if [ "$MAX_SAFE_STREAMS" -ge 24 ]; then
+  echo "=== 4. HEAVY SCALE-UP STRESS TEST (140M strided, top_k=112, 24 streams) ==="
+  run_stream_bench "heavy_140m_topk112_s24" 24 24 10000000 112
+fi
+
+echo "=== 5. PARALLEL QE pw.x DFT ADSORPTION BENCHMARK (HOST CPU) ==="
+{REMOTE_SETUP_QE_AND_UPFS}
+export HYDROGEN_DFT_MAX_STRUCTURES="3"
+export HYDROGEN_DFT_FAST_CI="0"
+export HYDROGEN_DFT_ADSORPTION="1"
+T0=$(python3 -c "import time; print(time.perf_counter())")
+./target/release/hydrogen --campaign full_14class --samples-per-class 1000000 --top-k 56 --results-dir /tmp/res_gpu_e2e > /tmp/out_gpu_e2e.json
+T1=$(python3 -c "import time; print(time.perf_counter())")
+python3 - "$T0" "$T1" <<'PY'
+import sys, json
+wall = float(sys.argv[2]) - float(sys.argv[1])
+st = json.load(open("/tmp/out_gpu_e2e.json"))["state"]
+print(f"[GPU E2E 14M/top_k=56 + Parallel QE DFT] total_wall={{wall:.2f}}s")
+for ph in ("phase1", "phase2", "phase3", "phase4", "phase5", "phase6"):
+    extra = f" n_converged={{st[ph].get('n_converged')}} n_failed={{st[ph].get('n_failed')}} dft_ads={{len(st[ph].get('dft_adsorption', []))}}" if ph == "phase3" else ""
+    print(f"  {{ph}}: elapsed_s={{st[ph].get('elapsed_s', 0):.3f}}s{{extra}}")
+PY
+"#
+    );
+    run_remote_script_with_stdin(ip, port, ssh_key, &remote_script, &tar_bytes)
 }
 
 fn main() {
@@ -913,6 +901,8 @@ fn main() {
     let mut production_14m = false;
     let mut production_wide = false;
     let mut gpu_dry_run = false;
+    let mut gpu_bench = false;
+    let mut gpu_type: Option<String> = None;
     let mut bench_vs_python: Option<String> = None;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
     let mut ssh_key = default_ssh_key();
@@ -927,6 +917,21 @@ fn main() {
             "--production-14m" => production_14m = true,
             "--production-wide" => production_wide = true,
             "--gpu-dry-run" => gpu_dry_run = true,
+            "--gpu-bench" => gpu_bench = true,
+            "--h200-bench" => {
+                gpu_bench = true;
+                if gpu_type.is_none() {
+                    gpu_type = Some("NVIDIA H200".to_owned());
+                }
+                if max_cost < 6.0 {
+                    max_cost = 6.0;
+                }
+            }
+            "--gpu-type" => {
+                if let Some(v) = args.next() {
+                    gpu_type = Some(v);
+                }
+            }
             "--bench-vs-python" => {
                 if let Some(v) = args.next() {
                     bench_vs_python = Some(v);
@@ -944,7 +949,7 @@ fn main() {
             }
             "--help" | "-h" => {
                 println!(
-                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--production-14m] [--gpu-dry-run] [--max-cost-per-hr USD] [--ssh-key PATH]"
+                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--production-14m] [--production-wide] [--gpu-dry-run] [--gpu-bench] [--h200-bench] [--gpu-type NAME] [--max-cost-per-hr USD] [--ssh-key PATH]"
                 );
                 return;
             }
@@ -977,13 +982,13 @@ fn main() {
 
     if dry_run {
         println!(
-            "[runpod-ci] dry-run: API key resolved, ssh_key={ssh_key}, max_cost=${max_cost:.2}/hr, features={features:?}"
+            "[runpod-ci] dry-run: API key resolved, ssh_key={ssh_key}, gpu_type={gpu_type:?}, max_cost=${max_cost:.2}/hr, features={features:?}"
         );
         return;
     }
 
     let started = Instant::now();
-    let (pod_id, ip, port) = match deploy_fresh_pod(&api_key, max_cost, &ssh_key) {
+    let (pod_id, ip, port) = match deploy_fresh_pod(&api_key, max_cost, gpu_type.as_deref(), &ssh_key) {
         Ok(info) => info,
         Err(err) => {
             eprintln!("[runpod-ci] {err}");
@@ -991,7 +996,9 @@ fn main() {
         }
     };
 
-    let result = if gpu_dry_run {
+    let result = if gpu_bench {
+        run_remote_gpu_benchmark(&ip, port, &ssh_key, repo_root)
+    } else if gpu_dry_run {
         run_remote_gpu_dry_run(&ip, port, &ssh_key, repo_root)
     } else {
         run_remote_ci_and_campaign(
