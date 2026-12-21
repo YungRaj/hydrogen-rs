@@ -13,25 +13,42 @@ pub fn run_reactor_batch_stage(
     pressure_pa: f64,
 ) -> (ReactorBatchState, Vec<ReactorDispatchResult>) {
     let mut results = Vec::new();
+    let mut complete_sweeps = 0usize;
+    let mut failed_sweeps = 0usize;
     for &e in barriers_ev {
-        results.extend(sweep_reactor_grid(mode, reactor_type, e, pressure_pa));
+        if !e.is_finite() || !pressure_pa.is_finite() || pressure_pa <= 0.0 {
+            failed_sweeps += 1;
+            continue;
+        }
+        let sweep = sweep_reactor_grid(mode, reactor_type, e, pressure_pa);
+        if sweep.is_empty() {
+            failed_sweeps += 1;
+        } else {
+            complete_sweeps += 1;
+            results.extend(sweep);
+        }
     }
     let best_x = results
         .iter()
         .map(|r| r.ch4_conversion)
-        .fold(0.0_f64, f64::max);
+        .filter(|x| x.is_finite())
+        .fold(None::<f64>, |acc, x| Some(acc.map_or(x, |a| a.max(x))));
     let state = ReactorBatchState {
         n_simulations: results.len(),
         catalysts_attempted: barriers_ev.len(),
-        catalysts_simulated: barriers_ev.len(),
-        complete_sweeps: barriers_ev.len(),
+        catalysts_simulated: complete_sweeps,
+        complete_sweeps,
         partial_sweeps: 0,
-        failed_sweeps: 0,
+        failed_sweeps,
         equilibrium_check: None,
-        best_conversion: Some(best_x),
+        best_conversion: best_x,
         best_h2_cost_usd_kg: None,
-        skipped: false,
-        reason: None,
+        skipped: barriers_ev.is_empty(),
+        reason: if barriers_ev.is_empty() {
+            Some("no barriers supplied".to_owned())
+        } else {
+            None
+        },
     };
     (state, results)
 }

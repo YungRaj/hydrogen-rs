@@ -26,6 +26,15 @@ pub fn run_fuel_cell_stage_for_class(
         orr_tafel_slope_mv_dec: tafel_slope_by_class(material_class),
         ..Default::default()
     })?;
+    Ok(summarize_fuel_cell_stage(&cell, orr_overpotential_v))
+}
+
+/// Build a [`FuelCellState`] and 400-cell [`StackResult`] directly from a pre-simulated
+/// [`crate::fuel_cell::pemfc::PEMFCResult`] so stack power and efficiency strictly match the winning membrane.
+pub fn summarize_fuel_cell_stage(
+    cell: &crate::fuel_cell::pemfc::PEMFCResult,
+    orr_overpotential_v: f64,
+) -> (FuelCellState, StackResult) {
     let stack = model_stack(&StackConfig {
         cell_voltage_v: cell.peak_voltage_v,
         current_density_a_cm2: cell.peak_current_a_cm2,
@@ -41,5 +50,5 @@ pub fn run_fuel_cell_stage_for_class(
         stack_net_kw: Some(stack.net_power_kw),
         stack_efficiency: Some(stack.system_efficiency),
     };
-    Ok((state, stack))
+    (state, stack)
 }

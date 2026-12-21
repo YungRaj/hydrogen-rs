@@ -42,14 +42,17 @@ pub fn check_element_safety(elements: &[&str]) -> (bool, String) {
 
 /// Evaluate the Arrhenius rate constant from prefactor `a`, activation energy `e_act_ev` (`[eV]`), and temperature `t_k` (`[K]`).
 pub fn arrhenius_rate(a: f64, e_act_ev: f64, t_k: f64) -> f64 {
-    if t_k <= 0.0 {
+    if !a.is_finite() || !e_act_ev.is_finite() || !t_k.is_finite() || t_k <= 0.0 || a <= 0.0 {
         return 0.0;
     }
-    a * (-e_act_ev / (K_B_EV_K * t_k)).exp()
+    a * (-e_act_ev.max(0.0) / (K_B_EV_K * t_k)).exp()
 }
 
 /// Compute the Eyring transition-state theory prefactor at temperature `t_k` (`[K]`) with optional activation entropy `delta_s_ev_k` (`[eV/K]`).
 pub fn tst_prefactor(t_k: f64, delta_s_ev_k: f64) -> f64 {
+    if !t_k.is_finite() || !delta_s_ev_k.is_finite() || t_k <= 0.0 {
+        return 0.0;
+    }
     let mut a_tst = (K_B_EV_K * t_k) / H_EV_S;
     if delta_s_ev_k != 0.0 {
         a_tst *= (delta_s_ev_k / K_B_EV_K).exp();
@@ -66,7 +69,7 @@ pub fn bep_activation_energy(
     clamp: bool,
 ) -> f64 {
     let (a, b) = match material_class {
-        Some("SolidCatalyst") => (0.87, 0.75),
+        Some("SolidCatalyst") | Some("SupportedNanoparticle") => (0.87, 0.75),
         Some("HEA") => (0.90, 0.78),
         Some("MoltenMetal") => (0.50, 0.60),
         Some("SAC") => (0.95, 0.70),
@@ -81,9 +84,12 @@ pub fn bep_activation_energy(
         Some("MetalFreeCarbon") => (2.20, 0.35),
         _ => (alpha, beta),
     };
+    if !delta_e_rxn.is_finite() {
+        return f64::NAN;
+    }
     let e_act = a + b * delta_e_rxn;
     if clamp {
-        e_act.clamp(0.01, 5.0)
+        e_act.max(delta_e_rxn).clamp(0.01, 5.0)
     } else {
         e_act
     }

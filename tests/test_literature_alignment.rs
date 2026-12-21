@@ -60,7 +60,7 @@ fn test_pbr_ergun_fluidized_and_mmbcr_hydrodynamics() {
 
 #[test]
 fn test_pemfc_all_12_admissible_cathode_classes_and_co_poisoning() {
-    assert_eq!(DIRECT_PEMFC_CATHODE_CLASSES.len(), 12);
+    assert_eq!(DIRECT_PEMFC_CATHODE_CLASSES.len(), 13);
     for &cls in DIRECT_PEMFC_CATHODE_CLASSES {
         let g = [GenomeElement::Str(cls.to_owned()), GenomeElement::Str("Fe".to_owned())];
         assert_eq!(pemfc_cathode_scope(&g).status, ScopeStatus::Candidate);

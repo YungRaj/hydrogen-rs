@@ -134,7 +134,24 @@ pub fn default_magmom(symbol: &str) -> f64 {
     }
 }
 
-/// Build an FCC(111) surface slab with `vacuum_a` Angstrom vacuum along z.
+/// Convert equilibrium lattice constant `a` `[Angstrom]` and crystal structure label
+/// into close-packed nearest-neighbor distance `d_nn` and interlayer spacing `d_layer`.
+pub fn close_packed_spacings(a: f64, crystal: &str) -> (f64, f64) {
+    let d_nn = match crystal {
+        "fcc" => a / 2.0_f64.sqrt(),
+        "bcc" => a * 3.0_f64.sqrt() / 2.0,
+        "hcp" => a,
+        _ => a / 2.0_f64.sqrt(),
+    };
+    // Ideal close-packed interlayer spacing d_layer = d_nn * sqrt(2/3) (equals a/sqrt(3) for FCC)
+    let d_layer = d_nn * (2.0_f64 / 3.0_f64).sqrt();
+    (d_nn, d_layer)
+}
+
+/// Build an FCC(111) close-packed surface slab with `vacuum_a` Angstrom vacuum along z.
+///
+/// For BCC and HCP elements, `a` is converted to the true nearest-neighbor distance `d_nn`
+/// before constructing the close-packed hexagonal layers so bonds are never compressed.
 pub fn build_fcc111_slab(
     symbol: &str,
     nx: usize,
@@ -142,13 +159,12 @@ pub fn build_fcc111_slab(
     layers: usize,
     vacuum_a: f64,
 ) -> Result<Structure, StructureError> {
-    if nx == 0 || ny == 0 || layers == 0 {
+    if nx == 0 || ny == 0 || layers == 0 || !vacuum_a.is_finite() || vacuum_a <= 0.0 {
         return Err(StructureError::InvalidDimensions { nx, ny, layers });
     }
-    let (a, _) = lattice_constant_a(symbol)
+    let (a, crystal) = lattice_constant_a(symbol)
         .ok_or_else(|| StructureError::UnknownElement(symbol.to_owned()))?;
-    let d_nn = a / 2.0_f64.sqrt();
-    let d_layer = a / 3.0_f64.sqrt();
+    let (d_nn, d_layer) = close_packed_spacings(a, crystal);
 
     let v1 = [d_nn, 0.0, 0.0];
     let v2 = [0.5 * d_nn, 0.5 * 3.0_f64.sqrt() * d_nn, 0.0];
@@ -187,6 +203,9 @@ pub fn build_fcc111_slab(
 }
 
 /// Build an equiatomic HEA FCC(111) slab cycling over `elements`.
+///
+/// Vegard's-law scaling averages crystal-corrected nearest-neighbor distances `d_nn`
+/// over matched elements only, keeping `vacuum_a` unscaled along `z`.
 pub fn build_hea_slab(
     elements: &[&str],
     nx: usize,
@@ -197,13 +216,21 @@ pub fn build_hea_slab(
     if elements.is_empty() {
         return Err(StructureError::UnknownElement("empty".to_owned()));
     }
-    let a_avg: f64 = elements
-        .iter()
-        .filter_map(|&el| lattice_constant_a(el).map(|(a, _)| a))
-        .sum::<f64>()
-        / (elements.len() as f64);
+    let (dnn_sum, matched) = elements.iter().fold((0.0_f64, 0usize), |(s, c), &el| {
+        if let Some((a, crystal)) = lattice_constant_a(el) {
+            (s + close_packed_spacings(a, crystal).0, c + 1)
+        } else {
+            (s, c)
+        }
+    });
+    if matched == 0 {
+        return Err(StructureError::UnknownElement(elements.join("-")));
+    }
+    let d_nn_avg = dnn_sum / (matched as f64);
+    let d_nn_ni = 3.524 / 2.0_f64.sqrt();
     let mut base = build_fcc111_slab("Ni", nx, ny, layers, vacuum_a)?;
-    let scale = a_avg / 3.524;
+    let scale = d_nn_avg / d_nn_ni;
+    let mut max_z = 0.0_f64;
     for (idx, atom) in base.atoms.iter_mut().enumerate() {
         let sym = elements[idx % elements.len()];
         atom.symbol = sym.to_owned();
@@ -211,51 +238,37 @@ pub fn build_hea_slab(
         atom.position[0] *= scale;
         atom.position[1] *= scale;
         atom.position[2] *= scale;
+        if atom.position[2] > max_z {
+            max_z = atom.position[2];
+        }
     }
-    for row in &mut base.cell {
+    for row in &mut base.cell[..2] {
         for c in row {
             *c *= scale;
         }
     }
+    base.cell[2][2] = max_z + vacuum_a;
     Ok(base)
 }
 
-/// Build a single-atom catalyst `M-N4` graphene sheet (`M` at center, 4 N neighbors).
-pub fn build_sac_graphene(metal: &str, vacuum_a: f64) -> Structure {
+/// Build a pristine (100% pure carbon, zero heteroatoms) `nx x ny` graphene sheet.
+pub fn build_pristine_graphene(nx: usize, ny: usize, vacuum_a: f64) -> Structure {
     let a_cc = 1.42_f64;
     let a_lat = 3.0_f64.sqrt() * a_cc;
-    let nx = 4usize;
-    let ny = 4usize;
-    let mut atoms = Vec::new();
-    let mut c_idx = 0usize;
+    let nx = nx.max(1);
+    let ny = ny.max(1);
+    let mut atoms = Vec::with_capacity(nx * ny * 2);
     for ix in 0..nx {
         for iy in 0..ny {
             let bx = (ix as f64) * a_lat + (iy as f64) * 0.5 * a_lat;
             let by = (iy as f64) * 1.5 * a_cc;
             for (dx, dy) in [(0.0, 0.0), (0.0, a_cc)] {
-                let x = bx + dx;
-                let y = by + dy;
-                if ix == 1 && iy == 1 && dy == 0.0 {
-                    atoms.push(Atom {
-                        symbol: metal.to_owned(),
-                        position: [x, y, 0.5 * vacuum_a],
-                        fixed: false,
-                        magmom: default_magmom(metal),
-                    });
-                } else {
-                    let sym = if c_idx < 4 && (ix == 1 || ix == 2) && (iy == 1 || iy == 2) {
-                        c_idx += 1;
-                        "N"
-                    } else {
-                        "C"
-                    };
-                    atoms.push(Atom {
-                        symbol: sym.to_owned(),
-                        position: [x, y, 0.5 * vacuum_a],
-                        fixed: false,
-                        magmom: 0.0,
-                    });
-                }
+                atoms.push(Atom {
+                    symbol: "C".to_owned(),
+                    position: [bx + dx, by + dy, 0.5 * vacuum_a],
+                    fixed: false,
+                    magmom: 0.0,
+                });
             }
         }
     }
@@ -270,21 +283,95 @@ pub fn build_sac_graphene(metal: &str, vacuum_a: f64) -> Structure {
     }
 }
 
-/// Place an adsorbate atom `adsorbate` atop the highest active-site atom in `base` at `height_a` `[Angstrom]`.
-pub fn add_adsorbate_on_top(base: &Structure, adsorbate: &str, height_a: f64) -> Structure {
-    let mut out = base.clone();
-    let site_pos = out
+/// Build a single-atom catalyst `M-N4` graphene sheet (31-atom `M C26 N4` divacancy).
+///
+/// Removes the central C–C dimer at `(ix=1, iy=1)`, places `metal` at its midpoint,
+/// and substitutes the 4 under-coordinated nearest neighbors with `N` (`d(M-N) = 1.878 A`).
+pub fn build_sac_graphene(metal: &str, vacuum_a: f64) -> Structure {
+    let a_cc = 1.42_f64;
+    let a_lat = 3.0_f64.sqrt() * a_cc;
+    let nx = 4usize;
+    let ny = 4usize;
+    let mut atoms = Vec::with_capacity(nx * ny * 2 - 1);
+    let mut placed_metal = false;
+    for ix in 0..nx {
+        for iy in 0..ny {
+            let bx = (ix as f64) * a_lat + (iy as f64) * 0.5 * a_lat;
+            let by = (iy as f64) * 1.5 * a_cc;
+            for (sub, (dx, dy)) in [(0.0, 0.0), (0.0, a_cc)].into_iter().enumerate() {
+                // Remove C-C dimer at (1, 1) and place M at the divacancy midpoint.
+                if ix == 1 && iy == 1 {
+                    if !placed_metal && sub == 0 {
+                        placed_metal = true;
+                        atoms.push(Atom {
+                            symbol: metal.to_owned(),
+                            position: [bx, by + 0.5 * a_cc, 0.5 * vacuum_a],
+                            fixed: false,
+                            magmom: default_magmom(metal),
+                        });
+                    }
+                    continue;
+                }
+                // Four exact nearest neighbors of the removed (1, 1) dimer:
+                // B(1,0), B(2,0), A(0,2), A(1,2) -> each is 1.878 A from the M midpoint.
+                let is_n = matches!(
+                    (ix, iy, sub),
+                    (1, 0, 1) | (2, 0, 1) | (0, 2, 0) | (1, 2, 0)
+                );
+                atoms.push(Atom {
+                    symbol: if is_n { "N" } else { "C" }.to_owned(),
+                    position: [bx + dx, by + dy, 0.5 * vacuum_a],
+                    fixed: false,
+                    magmom: 0.0,
+                });
+            }
+        }
+    }
+    Structure {
+        atoms,
+        cell: [
+            [(nx as f64) * a_lat, 0.0, 0.0],
+            [(ny as f64) * 0.5 * a_lat, (ny as f64) * 1.5 * a_cc, 0.0],
+            [0.0, 0.0, vacuum_a],
+        ],
+        pbc: [true, true, false],
+    }
+}
+
+/// Select the preferred top-layer active metal site position (preferring minority dopant if present).
+pub fn preferred_top_site(base: &Structure) -> [f64; 3] {
+    let metals: Vec<&Atom> = base
         .atoms
         .iter()
         .filter(|a| !matches!(a.symbol.as_str(), "C" | "N" | "H" | "O"))
-        .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
-        .or_else(|| {
-            out.atoms
-                .iter()
-                .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
-        })
+        .collect();
+    let pool: Vec<&Atom> = if metals.is_empty() {
+        base.atoms.iter().collect()
+    } else {
+        metals
+    };
+    let Some(z_max) = pool.iter().map(|a| a.position[2]).reduce(f64::max) else {
+        return [0.0, 0.0, 0.0];
+    };
+    let top: Vec<&Atom> = pool
+        .into_iter()
+        .filter(|a| (a.position[2] - z_max).abs() <= 0.35)
+        .collect();
+    // Prefer the least-frequent metal on the top layer (e.g. dopant or SAC metal).
+    let mut counts = std::collections::HashMap::<&str, usize>::new();
+    for a in &top {
+        *counts.entry(a.symbol.as_str()).or_insert(0) += 1;
+    }
+    top.into_iter()
+        .min_by_key(|a| counts.get(a.symbol.as_str()).copied().unwrap_or(usize::MAX))
         .map(|a| a.position)
-        .unwrap_or([0.0, 0.0, 0.0]);
+        .unwrap_or([0.0, 0.0, 0.0])
+}
+
+/// Place an adsorbate atom `adsorbate` atop the preferred top-layer active site at `height_a` `[Angstrom]`.
+pub fn add_adsorbate_on_top(base: &Structure, adsorbate: &str, height_a: f64) -> Structure {
+    let mut out = base.clone();
+    let site_pos = preferred_top_site(&out);
     out.atoms.push(Atom {
         symbol: adsorbate.to_owned(),
         position: [site_pos[0], site_pos[1], site_pos[2] + height_a],
@@ -294,25 +381,119 @@ pub fn add_adsorbate_on_top(base: &Structure, adsorbate: &str, height_a: f64) ->
     out
 }
 
-/// Build an isolated gas-phase molecule (`"H2"` or `"CH4"`) in a cubic vacuum box `[Angstrom]`.
+/// Place an adsorbate atom `adsorbate` above a 3-fold hollow (centroid of the preferred top-layer
+/// site and its two nearest in-plane periodic top-layer neighbors) at `height_a` `[Angstrom]`.
+/// Falls back to an on-top site when fewer than 3 top-layer atoms exist.
+pub fn add_adsorbate_hollow(base: &Structure, adsorbate: &str, height_a: f64) -> Structure {
+    let mut out = base.clone();
+    let anchor = preferred_top_site(&out);
+    let top_metals: Vec<[f64; 3]> = out
+        .atoms
+        .iter()
+        .filter(|a| !matches!(a.symbol.as_str(), "C" | "N" | "H" | "O"))
+        .filter(|a| (a.position[2] - anchor[2]).abs() <= 0.50)
+        .map(|a| a.position)
+        .collect();
+    if top_metals.len() < 3 {
+        return add_adsorbate_on_top(base, adsorbate, height_a);
+    }
+    let a0 = out.cell[0];
+    let a1 = out.cell[1];
+    let mut nbrs: Vec<(f64, [f64; 3])> = Vec::new();
+    for p in &top_metals {
+        for si in -1..=1 {
+            if !out.pbc[0] && si != 0 {
+                continue;
+            }
+            for sj in -1..=1 {
+                if !out.pbc[1] && sj != 0 {
+                    continue;
+                }
+                let q = [
+                    p[0] + (si as f64) * a0[0] + (sj as f64) * a1[0],
+                    p[1] + (si as f64) * a0[1] + (sj as f64) * a1[1],
+                    p[2] + (si as f64) * a0[2] + (sj as f64) * a1[2],
+                ];
+                let d2 = (q[0] - anchor[0]).powi(2)
+                    + (q[1] - anchor[1]).powi(2)
+                    + (q[2] - anchor[2]).powi(2);
+                if d2 > 0.25 {
+                    nbrs.push((d2, q));
+                }
+            }
+        }
+    }
+    nbrs.sort_by(|x, y| x.0.total_cmp(&y.0));
+    if nbrs.len() < 2 {
+        return add_adsorbate_on_top(base, adsorbate, height_a);
+    }
+    // Pick the first neighbor n1, then the closest n2 that is also non-collinear with n1 (closest to n1).
+    let n1 = nbrs[0].1;
+    let n2 = nbrs[1..]
+        .iter()
+        .take(8)
+        .min_by(|x, y| {
+            let dx = (x.1[0] - n1[0]).powi(2) + (x.1[1] - n1[1]).powi(2);
+            let dy = (y.1[0] - n1[0]).powi(2) + (y.1[1] - n1[1]).powi(2);
+            dx.total_cmp(&dy)
+        })
+        .map(|x| x.1)
+        .unwrap_or(nbrs[1].1);
+    let cx = (anchor[0] + n1[0] + n2[0]) / 3.0;
+    let cy = (anchor[1] + n1[1] + n2[1]) / 3.0;
+    let cz = (anchor[2] + n1[2] + n2[2]) / 3.0;
+    out.atoms.push(Atom {
+        symbol: adsorbate.to_owned(),
+        position: [cx, cy, cz + height_a],
+        fixed: false,
+        magmom: 0.0,
+    });
+    out
+}
+
+/// Build an isolated gas-phase molecule (`"H2"`, `"CH4"`, `"O2"`, `"N2"`, `"CO"`, `"CO2"`, `"H2O"`,
+/// `"OH"`, `"CH3"`) in a cubic vacuum box `[Angstrom]`.
 pub fn build_gas_molecule(formula: &str, box_a: f64) -> Structure {
     let c = 0.5 * box_a;
+    let mk = |sym: &str, pos: [f64; 3]| Atom {
+        symbol: sym.to_owned(),
+        position: pos,
+        fixed: false,
+        magmom: 0.0,
+    };
     let atoms = match formula {
-        "H2" => vec![
-            Atom { symbol: "H".to_owned(), position: [c - 0.37, c, c], fixed: false, magmom: 0.0 },
-            Atom { symbol: "H".to_owned(), position: [c + 0.37, c, c], fixed: false, magmom: 0.0 },
+        "H2" => vec![mk("H", [c - 0.37, c, c]), mk("H", [c + 0.37, c, c])],
+        "O2" => vec![mk("O", [c - 0.605, c, c]), mk("O", [c + 0.605, c, c])],
+        "N2" => vec![mk("N", [c - 0.549, c, c]), mk("N", [c + 0.549, c, c])],
+        "CO" => vec![mk("C", [c - 0.564, c, c]), mk("O", [c + 0.564, c, c])],
+        "CO2" => vec![
+            mk("C", [c, c, c]),
+            mk("O", [c - 1.160, c, c]),
+            mk("O", [c + 1.160, c, c]),
+        ],
+        "OH" => vec![mk("O", [c, c, c]), mk("H", [c + 0.970, c, c])],
+        "H2O" => vec![
+            mk("O", [c, c, c]),
+            mk("H", [c + 0.757, c + 0.586, c]),
+            mk("H", [c - 0.757, c + 0.586, c]),
+        ],
+        "CH3" => vec![
+            mk("C", [c, c, c]),
+            mk("H", [c + 1.079, c, c]),
+            mk("H", [c - 0.5395, c + 0.9344, c]),
+            mk("H", [c - 0.5395, c - 0.9344, c]),
         ],
         "CH4" => {
             let d = 1.089 / 3.0_f64.sqrt();
             vec![
-                Atom { symbol: "C".to_owned(), position: [c, c, c], fixed: false, magmom: 0.0 },
-                Atom { symbol: "H".to_owned(), position: [c + d, c + d, c + d], fixed: false, magmom: 0.0 },
-                Atom { symbol: "H".to_owned(), position: [c + d, c - d, c - d], fixed: false, magmom: 0.0 },
-                Atom { symbol: "H".to_owned(), position: [c - d, c + d, c - d], fixed: false, magmom: 0.0 },
-                Atom { symbol: "H".to_owned(), position: [c - d, c - d, c + d], fixed: false, magmom: 0.0 },
+                mk("C", [c, c, c]),
+                mk("H", [c + d, c + d, c + d]),
+                mk("H", [c + d, c - d, c - d]),
+                mk("H", [c - d, c + d, c - d]),
+                mk("H", [c - d, c - d, c + d]),
             ]
         }
-        _ => vec![Atom { symbol: formula.to_owned(), position: [c, c, c], fixed: false, magmom: 0.0 }],
+        _ => vec![mk(formula, [c, c, c])],
     };
     Structure {
         atoms,
@@ -323,38 +504,42 @@ pub fn build_gas_molecule(formula: &str, box_a: f64) -> Structure {
 
 /// Build initial (`CH4*` physisorbed) and final (`CH3* + H*` dissociated) structures for C–H NEB.
 pub fn build_ch_dissociation_endpoints(slab: &Structure) -> (Structure, Structure) {
-    let site = slab
+    let site = preferred_top_site(slab);
+    let hollow = add_adsorbate_hollow(slab, "H", 1.15);
+    let mut h_pos = hollow
         .atoms
-        .iter()
-        .filter(|a| !matches!(a.symbol.as_str(), "C" | "N" | "H" | "O"))
-        .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
-        .or_else(|| {
-            slab.atoms
-                .iter()
-                .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
-        })
+        .last()
         .map(|a| a.position)
-        .unwrap_or([0.0, 0.0, 0.0]);
+        .unwrap_or([site[0] + 2.40, site[1], site[2] + 1.35]);
 
     let mut initial = slab.clone();
     let mut final_st = slab.clone();
 
     let (sx, sy, sz) = (site[0], site[1], site[2]);
-    // Physisorbed CH4 above site
+    // Physisorbed CH4 above site (M–H ≈ 2.16 A, C–H = 1.09 A)
     let init_ch4 = [
-        ("C", [sx, sy, sz + 2.65]),
-        ("H", [sx, sy, sz + 1.56]),
-        ("H", [sx + 1.03, sy, sz + 3.01]),
-        ("H", [sx - 0.51, sy + 0.89, sz + 3.01]),
-        ("H", [sx - 0.51, sy - 0.89, sz + 3.01]),
+        ("C", [sx, sy, sz + 3.25]),
+        ("H", [sx, sy, sz + 2.16]),
+        ("H", [sx - 1.03, sy, sz + 3.61]),
+        ("H", [sx + 0.51, sy + 0.89, sz + 3.61]),
+        ("H", [sx + 0.51, sy - 0.89, sz + 3.61]),
     ];
-    // Dissociated CH3* + H* on adjacent site
+    // Ensure dissociated H* is at least 2.45 A laterally from CH3* C so it does not clash with H(CH3)
+    let dx = h_pos[0] - sx;
+    let dy = h_pos[1] - sy;
+    let dxy = (dx * dx + dy * dy).sqrt();
+    if dxy < 2.35 {
+        let (ux, uy) = if dxy > 1e-6 { (dx / dxy, dy / dxy) } else { (1.0, 0.0) };
+        h_pos[0] = sx + ux * 2.45;
+        h_pos[1] = sy + uy * 2.45;
+    }
+    // Orient CH3* umbrella with one H pointing away from H* (along -x) to maximize H*–H(CH3) clearance
     let final_ch3_h = [
-        ("C", [sx, sy, sz + 1.95]),
-        ("H", [sx + 1.45, sy, sz + 1.55]),
-        ("H", [sx + 1.03, sy, sz + 2.31]),
-        ("H", [sx - 0.51, sy + 0.89, sz + 2.31]),
-        ("H", [sx - 0.51, sy - 0.89, sz + 2.31]),
+        ("C", [sx, sy, sz + 2.00]),
+        ("H", h_pos),
+        ("H", [sx - 1.03, sy, sz + 2.36]),
+        ("H", [sx + 0.51, sy + 0.89, sz + 2.36]),
+        ("H", [sx + 0.51, sy - 0.89, sz + 2.36]),
     ];
     for (sym, pos) in init_ch4 {
         initial.atoms.push(Atom {
@@ -410,7 +595,7 @@ pub fn build_perovskite_001_slab(
                 });
                 // BO2 layer: B at body center, two O at edge centers
                 let b_sym = if iz == nz - 1 && !doped {
-                    if let Some(dop) = b_dopant {
+                    if let Some(dop) = b_dopant.filter(|d| !matches!(*d, "None" | "none" | "")) {
                         doped = true;
                         dop
                     } else {
@@ -452,77 +637,86 @@ pub fn build_perovskite_001_slab(
     }
 }
 
-/// Build an `AB2O4` spinel oxide slab with tetrahedral `A`, octahedral `B`, and `O` sublattice.
+/// Build a stoichiometric `AB2O4` spinel `(001)` half-cell slab (`Fd-3m`, origin choice 2,
+/// `a = 8.08 A`, `u = 0.262`; 4 tetrahedral `A`, 8 octahedral `B`, 16 `O`, `A-O = 1.92 A`, `B-O = 1.93 A`).
 pub fn build_spinel_slab(
     a_metal: &str,
     b_metal: &str,
     dopant: Option<&str>,
     vacuum_a: f64,
 ) -> Structure {
-    let a_lat = 4.04_f64;
-    let mut atoms = Vec::new();
-    let layers = 2usize;
-    let mut doped = false;
-    for iz in 0..layers {
-        let z0 = (iz as f64) * a_lat;
-        for ix in 0..2usize {
-            for iy in 0..2usize {
-                let x0 = (ix as f64) * (0.5 * a_lat * 1.414);
-                let y0 = (iy as f64) * (0.5 * a_lat * 1.414);
-                atoms.push(Atom {
-                    symbol: a_metal.to_owned(),
-                    position: [x0, y0, z0],
-                    fixed: iz == 0,
-                    magmom: default_magmom(a_metal),
-                });
-                let b_sym = if iz == layers - 1 && !doped {
-                    if let Some(d) = dopant {
-                        doped = true;
-                        d
-                    } else {
-                        b_metal
-                    }
-                } else {
-                    b_metal
-                };
-                atoms.push(Atom {
-                    symbol: b_sym.to_owned(),
-                    position: [x0 + 1.43, y0 + 1.43, z0 + 1.01],
-                    fixed: false,
-                    magmom: default_magmom(b_sym),
-                });
-                atoms.push(Atom {
-                    symbol: b_metal.to_owned(),
-                    position: [x0 + 1.43, y0, z0 + 2.02],
-                    fixed: false,
-                    magmom: default_magmom(b_metal),
-                });
-                for (ox, oy, oz) in [
-                    (0.71, 0.71, 0.50),
-                    (2.14, 0.71, 1.51),
-                    (0.71, 2.14, 1.51),
-                    (2.14, 2.14, 2.52),
-                ] {
+    let a_lat = 8.08_f64;
+    let u = 0.262_f64;
+    let fcc = [
+        [0.0, 0.0, 0.0],
+        [0.0, 0.5, 0.5],
+        [0.5, 0.0, 0.5],
+        [0.5, 0.5, 0.0],
+    ];
+    let a_base = [[0.125, 0.125, 0.125], [0.875, 0.875, 0.875]];
+    let b_base = [
+        [0.5, 0.5, 0.5],
+        [0.5, 0.75, 0.75],
+        [0.75, 0.5, 0.75],
+        [0.75, 0.75, 0.5],
+    ];
+    let o_half = [
+        [u, u, u],
+        [u, 0.25 - u, 0.25 - u],
+        [0.25 - u, u, 0.25 - u],
+        [0.25 - u, 0.25 - u, u],
+    ];
+    let mut o_base = Vec::with_capacity(8);
+    for p in o_half {
+        o_base.push(p);
+        o_base.push([1.0 - p[0], 1.0 - p[1], 1.0 - p[2]]);
+    }
+    let clean_dop = dopant.filter(|d| !matches!(*d, "None" | "none" | ""));
+    let mut atoms = Vec::with_capacity(28);
+    let mut push_sites = |pts: &[[f64; 3]], sym: &str| {
+        for p in pts {
+            for t in fcc {
+                let fx = (p[0] + t[0]).rem_euclid(1.0);
+                let fy = (p[1] + t[1]).rem_euclid(1.0);
+                let fz = (p[2] + t[2]).rem_euclid(1.0);
+                if fz < 0.5 - 1e-6 {
                     atoms.push(Atom {
-                        symbol: "O".to_owned(),
-                        position: [x0 + ox, y0 + oy, z0 + oz],
-                        fixed: iz == 0 && oz < 1.0,
-                        magmom: 0.0,
+                        symbol: sym.to_owned(),
+                        position: [fx * a_lat, fy * a_lat, fz * a_lat],
+                        fixed: fz < 0.15,
+                        magmom: if sym == "O" { 0.0 } else { default_magmom(sym) },
                     });
                 }
             }
         }
+    };
+    push_sites(&a_base, a_metal);
+    push_sites(&b_base, b_metal);
+    push_sites(&o_base, "O");
+    if let Some(d) = clean_dop {
+        if let Some(top_b) = atoms
+            .iter_mut()
+            .filter(|a| a.symbol == b_metal && !a.fixed)
+            .max_by(|x, y| x.position[2].total_cmp(&y.position[2]))
+        {
+            top_b.symbol = d.to_owned();
+            top_b.magmom = default_magmom(d);
+        }
     }
-    let cell_xy = 2.0 * 0.5 * a_lat * 1.414;
-    let total_z = (layers as f64) * a_lat + vacuum_a;
+    let max_z = atoms.iter().map(|a| a.position[2]).fold(0.0_f64, f64::max);
     Structure {
         atoms,
-        cell: [[cell_xy, 0.0, 0.0], [0.0, cell_xy, 0.0], [0.0, 0.0, total_z]],
+        cell: [
+            [a_lat, 0.0, 0.0],
+            [0.0, a_lat, 0.0],
+            [0.0, 0.0, max_z + vacuum_a],
+        ],
         pbc: [true, true, false],
     }
 }
 
-/// Build a layered hexagonal `M2AX` MAX-phase slab (`M-X-M-A` stacking).
+/// Build a layered hexagonal `M2AX` MAX-phase slab (`M-X-M-A` stoichiometric stacking,
+/// proper fractional `2/3` / `1/3` ABAB registries with no overlapping AA stacking).
 pub fn build_max_phase_slab(
     m_elem: &str,
     a_elem: &str,
@@ -530,23 +724,26 @@ pub fn build_max_phase_slab(
     m_dopant: Option<&str>,
     vacuum_a: f64,
 ) -> Structure {
-    let a_hex = lattice_constant_a(m_elem).map(|(a, _)| a * 0.98).unwrap_or(3.05);
+    let a_hex = lattice_constant_a(m_elem)
+        .map(|(a, crystal)| close_packed_spacings(a, crystal).0 * 1.03)
+        .unwrap_or(3.05);
     let v1 = [a_hex, 0.0, 0.0];
     let v2 = [0.5 * a_hex, 0.5 * 3.0_f64.sqrt() * a_hex, 0.0];
+    // Fractional in-plane shifts (f1, f2) matching P6_3/mmc M2AX (e.g. Ti2AlC: M-C ~2.11 A, M-Al ~2.89 A)
     let z_layers = [
-        (0.00, m_elem, true),
-        (1.15, x_elem, false),
-        (2.30, m_elem, false),
-        (4.10, a_elem, false),
-        (5.90, m_elem, false),
+        (0.00, 0.0_f64, 0.0_f64, m_elem, true),
+        (1.16, 1.0 / 3.0, 1.0 / 3.0, x_elem, true),
+        (2.32, 2.0 / 3.0, 2.0 / 3.0, m_elem, false),
+        (4.60, 0.0_f64, 0.0_f64, a_elem, false),
     ];
-    let mut atoms = Vec::new();
+    let clean_dop = m_dopant.filter(|d| !matches!(*d, "None" | "none" | ""));
+    let mut atoms = Vec::with_capacity(16);
     let mut doped = false;
-    for &(z, sym, fixed) in &z_layers {
+    for &(z, f1, f2, sym, fixed) in &z_layers {
         for ix in 0..2usize {
             for iy in 0..2usize {
-                let actual_sym = if !fixed && sym == m_elem && z > 5.0 && !doped {
-                    if let Some(d) = m_dopant {
+                let actual_sym = if !fixed && sym == m_elem && !doped {
+                    if let Some(d) = clean_dop {
                         doped = true;
                         d
                     } else {
@@ -555,9 +752,10 @@ pub fn build_max_phase_slab(
                 } else {
                     sym
                 };
-                let shift = if sym == x_elem { 0.33 * a_hex } else { 0.0 };
-                let x = (ix as f64) * v1[0] + (iy as f64) * v2[0] + shift;
-                let y = (iy as f64) * v2[1] + shift;
+                let u = (ix as f64) + f1;
+                let v = (iy as f64) + f2;
+                let x = u * v1[0] + v * v2[0];
+                let y = u * v1[1] + v * v2[1];
                 atoms.push(Atom {
                     symbol: actual_sym.to_owned(),
                     position: [x, y, z],
@@ -572,35 +770,109 @@ pub fn build_max_phase_slab(
         cell: [
             [2.0 * v1[0], 0.0, 0.0],
             [2.0 * v2[0], 2.0 * v2[1], 0.0],
-            [0.0, 0.0, 5.90 + vacuum_a],
+            [0.0, 0.0, 4.60 + vacuum_a],
         ],
         pbc: [true, true, false],
     }
 }
 
-/// Build a thermally expanded & disordered molten-metal slab (`~4%` liquid expansion, mobile surface).
+/// Build a 2D hexagonal `M2XT_x` MXene slab (`M-X-M` trilayer with optional `O`/`F` surface
+/// termination and optional single-atom `sac_metal` replacing one top-layer `M` site).
+pub fn build_mxene_slab(
+    m_elem: &str,
+    x_elem: &str,
+    termination: Option<&str>,
+    sac_metal: Option<&str>,
+    vacuum_a: f64,
+) -> Structure {
+    let a_hex = lattice_constant_a(m_elem)
+        .map(|(a, crystal)| close_packed_spacings(a, crystal).0 * 1.02)
+        .unwrap_or(3.04);
+    let v1 = [a_hex, 0.0, 0.0];
+    let v2 = [0.5 * a_hex, 0.5 * 3.0_f64.sqrt() * a_hex, 0.0];
+    let term_sym = termination.and_then(|t| match t.trim_start_matches('-') {
+        "O" | "OH" | "O2" => Some("O"),
+        "F" | "F2" => Some("F"),
+        "S" | "S2" => Some("S"),
+        _ => None,
+    });
+    let z_offset = if term_sym.is_some() { 1.05 } else { 0.0 };
+    let mut layers: Vec<(f64, f64, f64, &str, bool)> = Vec::new();
+    if let Some(t) = term_sym {
+        layers.push((0.0, 2.0 / 3.0, 2.0 / 3.0, t, true));
+    }
+    layers.push((z_offset, 0.0, 0.0, m_elem, true));
+    layers.push((z_offset + 1.15, 1.0 / 3.0, 1.0 / 3.0, x_elem, false));
+    layers.push((z_offset + 2.30, 2.0 / 3.0, 2.0 / 3.0, m_elem, false));
+    if let Some(t) = term_sym {
+        layers.push((z_offset + 3.35, 0.0, 0.0, t, false));
+    }
+    let clean_sac = sac_metal.filter(|d| !matches!(*d, "None" | "none" | ""));
+    let mut atoms = Vec::with_capacity(layers.len() * 4);
+    let mut doped = false;
+    for &(z, f1, f2, sym, fixed) in &layers {
+        for ix in 0..2usize {
+            for iy in 0..2usize {
+                let actual_sym = if !fixed && sym == m_elem && !doped {
+                    if let Some(d) = clean_sac {
+                        doped = true;
+                        d
+                    } else {
+                        sym
+                    }
+                } else {
+                    sym
+                };
+                let u = (ix as f64) + f1;
+                let v = (iy as f64) + f2;
+                atoms.push(Atom {
+                    symbol: actual_sym.to_owned(),
+                    position: [u * v1[0] + v * v2[0], u * v1[1] + v * v2[1], z],
+                    fixed,
+                    magmom: default_magmom(actual_sym),
+                });
+            }
+        }
+    }
+    let max_z = layers.last().map(|l| l.0).unwrap_or(2.30);
+    Structure {
+        atoms,
+        cell: [
+            [2.0 * v1[0], 0.0, 0.0],
+            [2.0 * v2[0], 2.0 * v2[1], 0.0],
+            [0.0, 0.0, max_z + vacuum_a.max(6.0)],
+        ],
+        pbc: [true, true, false],
+    }
+}
+
+/// Build a thermally expanded & disordered molten-metal slab (`~4%` liquid volume expansion, mobile surface).
 pub fn build_molten_metal_slab(
     host: &str,
     promoter: Option<&str>,
     vacuum_a: f64,
 ) -> Result<Structure, StructureError> {
     let mut slab = build_fcc111_slab(host, 2, 2, 3, vacuum_a)?;
-    // Apply ~4% liquid-state volume expansion and deterministic thermal disorder
-    let expand = 1.04_f64;
+    // Apply ~4% isotropic liquid-state volume expansion (linear factor = 1.04^(1/3) ≈ 1.01316)
+    let expand = 1.04_f64.cbrt();
+    let mut max_z = 0.0_f64;
     for (idx, atom) in slab.atoms.iter_mut().enumerate() {
-        atom.fixed = false;
         let jitter_x = (((idx * 37) % 11) as f64 - 5.0) * 0.03;
         let jitter_y = (((idx * 53) % 11) as f64 - 5.0) * 0.03;
         let jitter_z = (((idx * 71) % 9) as f64 - 4.0) * 0.025;
         atom.position[0] = atom.position[0] * expand + jitter_x;
         atom.position[1] = atom.position[1] * expand + jitter_y;
-        atom.position[2] = atom.position[2] * expand + jitter_z;
+        atom.position[2] = (atom.position[2] * expand + jitter_z).max(0.0);
+        if atom.position[2] > max_z {
+            max_z = atom.position[2];
+        }
     }
-    for row in &mut slab.cell {
+    for row in &mut slab.cell[..2] {
         row[0] *= expand;
         row[1] *= expand;
     }
-    if let Some(prom) = promoter {
+    slab.cell[2][2] = max_z + vacuum_a;
+    if let Some(prom) = promoter.filter(|p| !matches!(*p, "None" | "none" | "")) {
         if prom != host {
             if let Some(last) = slab.atoms.last_mut() {
                 last.symbol = prom.to_owned();
@@ -612,22 +884,25 @@ pub fn build_molten_metal_slab(
 }
 
 impl Structure {
-    /// Format as extended XYZ string.
+    /// Format as extended XYZ string (preserving `pbc` and `move_mask` constraints).
     pub fn to_xyz(&self) -> String {
         let mut out = String::new();
+        let pf = |b: bool| if b { "T" } else { "F" };
         let _ = writeln!(out, "{}", self.atoms.len());
         let _ = writeln!(
             out,
-            "Lattice=\"{:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}\" Properties=species:S:1:pos:R:3",
+            "Lattice=\"{:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}\" pbc=\"{} {} {}\" Properties=species:S:1:pos:R:3:move_mask:I:3",
             self.cell[0][0], self.cell[0][1], self.cell[0][2],
             self.cell[1][0], self.cell[1][1], self.cell[1][2],
             self.cell[2][0], self.cell[2][1], self.cell[2][2],
+            pf(self.pbc[0]), pf(self.pbc[1]), pf(self.pbc[2]),
         );
         for a in &self.atoms {
+            let m = if a.fixed { 0 } else { 1 };
             let _ = writeln!(
                 out,
-                "{:<3} {:12.6} {:12.6} {:12.6}",
-                a.symbol, a.position[0], a.position[1], a.position[2]
+                "{:<3} {:12.6} {:12.6} {:12.6} {} {} {}",
+                a.symbol, a.position[0], a.position[1], a.position[2], m, m, m
             );
         }
         out
@@ -653,7 +928,14 @@ mod tests {
         assert_eq!(hea.atoms.len(), 12);
 
         let sac = build_sac_graphene("Fe", 15.0);
-        assert!(sac.atoms.iter().any(|a| a.symbol == "Fe"));
+        assert_eq!(sac.atoms.len(), 31);
+        assert_eq!(sac.atoms.iter().filter(|a| a.symbol == "Fe").count(), 1);
+        assert_eq!(sac.atoms.iter().filter(|a| a.symbol == "N").count(), 4);
+        assert_eq!(sac.atoms.iter().filter(|a| a.symbol == "C").count(), 26);
         assert!(sac.to_xyz().contains("Lattice="));
+
+        let gr = build_pristine_graphene(4, 4, 15.0);
+        assert_eq!(gr.atoms.len(), 32);
+        assert!(gr.atoms.iter().all(|a| a.symbol == "C"));
     }
 }

@@ -61,7 +61,7 @@ pub fn atomic_number(symbol: &str) -> i64 {
 pub struct AdsorptionThermochemistry {
     /// Bare slab potential energy `[eV]`.
     pub e_slab_ev: f64,
-    /// Carbon binding energy `ΔE_C = E(slab+C*) - E(slab) - (E(CH4) - 2*E(H2))` `[eV]`.
+    /// Carbon binding energy `ΔE_C = E(slab+C*) - E(slab) - E(graphene)/N_C` `[eV]`.
     pub de_c_ev: f64,
     /// Hydrogen binding energy `ΔE_H = E(slab+H*) - E(slab) - 0.5*E(H2)` `[eV]`.
     pub de_h_ev: f64,
@@ -151,23 +151,41 @@ pub fn evaluate_adsorption_thermochemistry_onnx(
 
 #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
 fn cached_gas_references(onnx_path: &Path, model_name: &str) -> Result<(f64, f64), MlipError> {
-    use crate::screening::structure_builders::{build_gas_molecule, build_sac_graphene};
+    use crate::screening::structure_builders::{build_gas_molecule, build_pristine_graphene};
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::{Mutex, OnceLock};
 
-    static GAS_REF_CACHE: OnceLock<Mutex<HashMap<PathBuf, (f64, f64)>>> = OnceLock::new();
-    let cache_key = std::fs::canonicalize(onnx_path).unwrap_or_else(|_| onnx_path.to_path_buf());
+    static GAS_REF_CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64), (f64, f64)>>> = OnceLock::new();
+    let cutoff = std::env::var("HYDROGEN_ESEN_CUTOFF_A")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|c| c.is_finite() && *c > 0.0)
+        .unwrap_or(6.0);
+    let cache_key = (
+        std::fs::canonicalize(onnx_path).unwrap_or_else(|_| onnx_path.to_path_buf()),
+        cutoff.to_bits(),
+    );
     let cache = GAS_REF_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(pair) = cache.lock().ok().and_then(|g| g.get(&cache_key).copied()) {
         return Ok(pair);
     }
-    let graphene = build_sac_graphene("C", 15.0);
-    let n_c = graphene.atoms.len().max(1) as f64;
+    let graphene = build_pristine_graphene(4, 4, 15.0);
+    if graphene.atoms.is_empty() || graphene.atoms.iter().any(|a| a.symbol != "C") {
+        return Err(MlipError::Inference(
+            "graphene reference must contain only pure C atoms".to_owned(),
+        ));
+    }
+    let n_c = graphene.atoms.len() as f64;
     let h2 = build_gas_molecule("H2", 15.0);
     let evals = evaluate_esen_onnx_batch(onnx_path, &[&graphene, &h2], model_name)?;
     let e_c_graphene = evals[0].total_energy_ev / n_c;
     let e2 = evals[1].total_energy_ev;
+    if !e_c_graphene.is_finite() || !e2.is_finite() {
+        return Err(MlipError::Inference(
+            "non-finite gas/graphene reference energy from MLIP".to_owned(),
+        ));
+    }
     if let Ok(mut guard) = cache.lock() {
         guard.insert(cache_key, (e_c_graphene, e2));
     }
@@ -175,29 +193,45 @@ fn cached_gas_references(onnx_path: &Path, model_name: &str) -> Result<(f64, f64
 }
 
 #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
-fn build_adsorption_probe_slabs(slab: &Structure) -> (Structure, Structure, Structure) {
-    use crate::screening::structure_builders::add_adsorbate_on_top;
+fn build_adsorption_probe_slabs(slab: &Structure) -> (Structure, Structure, Structure, Structure) {
+    use crate::screening::structure_builders::{add_adsorbate_hollow, add_adsorbate_on_top};
     // Freeze substrate atoms during adsorbate relaxation so E(slab+ads) - E(slab)
     // measures pure adsorbate binding without substrate reconstruction drift.
     let mut frozen_slab = slab.clone();
     for atom in &mut frozen_slab.atoms {
         atom.fixed = true;
     }
+    // 2D periodic minimum-image clearance check so adsorbates near cell edges never overlap periodic images.
     let ensure_clearance = |st: &mut Structure, min_dist_a: f64| {
         let n = st.atoms.len();
         if n < 2 {
             return;
         }
         let ads_pos = st.atoms[n - 1].position;
+        let a0 = st.cell[0];
+        let a1 = st.cell[1];
         let mut dz = 0.0_f64;
         for a in &st.atoms[..n - 1] {
-            let dx = ads_pos[0] - a.position[0];
-            let dy = ads_pos[1] - a.position[1];
-            let dxy2 = dx * dx + dy * dy;
-            if dxy2 < min_dist_a * min_dist_a {
-                let req_z = a.position[2] + (min_dist_a * min_dist_a - dxy2).sqrt();
-                if req_z > ads_pos[2] + dz {
-                    dz = req_z - ads_pos[2];
+            for si in -1..=1 {
+                if !st.pbc[0] && si != 0 {
+                    continue;
+                }
+                for sj in -1..=1 {
+                    if !st.pbc[1] && sj != 0 {
+                        continue;
+                    }
+                    let ax = a.position[0] + (si as f64) * a0[0] + (sj as f64) * a1[0];
+                    let ay = a.position[1] + (si as f64) * a0[1] + (sj as f64) * a1[1];
+                    let az = a.position[2] + (si as f64) * a0[2] + (sj as f64) * a1[2];
+                    let dx = ads_pos[0] - ax;
+                    let dy = ads_pos[1] - ay;
+                    let dxy2 = dx * dx + dy * dy;
+                    if dxy2 < min_dist_a * min_dist_a {
+                        let req_z = az + (min_dist_a * min_dist_a - dxy2).sqrt();
+                        if req_z > ads_pos[2] + dz {
+                            dz = req_z - ads_pos[2];
+                        }
+                    }
                 }
             }
         }
@@ -207,16 +241,13 @@ fn build_adsorption_probe_slabs(slab: &Structure) -> (Structure, Structure, Stru
     };
     let mut slab_c_top = add_adsorbate_on_top(&frozen_slab, "C", 1.80);
     ensure_clearance(&mut slab_c_top, 1.55);
-    let mut slab_c_hollow = slab_c_top.clone();
-    if let Some(c_atom) = slab_c_hollow.atoms.last_mut() {
-        c_atom.position[0] += 1.35;
-        c_atom.position[1] += 0.78;
-        c_atom.position[2] -= 0.35;
-    }
+    let mut slab_c_hollow = add_adsorbate_hollow(&frozen_slab, "C", 1.15);
     ensure_clearance(&mut slab_c_hollow, 1.55);
-    let mut slab_h = add_adsorbate_on_top(&frozen_slab, "H", 1.55);
-    ensure_clearance(&mut slab_h, 1.25);
-    (slab_c_top, slab_c_hollow, slab_h)
+    let mut slab_h_top = add_adsorbate_on_top(&frozen_slab, "H", 1.55);
+    ensure_clearance(&mut slab_h_top, 1.25);
+    let mut slab_h_hollow = add_adsorbate_hollow(&frozen_slab, "H", 1.00);
+    ensure_clearance(&mut slab_h_hollow, 1.25);
+    (slab_c_top, slab_c_hollow, slab_h_top, slab_h_hollow)
 }
 
 #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
@@ -241,14 +272,12 @@ fn assemble_adsorption_thermo(
     let dg_h_ev = de_h_ev + 0.030 + 0.00068 * t_op;
     let dg_c_ev = de_c_ev - 0.085 - 0.00005 * t_op;
     let dg_coking_index_ev = dg_c_ev - 2.0 * dg_h_ev;
-    let delta_e_ch3_h = (0.25 * (de_c_ev - 3.5) + de_h_ev).clamp(-1.0, 1.0);
+    // Abild-Pedersen CH3* scaling relative to pristine graphene C and 0.5 H2:
+    // ΔE(CH4 -> CH3* + H*) ≈ 0.25 * ΔE_C + ΔE_H + 0.55 eV (reproduces Ni ≈ 0.96, Pt ≈ 1.17,
+    // Cu ≈ 1.70, Au ≈ 2.16, Ag ≈ 2.30 eV BEP barriers without the old gas-phase 3.5 eV shift).
+    let delta_e_ch3_h = 0.25 * de_c_ev + de_h_ev + 0.55;
     let raw_bep = bep_activation_energy(delta_e_ch3_h, 0.87, 0.75, Some(material_class), true);
-    let overbinding_penalty = if de_h_ev < -0.35 {
-        0.55 * (-0.35 - de_h_ev)
-    } else {
-        0.0
-    };
-    let e_act_bep_ev = (raw_bep.max(0.45) + overbinding_penalty).clamp(0.45, 2.55);
+    let e_act_bep_ev = raw_bep.max(delta_e_ch3_h.max(0.05)).clamp(0.05, 4.50);
     AdsorptionThermochemistry {
         e_slab_ev: e_slab,
         de_c_ev,
@@ -281,37 +310,46 @@ pub fn evaluate_adsorption_thermochemistry_onnx_batch(
         }
         let (e_c_ref, e_h2) = cached_gas_references(onnx_path, model_name)?;
         let relax_ads_cfg = RelaxationConfig {
-            max_steps: 6,
-            fmax_ev_a: 0.10,
+            max_steps: 10,
+            fmax_ev_a: 0.08,
             ..RelaxationConfig::default()
         };
-        let mut all_probes: Vec<Structure> = Vec::with_capacity(slabs.len() * 3);
+        let mut all_probes: Vec<Structure> = Vec::with_capacity(slabs.len() * 4);
         for &(slab, _, _) in slabs {
-            let (ct, ch, sh) = build_adsorption_probe_slabs(slab);
+            let (ct, ch, ht, hh) = build_adsorption_probe_slabs(slab);
             all_probes.push(ct);
             all_probes.push(ch);
-            all_probes.push(sh);
+            all_probes.push(ht);
+            all_probes.push(hh);
         }
         let probe_refs: Vec<&Structure> = all_probes.iter().collect();
         let cfgs = vec![relax_ads_cfg; all_probes.len()];
         let results = relax_structures_onnx_batch(onnx_path, &probe_refs, model_name, &cfgs);
         let mut out = Vec::with_capacity(slabs.len());
+        let min_ok = |a: &Result<crate::screening::relaxation::RelaxationResult, MlipError>,
+                      b: &Result<crate::screening::relaxation::RelaxationResult, MlipError>,
+                      label: &str|
+         -> Result<f64, MlipError> {
+            match (a, b) {
+                (Ok(ra), Ok(rb)) => Ok(ra.final_energy_ev.min(rb.final_energy_ev)),
+                (Ok(ra), Err(_)) => Ok(ra.final_energy_ev),
+                (Err(_), Ok(rb)) => Ok(rb.final_energy_ev),
+                (Err(ea), Err(_)) => Err(MlipError::Inference(format!(
+                    "both {label} top and hollow relaxations failed: {ea}"
+                ))),
+            }
+        };
         for (idx, &(_, e_slab, mat_class)) in slabs.iter().enumerate() {
-            let e_c_top = results[3 * idx]
-                .as_ref()
-                .map(|r| r.final_energy_ev)
-                .unwrap_or(e_slab);
-            let e_c_hollow = results[3 * idx + 1]
-                .as_ref()
-                .map(|r| r.final_energy_ev)
-                .unwrap_or(e_c_top);
-            let e_slab_h = results[3 * idx + 2]
-                .as_ref()
-                .map(|r| r.final_energy_ev)
-                .unwrap_or(e_slab);
+            if !e_slab.is_finite() {
+                return Err(MlipError::Inference(format!(
+                    "non-finite clean slab energy for index {idx}"
+                )));
+            }
+            let e_slab_c = min_ok(&results[4 * idx], &results[4 * idx + 1], "C*")?;
+            let e_slab_h = min_ok(&results[4 * idx + 2], &results[4 * idx + 3], "H*")?;
             out.push(assemble_adsorption_thermo(
                 e_slab,
-                e_c_top.min(e_c_hollow),
+                e_slab_c,
                 e_slab_h,
                 e_c_ref,
                 e_h2,
@@ -355,40 +393,38 @@ pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
         }
         let (e_c_ref, e_h2) = cached_gas_references(onnx_path, model_name)?;
         let relax_ads_cfg = RelaxationConfig {
-            max_steps: 6,
-            fmax_ev_a: 0.10,
+            max_steps: 10,
+            fmax_ev_a: 0.08,
             ..RelaxationConfig::default()
         };
-        let (slab_c_top, slab_c_hollow, slab_h) = build_adsorption_probe_slabs(slab);
-        let eval_ads_energy = |st: &Structure, fallback: f64| -> f64 {
+        let (slab_c_top, slab_c_hollow, slab_h_top, slab_h_hollow) =
+            build_adsorption_probe_slabs(slab);
+        let eval_ads_energy = |st: &Structure| -> Result<f64, MlipError> {
             relax_structure_onnx(onnx_path, st, model_name, &relax_ads_cfg)
                 .map(|r| r.final_energy_ev)
-                .unwrap_or_else(|_| {
-                    evaluate_esen_onnx(onnx_path, st, model_name)
-                        .map(|e| e.total_energy_ev)
-                        .unwrap_or(fallback)
-                })
+                .or_else(|_| evaluate_esen_onnx(onnx_path, st, model_name).map(|e| e.total_energy_ev))
         };
-        let (e_c_top, e_c_hollow, e_slab_h) = if default_mlip_stream_count() > 1 {
-            let ((ct, ch), sh) = rayon::join(
-                || {
-                    rayon::join(
-                        || eval_ads_energy(&slab_c_top, e_slab),
-                        || eval_ads_energy(&slab_c_hollow, f64::INFINITY),
-                    )
-                },
-                || eval_ads_energy(&slab_h, e_slab),
+        let min_pair = |a: Result<f64, MlipError>, b: Result<f64, MlipError>| match (a, b) {
+            (Ok(x), Ok(y)) => Ok(x.min(y)),
+            (Ok(x), Err(_)) => Ok(x),
+            (Err(_), Ok(y)) => Ok(y),
+            (Err(e), Err(_)) => Err(e),
+        };
+        let (e_slab_c, e_slab_h) = if default_mlip_stream_count() > 1 {
+            let ((ct, ch), (ht, hh)) = rayon::join(
+                || rayon::join(|| eval_ads_energy(&slab_c_top), || eval_ads_energy(&slab_c_hollow)),
+                || rayon::join(|| eval_ads_energy(&slab_h_top), || eval_ads_energy(&slab_h_hollow)),
             );
-            (ct, if ch.is_finite() { ch } else { ct }, sh)
+            (min_pair(ct, ch)?, min_pair(ht, hh)?)
         } else {
-            let ct = eval_ads_energy(&slab_c_top, e_slab);
-            let ch = eval_ads_energy(&slab_c_hollow, ct);
-            let sh = eval_ads_energy(&slab_h, e_slab);
-            (ct, ch, sh)
+            (
+                min_pair(eval_ads_energy(&slab_c_top), eval_ads_energy(&slab_c_hollow))?,
+                min_pair(eval_ads_energy(&slab_h_top), eval_ads_energy(&slab_h_hollow))?,
+            )
         };
         Ok(assemble_adsorption_thermo(
             e_slab,
-            e_c_top.min(e_c_hollow),
+            e_slab_c,
             e_slab_h,
             e_c_ref,
             e_h2,
@@ -461,48 +497,69 @@ where
             if count < pool.max_sessions {
                 pool.created.insert(cache_key.clone(), count + 1);
                 drop(pool);
+                struct SlotGuard<'a> {
+                    key: PathBuf,
+                    lock: &'a Mutex<SessionPool>,
+                    cv: &'a Condvar,
+                    armed: bool,
+                }
+                impl Drop for SlotGuard<'_> {
+                    fn drop(&mut self) {
+                        if self.armed {
+                            if let Ok(mut p) = self.lock.lock() {
+                                if let Some(c) = p.created.get_mut(&self.key) {
+                                    *c = c.saturating_sub(1);
+                                }
+                                self.cv.notify_one();
+                            }
+                        }
+                    }
+                }
+                let mut slot_guard = SlotGuard {
+                    key: cache_key.clone(),
+                    lock: pool_lock,
+                    cv: pool_cv,
+                    armed: true,
+                };
                 // Keep intra_threads = 1 by default: ORT's multi-threaded CPU ScatterND
                 // has non-atomic reduction races on eSEN message-passing graphs.
                 let intra_threads = std::env::var("HYDROGEN_ORT_THREADS")
                     .ok()
                     .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(1);
+                    .unwrap_or(1)
+                    .max(1);
                 #[allow(unused_mut)]
                 let mut builder = ort::session::Session::builder(env)
                     .map_err(|e| MlipError::Inference(e.to_string()))?
                     .with_intra_threads(intra_threads)
                     .map_err(|e| MlipError::Inference(e.to_string()))?;
                 #[cfg(feature = "mlip-ort-cuda")]
-                let mut builder = builder
-                    .with_parallel_execution(false)
-                    .map_err(|e| MlipError::Inference(e.to_string()))?
-                    .with_execution_providers([
-                        ort::ep::CUDA::default()
-                            .with_tf32(true)
-                            .with_prefer_nhwc(true)
-                            .with_fuse_conv_bias(true)
-                            .with_conv_algorithm_search(
-                                ort::ep::cuda::ConvAlgorithmSearch::Heuristic,
-                            )
-                            .with_arena_extend_strategy(
-                                ort::ep::ArenaExtendStrategy::SameAsRequested,
-                            )
-                            .build()
-                            .error_on_failure(),
-                    ])
+                let mut builder = {
+                    let use_tf32 = std::env::var("HYDROGEN_ORT_TF32").is_ok_and(|v| v == "1");
+                    builder
+                        .with_parallel_execution(false)
+                        .map_err(|e| MlipError::Inference(e.to_string()))?
+                        .with_execution_providers([
+                            ort::ep::CUDA::default()
+                                .with_tf32(use_tf32)
+                                .with_prefer_nhwc(true)
+                                .with_fuse_conv_bias(true)
+                                .with_conv_algorithm_search(
+                                    ort::ep::cuda::ConvAlgorithmSearch::Heuristic,
+                                )
+                                .with_arena_extend_strategy(
+                                    ort::ep::ArenaExtendStrategy::SameAsRequested,
+                                )
+                                .build()
+                                .error_on_failure(),
+                        ])
+                        .map_err(|e| MlipError::Inference(e.to_string()))?
+                };
+                let sess = builder
+                    .commit_from_file(onnx_path)
                     .map_err(|e| MlipError::Inference(e.to_string()))?;
-                match builder.commit_from_file(onnx_path) {
-                    Ok(sess) => break sess,
-                    Err(e) => {
-                        if let Ok(mut p) = pool_lock.lock() {
-                            if let Some(c) = p.created.get_mut(&cache_key) {
-                                *c = c.saturating_sub(1);
-                            }
-                            pool_cv.notify_one();
-                        }
-                        return Err(MlipError::Inference(e.to_string()));
-                    }
-                }
+                slot_guard.armed = false;
+                break sess;
             }
             pool = pool_cv
                 .wait(pool)
@@ -552,14 +609,17 @@ pub fn model_supports_batching(onnx_path: &Path) -> bool {
         if let Some(flag) = cache.lock().ok().and_then(|g| g.get(&key).copied()) {
             return flag;
         }
-        let has_batch = with_ort_session(onnx_path, |sess| {
+        match with_ort_session(onnx_path, |sess| {
             Ok(sess.inputs().iter().any(|i| i.name() == "batch"))
-        })
-        .unwrap_or(false);
-        if let Ok(mut g) = cache.lock() {
-            g.insert(key, has_batch);
+        }) {
+            Ok(has_batch) => {
+                if let Ok(mut g) = cache.lock() {
+                    g.insert(key, has_batch);
+                }
+                has_batch
+            }
+            Err(_) => false,
         }
-        has_batch
     }
     #[cfg(not(any(feature = "mlip-ort", feature = "mlip-ort-cuda")))]
     {
@@ -612,15 +672,40 @@ fn pack_periodic_graph_batch(structures: &[&Structure], cutoff_a: f64) -> Packed
             ]);
             batch.push(b_idx as i64);
         }
-        let mut cart_shifts = Vec::with_capacity(125);
-        for si in -2..=2 {
-            for sj in -2..=2 {
-                for sk in -2..=2 {
+        let cross = |u: [f64; 3], v: [f64; 3]| -> [f64; 3] {
+            [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ]
+        };
+        let norm3 = |u: [f64; 3]| -> f64 { (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt() };
+        let c12 = cross(st.cell[1], st.cell[2]);
+        let c20 = cross(st.cell[2], st.cell[0]);
+        let c01 = cross(st.cell[0], st.cell[1]);
+        let vol = (st.cell[0][0] * c12[0] + st.cell[0][1] * c12[1] + st.cell[0][2] * c12[2]).abs();
+        let shift_bound = |axis: usize, area: f64| -> i32 {
+            if !st.pbc[axis] || vol < 1e-8 || area < 1e-8 {
+                0
+            } else {
+                let h = vol / area;
+                ((cutoff_a / h).ceil() as i32).clamp(1, 6)
+            }
+        };
+        let bi_max = shift_bound(0, norm3(c12));
+        let bj_max = shift_bound(1, norm3(c20));
+        let bk_max = shift_bound(2, norm3(c01));
+        let mut cart_shifts = Vec::with_capacity(
+            ((2 * bi_max + 1) * (2 * bj_max + 1) * (2 * bk_max + 1)) as usize,
+        );
+        for si in -bi_max..=bi_max {
+            for sj in -bj_max..=bj_max {
+                for sk in -bk_max..=bk_max {
                     let s = [si as f64, sj as f64, sk as f64];
                     let cx = s[0] * st.cell[0][0] + s[1] * st.cell[1][0] + s[2] * st.cell[2][0];
                     let cy = s[0] * st.cell[0][1] + s[1] * st.cell[1][1] + s[2] * st.cell[2][1];
                     let cz = s[0] * st.cell[0][2] + s[1] * st.cell[1][2] + s[2] * st.cell[2][2];
-                    cart_shifts.push(([si as f32, sj as f32, sk as f32], [cx, cy, cz]));
+                    cart_shifts.push(([si, sj, sk], [cx, cy, cz]));
                 }
             }
         }
@@ -632,15 +717,18 @@ fn pack_periodic_graph_batch(structures: &[&Structure], cutoff_a: f64) -> Packed
                 let base_dx = pj[0] - pi[0];
                 let base_dy = pj[1] - pi[1];
                 let base_dz = pj[2] - pi[2];
-                for &(frac_s, cs) in &cart_shifts {
+                for &(is, cs) in &cart_shifts {
+                    if i == j && is == [0, 0, 0] {
+                        continue;
+                    }
                     let dx = base_dx + cs[0];
                     let dy = base_dy + cs[1];
                     let dz = base_dz + cs[2];
                     let d2 = dx * dx + dy * dy + dz * dz;
-                    if d2 > 1e-8 && d2 <= cutoff2 {
+                    if d2 <= cutoff2 {
                         src_all.push(atom_offset + j as i64);
                         dst_all.push(atom_offset + i as i64);
-                        cell_offsets.extend_from_slice(&frac_s);
+                        cell_offsets.extend_from_slice(&[is[0] as f32, is[1] as f32, is[2] as f32]);
                         e_cnt += 1;
                     }
                 }
@@ -691,6 +779,7 @@ fn evaluate_batched_chunk(
     let cutoff = std::env::var("HYDROGEN_ESEN_CUTOFF_A")
         .ok()
         .and_then(|s| s.parse::<f64>().ok())
+        .filter(|c| c.is_finite() && *c > 0.0)
         .unwrap_or(6.0);
     let packed = pack_periodic_graph_batch(structures, cutoff);
     with_ort_session(onnx_path, |session| {
@@ -758,21 +847,49 @@ fn evaluate_batched_chunk(
             .map(extract_f64_vec)
             .transpose()?;
 
+        if energies.len() < structures.len() {
+            return Err(MlipError::Inference(format!(
+                "ONNX model returned {} energies for {} structures",
+                energies.len(),
+                structures.len()
+            )));
+        }
         let mut out = Vec::with_capacity(structures.len());
         let mut atom_off = 0usize;
         for (i, st) in structures.iter().enumerate() {
             let n = st.atoms.len();
+            let e_ev = energies[i];
+            if !e_ev.is_finite() {
+                return Err(MlipError::Inference(format!(
+                    "ONNX model returned non-finite energy ({e_ev}) for batch item {i}"
+                )));
+            }
             let mut forces_ev_a = vec![[0.0, 0.0, 0.0]; n];
-            if let Some(ref flat) = forces_flat {
-                for (a, chunk) in flat[atom_off * 3..(atom_off + n) * 3]
-                    .chunks_exact(3)
-                    .enumerate()
-                {
-                    forces_ev_a[a] = [chunk[0], chunk[1], chunk[2]];
+            let Some(ref flat) = forces_flat else {
+                return Err(MlipError::Inference(
+                    "ONNX model returned no forces tensor".to_owned(),
+                ));
+            };
+            if flat.len() < (atom_off + n) * 3 {
+                return Err(MlipError::Inference(format!(
+                    "ONNX forces tensor too short ({} floats, need >= {})",
+                    flat.len(),
+                    (atom_off + n) * 3
+                )));
+            }
+            for (a, chunk) in flat[atom_off * 3..(atom_off + n) * 3]
+                .chunks_exact(3)
+                .enumerate()
+            {
+                if !chunk[0].is_finite() || !chunk[1].is_finite() || !chunk[2].is_finite() {
+                    return Err(MlipError::Inference(format!(
+                        "ONNX model returned non-finite force for batch item {i} atom {a}"
+                    )));
                 }
+                forces_ev_a[a] = [chunk[0], chunk[1], chunk[2]];
             }
             out.push(MlipEvaluation {
-                total_energy_ev: energies.get(i).copied().unwrap_or(0.0),
+                total_energy_ev: e_ev,
                 forces_ev_a,
                 model_name: model_name.to_owned(),
                 backend: "onnxruntime_batched".to_owned(),
@@ -946,17 +1063,39 @@ pub fn evaluate_esen_onnx(
                 .or_else(|| (outputs.len() > 0).then(|| &outputs[0]))
                 .ok_or_else(|| MlipError::Inference("ONNX model returned no outputs".to_owned()))?;
             let energy_vec = extract_f64_vec(energy_val)?;
-            let total_energy_ev = energy_vec.first().copied().unwrap_or(0.0);
+            let total_energy_ev = energy_vec.first().copied().ok_or_else(|| {
+                MlipError::Inference("ONNX model returned empty energy tensor".to_owned())
+            })?;
+            if !total_energy_ev.is_finite() {
+                return Err(MlipError::Inference(format!(
+                    "ONNX model returned non-finite energy ({total_energy_ev})"
+                )));
+            }
 
             let mut forces_ev_a = vec![[0.0, 0.0, 0.0]; n_atoms];
-            if let Some(forces_val) = outputs
+            let Some(forces_val) = outputs
                 .get("forces")
                 .or_else(|| (outputs.len() > 1).then(|| &outputs[1]))
-            {
-                let flat = extract_f64_vec(forces_val)?;
-                for (i, chunk) in flat.chunks_exact(3).take(n_atoms).enumerate() {
-                    forces_ev_a[i] = [chunk[0], chunk[1], chunk[2]];
+            else {
+                return Err(MlipError::Inference(
+                    "ONNX model returned no forces tensor".to_owned(),
+                ));
+            };
+            let flat = extract_f64_vec(forces_val)?;
+            if flat.len() < n_atoms * 3 {
+                return Err(MlipError::Inference(format!(
+                    "ONNX forces tensor too short ({} floats, need >= {})",
+                    flat.len(),
+                    n_atoms * 3
+                )));
+            }
+            for (i, chunk) in flat.chunks_exact(3).take(n_atoms).enumerate() {
+                if !chunk[0].is_finite() || !chunk[1].is_finite() || !chunk[2].is_finite() {
+                    return Err(MlipError::Inference(format!(
+                        "ONNX model returned non-finite force for atom {i}"
+                    )));
                 }
+                forces_ev_a[i] = [chunk[0], chunk[1], chunk[2]];
             }
 
             Ok(MlipEvaluation {

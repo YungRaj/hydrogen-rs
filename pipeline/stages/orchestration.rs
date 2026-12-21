@@ -32,7 +32,7 @@ use crate::reactors::mechanism_yaml::write_surface_mechanism_yaml;
 use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode};
 use crate::screening::esen_ort::{
     evaluate_adsorption_thermochemistry_onnx, evaluate_adsorption_thermochemistry_onnx_batch,
-    evaluate_esen_onnx, model_supports_batching, AdsorptionThermochemistry,
+    model_supports_batching, AdsorptionThermochemistry,
 };
 use crate::screening::fc_cathode_screener::screen_cathode_across_membranes;
 use crate::screening::mlip_neb::{run_mlip_neb_onnx, run_mlip_neb_onnx_batch, MlipNebSummary};
@@ -42,15 +42,17 @@ use crate::screening::relaxation::{
     relax_structure_onnx, relax_structures_onnx_batch, RelaxationConfig,
 };
 use crate::screening::structure_builders::{
-    build_ch_dissociation_endpoints, build_fcc111_slab, build_hea_slab, build_max_phase_slab,
-    build_molten_metal_slab, build_perovskite_001_slab, build_sac_graphene, build_spinel_slab,
+    add_adsorbate_hollow, build_ch_dissociation_endpoints, build_fcc111_slab, build_gas_molecule,
+    build_hea_slab, build_max_phase_slab, build_molten_metal_slab, build_mxene_slab,
+    build_perovskite_001_slab, build_pristine_graphene, build_sac_graphene, build_spinel_slab, default_magmom,
     lattice_constant_a, Structure,
 };
 use crate::search::design_space::ALL_MATERIAL_CLASSES;
+use crate::search::discovery::fast_non_dominated_sort;
 use crate::search::exhaustive_search::ScoredCandidate;
 use crate::search::indexed_space::{candidate_at, class_size};
 use crate::search::scope::{
-    low_melting_host_k, pemfc_cathode_scope, phase_stable_at_application_t, GenomeElement,
+    melting_point_k, pemfc_cathode_scope, phase_stable_at_application_t, GenomeElement,
     ScopeResult, ScopeStatus, APPLICATION_PYROLYSIS,
 };
 use crate::simulation::case_preparation::{
@@ -195,11 +197,19 @@ fn collect_genome_tokens(el: &GenomeElement, out: &mut Vec<String>) {
 /// Build an atomic `Structure` from a `ScoredCandidate`'s actual genome across all 14 material classes.
 pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
     let mut tokens: Vec<String> = Vec::new();
-    if let Ok(g) = candidate_at(w.global_index) {
+    let decoded_genome = candidate_at(w.global_index).ok();
+    if let Some(ref g) = decoded_genome {
         for el in g.iter().skip(1) {
             collect_genome_tokens(el, &mut tokens);
         }
     }
+    let genome_slot = |idx: usize| -> Option<String> {
+        decoded_genome
+            .as_ref()
+            .and_then(|g| g.get(idx))
+            .map(GenomeElement::as_str_lossy)
+            .filter(|s| !s.is_empty() && !matches!(s.as_str(), "None" | "none"))
+    };
     let metals: Vec<&str> = tokens
         .iter()
         .map(String::as_str)
@@ -234,6 +244,7 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
                     let pos = slab.atoms.len().saturating_sub(1 + idx);
                     if let Some(atom) = slab.atoms.get_mut(pos) {
                         atom.symbol = dopant.to_owned();
+                        atom.magmom = default_magmom(dopant);
                     }
                 }
             }
@@ -247,8 +258,23 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
             let m1 = metals.first().copied().unwrap_or("Fe");
             let mut sheet = build_sac_graphene(m1, 15.0);
             if let Some(&m2) = metals.get(1) {
-                if let Some(c_atom) = sheet.atoms.iter_mut().find(|a| a.symbol == "C") {
-                    c_atom.symbol = m2.to_owned();
+                if let Some(m1_pos) = sheet.atoms.iter().find(|a| a.symbol == m1).map(|a| a.position)
+                {
+                    if let Some(nbr) = sheet
+                        .atoms
+                        .iter_mut()
+                        .filter(|a| a.symbol == "N" || a.symbol == "C")
+                        .min_by(|a, b| {
+                            let da = (a.position[0] - m1_pos[0]).powi(2)
+                                + (a.position[1] - m1_pos[1]).powi(2);
+                            let db = (b.position[0] - m1_pos[0]).powi(2)
+                                + (b.position[1] - m1_pos[1]).powi(2);
+                            da.total_cmp(&db)
+                        })
+                    {
+                        nbr.symbol = m2.to_owned();
+                        nbr.magmom = default_magmom(m2);
+                    }
                 }
             }
             sheet
@@ -265,21 +291,30 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
             }
         }
         "Perovskite" => {
-            let a_site = metals.first().copied().unwrap_or("La");
-            let b_site = metals.get(1).copied().unwrap_or("Co");
-            let b_dop = metals.get(2).copied();
+            // Genome: [class, A (g[1]), B (g[2]), B_dopant (g[3]), ...]
+            let a_slot = genome_slot(1);
+            let b_slot = genome_slot(2);
+            let d_slot = genome_slot(3);
+            let a_site = a_slot.as_deref().or_else(|| metals.first().copied()).unwrap_or("La");
+            let b_site = b_slot.as_deref().or_else(|| metals.get(1).copied()).unwrap_or("Co");
+            let b_dop = d_slot.as_deref();
             build_perovskite_001_slab(a_site, b_site, b_dop, 12.0)
         }
         "MetalHydride" => build_multi_or_single(&metals, "Mg"),
         "MAXPhase" => {
-            let m_elem = metals.first().copied().unwrap_or("Ti");
-            let a_elem = metals.get(1).copied().unwrap_or("Al");
-            let x_elem = tokens
-                .iter()
-                .map(String::as_str)
-                .find(|&t| matches!(t, "C" | "N"))
+            // Genome: [class, M (g[1]), A (g[2]), X (g[3]), n (g[4]), m_dopant (g[5]), facet (g[6])]
+            // Read slots directly so non-metallic A elements (S, P) never drop out and shift m_dopant into A.
+            let m_slot = genome_slot(1);
+            let a_slot = genome_slot(2);
+            let x_slot = genome_slot(3);
+            let d_slot = genome_slot(5);
+            let m_elem = m_slot.as_deref().or_else(|| metals.first().copied()).unwrap_or("Ti");
+            let a_elem = a_slot.as_deref().or_else(|| metals.get(1).copied()).unwrap_or("Al");
+            let x_elem = x_slot
+                .as_deref()
+                .filter(|&t| matches!(t, "C" | "N"))
                 .unwrap_or("C");
-            let m_dop = metals.get(2).copied();
+            let m_dop = d_slot.as_deref();
             build_max_phase_slab(m_elem, a_elem, x_elem, m_dop, 12.0)
         }
         "HEA" => {
@@ -292,20 +327,28 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
                 .unwrap_or_else(|_| build_fcc111_slab("Fe", 2, 2, 3, 12.0).unwrap())
         }
         "Spinel" => {
-            let a_metal = metals.first().copied().unwrap_or("Co");
-            let b_metal = metals.get(1).copied().unwrap_or("Al");
-            let dop = metals.get(2).copied();
+            // Genome: [class, A (g[1]), B (g[2]), dopant (g[3]), ...]
+            let a_slot = genome_slot(1);
+            let b_slot = genome_slot(2);
+            let d_slot = genome_slot(3);
+            let a_metal = a_slot.as_deref().or_else(|| metals.first().copied()).unwrap_or("Co");
+            let b_metal = b_slot.as_deref().or_else(|| metals.get(1).copied()).unwrap_or("Al");
+            let dop = d_slot.as_deref().filter(|d| crate::screening::esen_ort::atomic_number(d) > 0);
             build_spinel_slab(a_metal, b_metal, dop, 12.0)
         }
         "MXene" => {
-            let m_elem = metals.first().copied().unwrap_or("Ti");
-            let x_elem = tokens
-                .iter()
-                .map(String::as_str)
-                .find(|&t| matches!(t, "C" | "N"))
+            // Genome: [class, M (g[1]), X (g[2]), n (g[3]), termination (g[4]), sac_metal (g[5])]
+            let m_slot = genome_slot(1);
+            let x_slot = genome_slot(2);
+            let t_slot = genome_slot(4);
+            let s_slot = genome_slot(5);
+            let m_elem = m_slot.as_deref().or_else(|| metals.first().copied()).unwrap_or("Ti");
+            let x_elem = x_slot
+                .as_deref()
+                .filter(|&t| matches!(t, "C" | "N"))
                 .unwrap_or("C");
-            let sac_metal = metals.get(1).copied();
-            build_max_phase_slab(m_elem, m_elem, x_elem, sac_metal, 12.0)
+            let sac_metal = s_slot.as_deref().filter(|d| crate::screening::esen_ort::atomic_number(d) > 0);
+            build_mxene_slab(m_elem, x_elem, t_slot.as_deref(), sac_metal, 12.0)
         }
         "SAA" => {
             // SAA genome order: [class, trace_metal, host_metal, facet, loading_ppm]
@@ -316,6 +359,7 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
                 if trace != host {
                     if let Some(last) = slab.atoms.last_mut() {
                         last.symbol = trace.to_owned();
+                        last.magmom = default_magmom(trace);
                     }
                 }
             }
@@ -352,7 +396,7 @@ pub fn run_full_campaign(
 
     // Phase 1: Discovery (+ optional eSen ONNX inference when checkpoint is supplied)
     let t1 = Instant::now();
-    let (disc_state, mut winners) = run_discovery_stage(samples_per_class, top_k)?;
+    let (mut disc_state, mut winners) = run_discovery_stage(samples_per_class, top_k)?;
     let env_onnx = std::env::var("HYDROGEN_ESEN_ONNX").ok();
     let batched_onnx = Path::new("models/esen_sm_batched.onnx");
     let default_onnx = Path::new("models/esen_sm.onnx");
@@ -366,9 +410,43 @@ pub fn run_full_campaign(
     let mut mlip_thermo: Option<AdsorptionThermochemistry> = None;
     let mut mlip_neb: Option<MlipNebSummary> = None;
     let mut winner_thermos: Vec<Option<AdsorptionThermochemistry>> = vec![None; winners.len()];
+    let mut relaxed_slabs: Vec<Option<Structure>> = vec![None; winners.len()];
+    let resort_winners = |winners: &mut Vec<ScoredCandidate>,
+                          thermos: &mut Vec<Option<AdsorptionThermochemistry>>,
+                          slabs: &mut Vec<Option<Structure>>| {
+        if winners.is_empty() {
+            return;
+        }
+        let obj_vecs: Vec<Vec<f64>> = winners.iter().map(|w| w.objectives.to_vec()).collect();
+        let fronts = fast_non_dominated_sort(&obj_vecs);
+        let mut order: Vec<(usize, usize)> = Vec::with_capacity(winners.len());
+        for (rank, mut front) in fronts.into_iter().enumerate() {
+            front.sort_by(|&a, &b| {
+                let has_a = thermos[a].is_some();
+                let has_b = thermos[b].is_some();
+                has_b
+                    .cmp(&has_a)
+                    .then_with(|| winners[a].objectives[0].total_cmp(&winners[b].objectives[0]))
+                    .then_with(|| winners[a].objectives[1].total_cmp(&winners[b].objectives[1]))
+            });
+            for idx in front {
+                order.push((idx, rank));
+            }
+        }
+        let old_w = std::mem::take(winners);
+        let old_t = std::mem::take(thermos);
+        let old_s = std::mem::take(slabs);
+        for (idx, rank) in order {
+            let mut w = old_w[idx].clone();
+            w.pareto_rank = rank;
+            winners.push(w);
+            thermos.push(old_t[idx].clone());
+            slabs.push(old_s[idx].clone());
+        }
+    };
     if let Some(p) = onnx_path {
         if model_supports_batching(p) && !winners.is_empty() {
-            // 4-wave lock-step batched GPU execution (slabs -> adsorption -> NEB endpoints -> NEB FIRE)
+            // 4-wave lock-step batched GPU execution (slabs -> adsorption -> re-rank -> NEB endpoints -> NEB FIRE)
             let raw_slabs: Vec<Structure> = winners.iter().map(build_candidate_structure).collect();
             let slab_cfgs: Vec<RelaxationConfig> = winners
                 .iter()
@@ -378,8 +456,8 @@ pub fn run_full_campaign(
                         "Perovskite" | "Spinel" | "MAXPhase" | "MXene" | "MoltenMetal"
                     );
                     RelaxationConfig {
-                        max_steps: if is_complex { 15 } else { 3 },
-                        fmax_ev_a: if is_complex { 0.15 } else { 0.05 },
+                        max_steps: if is_complex { 15 } else { 8 },
+                        fmax_ev_a: if is_complex { 0.15 } else { 0.08 },
                         ..RelaxationConfig::default()
                     }
                 })
@@ -389,23 +467,12 @@ pub fn run_full_campaign(
 
             let mut thermo_indices = Vec::new();
             let mut thermo_inputs_owned: Vec<(Structure, f64, String)> = Vec::new();
-            let mut neb_indices = Vec::new();
-            let mut neb_raw_endpoints: Vec<Structure> = Vec::new();
             for (idx, res) in relaxed.into_iter().enumerate() {
                 if let Ok(rel) = res {
                     if mlip_summary.is_none() {
                         mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
                     }
-                    if idx < 3 {
-                        let mut frozen_rel = rel.structure.clone();
-                        for a in &mut frozen_rel.atoms {
-                            a.fixed = true;
-                        }
-                        let (raw_init, raw_final) = build_ch_dissociation_endpoints(&frozen_rel);
-                        neb_indices.push(idx);
-                        neb_raw_endpoints.push(raw_init);
-                        neb_raw_endpoints.push(raw_final);
-                    }
+                    relaxed_slabs[idx] = Some(rel.structure.clone());
                     thermo_indices.push(idx);
                     thermo_inputs_owned.push((
                         rel.structure,
@@ -427,12 +494,32 @@ pub fn run_full_campaign(
                 ) {
                     for (idx, thermo) in thermo_indices.into_iter().zip(thermos.into_iter()) {
                         winners[idx].objectives[0] = thermo.e_act_bep_ev;
-                        winners[idx].objectives[1] = thermo.coking_index_ev.clamp(-1.5, 2.0);
-                        winners[idx].objectives[2] = (thermo.de_h_ev.abs() * 0.5).clamp(0.0, 1.5);
-                        if mlip_thermo.is_none() {
-                            mlip_thermo = Some(thermo.clone());
-                        }
+                        // Minimization vector: -coking_index_ev so more positive coking_index (less coking) is smaller.
+                        winners[idx].objectives[1] = (-thermo.coking_index_ev).clamp(-2.5, 2.5);
+                        winners[idx].objectives[2] =
+                            ((-2.0 * thermo.de_h_ev).max(-thermo.de_c_ev).max(0.0)).clamp(0.0, 2.5);
                         winner_thermos[idx] = Some(thermo);
+                    }
+                }
+            }
+            // Re-rank AFTER MLIP thermochemistry so NEB runs on true post-MLIP top candidates, not proxy winners.
+            resort_winners(&mut winners, &mut winner_thermos, &mut relaxed_slabs);
+            let mut neb_indices = Vec::new();
+            let mut neb_raw_endpoints: Vec<Structure> = Vec::new();
+            for idx in 0..winners.len() {
+                if neb_indices.len() >= 3 {
+                    break;
+                }
+                if let Some(ref slab_st) = relaxed_slabs[idx] {
+                    if winner_thermos[idx].is_some() {
+                        let mut frozen_rel = slab_st.clone();
+                        for a in &mut frozen_rel.atoms {
+                            a.fixed = true;
+                        }
+                        let (raw_init, raw_final) = build_ch_dissociation_endpoints(&frozen_rel);
+                        neb_indices.push(idx);
+                        neb_raw_endpoints.push(raw_init);
+                        neb_raw_endpoints.push(raw_final);
                     }
                 }
             }
@@ -446,32 +533,31 @@ pub fn run_full_campaign(
                 let ep_cfgs = vec![end_cfg; ep_refs.len()];
                 let ep_relaxed =
                     relax_structures_onnx_batch(p, &ep_refs, "eSen-MD-Direct", &ep_cfgs);
+                let mut valid_neb_indices = Vec::with_capacity(neb_indices.len());
                 let mut pairs = Vec::with_capacity(neb_indices.len());
-                for (j, raw_chunk) in neb_raw_endpoints.chunks_exact(2).enumerate() {
-                    let init_st = ep_relaxed[2 * j]
-                        .as_ref()
-                        .map(|r| r.structure.clone())
-                        .unwrap_or_else(|_| raw_chunk[0].clone());
-                    let final_st = ep_relaxed[2 * j + 1]
-                        .as_ref()
-                        .map(|r| r.structure.clone())
-                        .unwrap_or_else(|_| raw_chunk[1].clone());
-                    pairs.push((init_st, final_st));
+                for (j, &w_idx) in neb_indices.iter().enumerate() {
+                    if let (Ok(r0), Ok(r1)) = (&ep_relaxed[2 * j], &ep_relaxed[2 * j + 1]) {
+                        valid_neb_indices.push(w_idx);
+                        pairs.push((r0.structure.clone(), r1.structure.clone()));
+                    }
                 }
-                let neb_results =
-                    run_mlip_neb_onnx_batch(p, &pairs, 5, 1.0, 120, 0.35, "eSen-MD-Direct");
-                for (idx, res) in neb_indices.into_iter().zip(neb_results.into_iter()) {
-                    if let Ok(neb) = res {
-                        if neb.converged
-                            && neb.forward_barrier_ev > 0.05
-                            && neb.forward_barrier_ev < 4.5
-                        {
-                            winners[idx].objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
-                        }
-                        if mlip_neb.is_none()
-                            || (neb.converged && !mlip_neb.as_ref().is_some_and(|m| m.converged))
-                        {
-                            mlip_neb = Some(neb);
+                if !pairs.is_empty() {
+                    let neb_results =
+                        run_mlip_neb_onnx_batch(p, &pairs, 5, 1.0, 120, 0.35, "eSen-MD-Direct");
+                    for (idx, res) in valid_neb_indices.into_iter().zip(neb_results.into_iter()) {
+                        if let Ok(neb) = res {
+                            if neb.converged
+                                && neb.forward_barrier_ev > 0.05
+                                && neb.forward_barrier_ev < 4.5
+                            {
+                                winners[idx].objectives[0] = neb.forward_barrier_ev.clamp(0.05, 4.5);
+                            }
+                            if mlip_neb.is_none()
+                                || (neb.converged
+                                    && !mlip_neb.as_ref().is_some_and(|m| m.converged))
+                            {
+                                mlip_neb = Some(neb);
+                            }
                         }
                     }
                 }
@@ -497,6 +583,7 @@ pub fn run_full_campaign(
             Option<AdsorptionThermochemistry>,
             Option<MlipNebSummary>,
             Option<(f64, f64, usize)>,
+            Option<Structure>,
         ) {
             let slab = build_candidate_structure(w);
             let n_atoms = slab.atoms.len().max(1) as f64;
@@ -512,7 +599,9 @@ pub fn run_full_campaign(
             let mut local_thermo = None;
             let mut local_neb = None;
             let mut local_summary = None;
+            let mut local_slab = None;
             if let Ok(rel) = relax_structure_onnx(p, &slab, "eSen-MD-Direct", &relax_cfg) {
+                local_slab = Some(rel.structure.clone());
                 if let Ok(thermo) = evaluate_adsorption_thermochemistry_onnx(
                     p,
                     &rel.structure,
@@ -520,12 +609,10 @@ pub fn run_full_campaign(
                     "eSen-MD-Direct",
                 ) {
                     w.objectives[0] = thermo.e_act_bep_ev;
-                    w.objectives[1] = thermo.coking_index_ev.clamp(-1.5, 2.0);
-                    w.objectives[2] = (thermo.de_h_ev.abs() * 0.5).clamp(0.0, 1.5);
+                    w.objectives[1] = (-thermo.coking_index_ev).clamp(-2.5, 2.5);
+                    w.objectives[2] =
+                        ((-2.0 * thermo.de_h_ev).max(-thermo.de_c_ev).max(0.0)).clamp(0.0, 2.5);
                     local_thermo = Some(thermo);
-                } else {
-                    let e_per_atom = (rel.final_energy_ev / n_atoms).abs();
-                    w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
                 }
                 if idx < 3 {
                     let mut frozen_rel = rel.structure.clone();
@@ -538,48 +625,47 @@ pub fn run_full_campaign(
                         fmax_ev_a: 0.15,
                         ..RelaxationConfig::default()
                     };
-                    let (init_st, final_st) = rayon::join(
-                        || {
-                            relax_structure_onnx(p, &raw_init, "eSen-MD-Direct", &end_cfg)
-                                .map(|r| r.structure)
-                                .unwrap_or(raw_init)
-                        },
-                        || {
-                            relax_structure_onnx(p, &raw_final, "eSen-MD-Direct", &end_cfg)
-                                .map(|r| r.structure)
-                                .unwrap_or(raw_final)
-                        },
+                    let (r_init, r_final) = rayon::join(
+                        || relax_structure_onnx(p, &raw_init, "eSen-MD-Direct", &end_cfg),
+                        || relax_structure_onnx(p, &raw_final, "eSen-MD-Direct", &end_cfg),
                     );
-                    if let Ok(neb) =
-                        run_mlip_neb_onnx(p, &init_st, &final_st, 5, 1.0, 120, 0.35, "eSen-MD-Direct")
-                    {
-                        if neb.converged
-                            && neb.forward_barrier_ev > 0.05
-                            && neb.forward_barrier_ev < 4.5
-                        {
-                            w.objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
+                    if let (Ok(init_r), Ok(final_r)) = (r_init, r_final) {
+                        if let Ok(neb) = run_mlip_neb_onnx(
+                            p,
+                            &init_r.structure,
+                            &final_r.structure,
+                            5,
+                            1.0,
+                            120,
+                            0.35,
+                            "eSen-MD-Direct",
+                        ) {
+                            if neb.converged
+                                && neb.forward_barrier_ev > 0.05
+                                && neb.forward_barrier_ev < 4.5
+                            {
+                                w.objectives[0] = neb.forward_barrier_ev.clamp(0.05, 4.5);
+                            }
+                            local_neb = Some(neb);
                         }
-                        local_neb = Some(neb);
                     }
                 }
                 local_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
-            } else if let Ok(mlip) = evaluate_esen_onnx(p, &slab, "eSen-MD-Direct") {
-                let e_per_atom = (mlip.total_energy_ev / n_atoms).abs();
-                w.objectives[0] = (0.45 + 0.12 * (e_per_atom - 3.5).abs()).clamp(0.25, 2.5);
             }
-            (local_thermo, local_neb, local_summary)
+            let _ = n_atoms;
+            (local_thermo, local_neb, local_summary, local_slab)
         };
         let results: Vec<_> = if let Some(tp) = pool {
             tp.install(|| winners.par_iter_mut().enumerate().map(eval_one).collect())
         } else {
             winners.iter_mut().enumerate().map(eval_one).collect()
         };
-        for (idx, (th, nb, sm)) in results.into_iter().enumerate() {
+        for (idx, (th, nb, sm, sl)) in results.into_iter().enumerate() {
             if th.is_some() {
-                if mlip_thermo.is_none() {
-                    mlip_thermo = th.clone();
-                }
                 winner_thermos[idx] = th;
+            }
+            if sl.is_some() {
+                relaxed_slabs[idx] = sl;
             }
             if let Some(neb) = nb {
                 if mlip_neb.is_none()
@@ -592,6 +678,11 @@ pub fn run_full_campaign(
                 mlip_summary = sm;
             }
         }
+        }
+        resort_winners(&mut winners, &mut winner_thermos, &mut relaxed_slabs);
+        mlip_thermo = winner_thermos.first().and_then(|t| t.clone());
+        if let Some(best_w) = winners.first() {
+            disc_state.best_e_act = Some(best_w.objectives[0]);
         }
     }
     save_candidates(
@@ -642,17 +733,18 @@ pub fn run_full_campaign(
     // Phase 2: Reactor Batch across PFR, PBR, Fluidized, MMBCR (uses Cantera C++ FFI when enabled)
     let t2 = Instant::now();
     let mech_path = results_root.join("mechanisms").join("champion_surface.yaml");
-    let (champ_name, ea_ch4_ev, de_c_ev, de_h_ev) = if let Some(w) = winners.first() {
+    let (champ_name, ea_ch4_ev, de_h_ev, de_c_ev) = if let Some(w) = winners.first() {
+        let th = winner_thermos.first().and_then(|t| t.as_ref());
         (
             format!("{}_{}", w.material_class, w.global_index),
             w.objectives[0],
-            w.objectives[1].clamp(-1.5, 1.5),
-            (-0.2 - 0.1 * w.objectives[2]).clamp(-1.0, 0.2),
+            th.map(|t| t.de_h_ev).unwrap_or(-0.25),
+            th.map(|t| t.de_c_ev).unwrap_or(0.50),
         )
     } else {
-        ("fallback_unscreened".to_owned(), 0.85, -0.25, -0.40)
+        ("fallback_unscreened".to_owned(), 0.85, -0.25, 0.50)
     };
-    let _ = write_surface_mechanism_yaml(&mech_path, &champ_name, ea_ch4_ev, de_c_ev, de_h_ev);
+    let _ = write_surface_mechanism_yaml(&mech_path, &champ_name, ea_ch4_ev, de_h_ev, de_c_ev);
     let cantera_live = run_pfr_isothermal(
         &mech_path.display().to_string(),
         1073.15,
@@ -662,28 +754,33 @@ pub fn run_full_campaign(
         10,
     )
     .is_ok();
-    let barriers: Vec<f64> = winners
+    let solid_barriers: Vec<f64> = winners
         .iter()
+        .filter(|w| w.material_class != "MoltenMetal")
         .take(4)
         .map(|w| w.objectives[0])
         .collect();
-    let barriers = if barriers.is_empty() {
-        vec![0.75, 0.95]
-    } else {
-        barriers
-    };
+    let molten_barriers: Vec<f64> = winners
+        .iter()
+        .filter(|w| w.material_class == "MoltenMetal")
+        .take(4)
+        .map(|w| w.objectives[0])
+        .collect();
+    let fallback_b = winners.first().map(|w| vec![w.objectives[0]]).unwrap_or_else(|| vec![0.75, 0.95]);
+    let solid_b = if solid_barriers.is_empty() { fallback_b.clone() } else { solid_barriers };
+    let molten_b = if molten_barriers.is_empty() { fallback_b } else { molten_barriers };
     let (pfr_state, pfr_res) =
-        run_reactor_batch_stage("thermocatalytic_pfr", ReactorTypeName::PFR, &barriers, 101_325.0);
+        run_reactor_batch_stage("thermocatalytic_pfr", ReactorTypeName::PFR, &solid_b, 101_325.0);
     let (_, pbr_res) =
-        run_reactor_batch_stage("thermocatalytic_pbr", ReactorTypeName::PBR, &barriers, 101_325.0);
+        run_reactor_batch_stage("thermocatalytic_pbr", ReactorTypeName::PBR, &solid_b, 101_325.0);
     let (_, fl_res) = run_reactor_batch_stage(
         "thermocatalytic_fluidized",
         ReactorTypeName::Fluidized,
-        &barriers,
+        &solid_b,
         101_325.0,
     );
     let (_, mm_res) =
-        run_reactor_batch_stage("mmbcr", ReactorTypeName::MMBCR, &barriers, 101_325.0);
+        run_reactor_batch_stage("mmbcr", ReactorTypeName::MMBCR, &molten_b, 101_325.0);
     let of_dir = results_root.join("continuum").join("openfoam_fluidized");
     let openfoam_case_prepared = prepare_openfoam_fluidized_case(&of_dir, 0.35, 1073.15, 101_325.0).is_ok();
     let openfoam_live = if openfoam_case_prepared {
@@ -730,26 +827,28 @@ pub fn run_full_campaign(
     let fast_ci_cell = std::env::var("HYDROGEN_DFT_FAST_CI").is_ok_and(|v| v == "1");
     let run_dft_ads = std::env::var("HYDROGEN_DFT_ADSORPTION").is_ok_and(|v| v == "1");
     let mut built_slabs = Vec::new();
-    for w in winners.iter().take(max_dft) {
+    for (idx, w) in winners.iter().take(max_dft).enumerate() {
         let cid = format!("{}_{}", w.material_class, w.global_index);
         let slab = if fast_ci_cell {
             build_fcc111_slab("Cu", 1, 1, 1, 8.0).unwrap()
         } else {
-            build_candidate_structure(w)
+            relaxed_slabs
+                .get(idx)
+                .and_then(|s| s.clone())
+                .unwrap_or_else(|| build_candidate_structure(w))
         };
         built_slabs.push((cid, slab));
     }
     let mut ads_structures: Vec<(String, crate::screening::structure_builders::Structure)> =
         Vec::new();
     if run_dft_ads && !built_slabs.is_empty() {
-        use crate::screening::structure_builders::{
-            add_adsorbate_on_top, build_gas_molecule, build_sac_graphene,
-        };
-        ads_structures.push(("ref_H2".to_owned(), build_gas_molecule("H2", 12.0)));
-        ads_structures.push(("ref_graphene".to_owned(), build_sac_graphene("C", 12.0)));
+        let ref_gr = build_pristine_graphene(4, 4, 15.0);
+        debug_assert!(ref_gr.atoms.iter().all(|a| a.symbol == "C"));
+        ads_structures.push(("ref_H2".to_owned(), build_gas_molecule("H2", 15.0)));
+        ads_structures.push(("ref_graphene".to_owned(), ref_gr));
         for (cid, slab) in built_slabs.iter().take(3) {
-            ads_structures.push((format!("{cid}__C"), add_adsorbate_on_top(slab, "C", 1.80)));
-            ads_structures.push((format!("{cid}__H"), add_adsorbate_on_top(slab, "H", 1.55)));
+            ads_structures.push((format!("{cid}__C"), add_adsorbate_hollow(slab, "C", 1.15)));
+            ads_structures.push((format!("{cid}__H"), add_adsorbate_hollow(slab, "H", 1.00)));
         }
     }
     let (dft_state, dft_energies, dft_adsorption) = if let Some(pw_exe) =
@@ -785,9 +884,9 @@ pub fn run_full_campaign(
                 .iter()
                 .find(|(id, _)| id == "ref_graphene")
                 .map(|(_, s)| s.atoms.len().max(1) as f64)
-                .unwrap_or(18.0);
+                .unwrap_or(32.0);
             let e_c_ref = e_map.get("ref_graphene").copied().map(|e| e / n_graphene);
-            for (cid, _) in built_slabs.iter().take(3) {
+            for (idx, (cid, _)) in built_slabs.iter().take(3).enumerate() {
                 if let Some(&e_slab) = e_map.get(cid) {
                     let de_c = e_map
                         .get(&format!("{cid}__C"))
@@ -798,12 +897,19 @@ pub fn run_full_campaign(
                         .zip(e_h2)
                         .map(|(&eh, eh2)| eh - e_slab - 0.5 * eh2);
                     let coking = de_c.zip(de_h).map(|(c, h)| c - 2.0 * h);
+                    let mlip_th = winner_thermos.get(idx).and_then(|t| t.as_ref());
+                    let res_c = de_c.zip(mlip_th.map(|t| t.de_c_ev)).map(|(d, m)| d - m);
+                    let res_h = de_h.zip(mlip_th.map(|t| t.de_h_ev)).map(|(d, m)| d - m);
                     ads_records.push(serde_json::json!({
                         "cid": cid,
                         "dft_slab_ev": e_slab,
                         "dft_de_c_ev": de_c,
                         "dft_de_h_ev": de_h,
                         "dft_coking_index_ev": coking,
+                        "mlip_de_c_ev": mlip_th.map(|t| t.de_c_ev),
+                        "mlip_de_h_ev": mlip_th.map(|t| t.de_h_ev),
+                        "dft_residual_c_ev": res_c,
+                        "dft_residual_h_ev": res_h,
                     }));
                 }
             }
@@ -820,13 +926,17 @@ pub fn run_full_campaign(
             Vec::new(),
         )
     };
+    let dft_ads_has_pair = dft_adsorption
+        .iter()
+        .any(|r| r.get("dft_de_c_ev").is_some_and(|v| !v.is_null()) && r.get("dft_de_h_ev").is_some_and(|v| !v.is_null()));
+    let dft_calibrated_ok = !fast_ci_cell && !dft_energies.is_empty() && (!run_dft_ads || dft_ads_has_pair);
     let mut phase3_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&dft_state)?)?;
     if !dft_adsorption.is_empty() {
         phase3_map.insert("dft_adsorption".to_owned(), serde_json::json!(dft_adsorption));
     }
+    phase3_map.insert("dft_calibrated".to_owned(), serde_json::json!(dft_calibrated_ok));
     if let Some((ref cid, e_ev)) = dft_energies.first() {
-        phase3_map.insert("dft_calibrated".to_owned(), serde_json::json!(true));
         phase3_map.insert("dft_champion_id".to_owned(), serde_json::json!(cid));
         phase3_map.insert("dft_champion_energy_ev".to_owned(), serde_json::json!(e_ev));
     }
@@ -835,13 +945,16 @@ pub fn run_full_campaign(
     // Phase 4: VQE (invokes CUDA-Q + cuQuantum when compiled with `--features cudaq-ffi`)
     let t4 = Instant::now();
     let mut vqe_ran = Vec::new();
-    for w in winners.iter().take(3) {
-        let cid = format!("{}#{}", w.material_class, w.global_index);
+    for (idx, w) in winners.iter().take(3).enumerate() {
+        let cid = format!("{}_{}", w.material_class, w.global_index);
+        let th = winner_thermos.get(idx).and_then(|t| t.as_ref());
+        let vqe_de_h = th.map(|t| t.de_h_ev).unwrap_or(-0.25).clamp(-2.5, 2.5);
+        let vqe_de_c = th.map(|t| t.de_c_ev).unwrap_or(0.50).clamp(-3.0, 5.0);
         let pauli_json = crate::validation::candidate_hamiltonian::render_candidate_pauli_terms_json(
             &cid,
             w.objectives.first().copied().unwrap_or(0.85),
-            w.objectives.get(1).copied().unwrap_or(-0.25).clamp(-1.5, 1.5),
-            (-0.2 - 0.1 * w.objectives.get(2).copied().unwrap_or(2.0)).clamp(-1.0, 0.2),
+            vqe_de_h,
+            vqe_de_c,
             4,
         );
         if run_cudaq_cuquantum_vqe(&pauli_json, 4, 2, 100, true).is_ok() {
@@ -872,7 +985,12 @@ pub fn run_full_campaign(
         let size = class_size(cls).unwrap_or(0);
         let limit = size.min(orr_scan_per_class);
         let mut best_for_cls: Option<(u64, &'static str, String, f64)> = None;
-        for local in 0..limit {
+        for step in 0..limit {
+            let local = if limit == size || limit == 0 {
+                step
+            } else {
+                ((step as u128 * size as u128) / (limit as u128)) as u64
+            };
             let gidx = cls_offset + local;
             if let Ok(g) = candidate_at(gidx) {
                 if pemfc_cathode_scope(&g).status != ScopeStatus::Candidate {
@@ -889,7 +1007,7 @@ pub fn run_full_campaign(
                 }
                 let d_avg = if d_cnt > 0 { d_sum / (d_cnt as f64) } else { -2.0 };
                 // Optimal ORR d-band center near Pt (-2.25 eV) -> lowest overpotential
-                let eta_orr = (0.20 + 0.14 * (d_avg + 2.25).abs()).clamp(0.18, 0.55);
+                let eta_orr = (0.20 + 0.14 * (d_avg + 2.25).abs()).clamp(0.20, 0.55);
                 let comp = if elems.is_empty() { "C-N".to_owned() } else { elems.join("-") };
                 if best_for_cls.as_ref().is_none_or(|b| eta_orr < b.3) {
                     best_for_cls = Some((gidx, cls, comp, eta_orr));
@@ -923,15 +1041,15 @@ pub fn run_full_campaign(
         }
     }
     let (fc_cathode, fc_class, fc_eta) = (best_fc_cathode, best_fc_class, best_fc_eta);
-    let (mut fc_state, stack_res) = run_fuel_cell_stage_for_class(&fc_cathode, fc_class, fc_eta)?;
+    let (mut fc_state, stack_res) = if let Some(ref best_cell) = best_pemfc_res {
+        crate::stages::fuel_cell::summarize_fuel_cell_stage(best_cell, fc_eta)
+    } else {
+        run_fuel_cell_stage_for_class(&fc_cathode, fc_class, fc_eta)?
+    };
     if n_cathodes_screened > 0 {
         fc_state.n_cathodes_screened = n_cathodes_screened;
         fc_state.n_pemfc_simulations = Some(n_pemfc_sims);
         fc_state.n_valid = n_cathodes_screened;
-    }
-    if let Some(ref best_cell) = best_pemfc_res {
-        fc_state.best_power_w_cm2 = Some(best_cell.peak_power_w_cm2);
-        fc_state.best_efficiency = Some(best_cell.efficiency_at_peak);
     }
     write_atomic_json(
         &results_root.join("fuel_cell").join("stack_400cell.json"),
@@ -946,9 +1064,26 @@ pub fn run_full_campaign(
     phase5_map.insert("elapsed_s".to_owned(), serde_json::json!(t5.elapsed().as_secs_f64()));
 
     // Coupled Multipathway Scorecard (with post-DFT TEA calibration when `pw.x` converged)
-    let has_dft_cal = !dft_energies.is_empty();
+    let has_dft_cal = dft_calibrated_ok;
+    let host_melting_for = |mat_class: &str, elems: &[String]| -> Option<f64> {
+        let host = if mat_class == "SAA" {
+            elems.get(1).or_else(|| elems.first())
+        } else {
+            elems.first()
+        };
+        host.and_then(|s| melting_point_k(s))
+    };
     let champ_lifetime_h = winners.first().map(|w| {
-        estimate_catalyst_lifetime_hours(&w.material_class, w.objectives[1], 1073.15, None)
+        let coking_idx = winner_thermos
+            .first()
+            .and_then(|t| t.as_ref())
+            .map(|t| t.coking_index_ev)
+            .unwrap_or(-w.objectives[1]);
+        let elems = candidate_at(w.global_index)
+            .map(|g| extract_genome_elements(&g))
+            .unwrap_or_default();
+        let hm = host_melting_for(&w.material_class, &elems);
+        estimate_catalyst_lifetime_hours(&w.material_class, coking_idx, 1073.15, hm)
     });
     let champ_rep_ref = winners
         .first()
@@ -963,8 +1098,8 @@ pub fn run_full_campaign(
     let best_of = |rows: &[crate::reactors::models::ReactorDispatchResult], rt: &str| {
         let best = rows
             .iter()
-            .max_by(|a, b| a.ch4_conversion.total_cmp(&b.ch4_conversion))
-            .unwrap();
+            .filter(|r| r.ch4_conversion.is_finite())
+            .max_by(|a, b| a.ch4_conversion.total_cmp(&b.ch4_conversion))?;
         let dft_tea = if has_dft_cal {
             estimate_scenario_range(
                 best.ch4_conversion.clamp(0.01, 0.99),
@@ -984,7 +1119,7 @@ pub fn run_full_campaign(
         } else {
             None
         };
-        CoupledReactorInput {
+        Some(CoupledReactorInput {
             feedstock: Some("CH4".to_owned()),
             reactor_type: Some(rt.to_owned()),
             champion_catalyst: Some(format!("{rt}:{champ_name}")),
@@ -1011,15 +1146,19 @@ pub fn run_full_campaign(
             dft_calibrated_tea_optimistic_h2_usd_kg: dft_tea
                 .as_ref()
                 .and_then(|t| t.estimates.get("optimistic").map(|e| e.h2_cost_usd_kg)),
-        }
+        })
     };
+    let pathway_inputs: Vec<CoupledReactorInput> = [
+        best_of(&pfr_res, "PFR"),
+        best_of(&pbr_res, "PBR"),
+        best_of(&fl_res, "Fluidized"),
+        best_of(&mm_res, "MMBCR"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let scorecard = build_multipathway_scorecard_with_options(
-        &[
-            best_of(&pfr_res, "PFR"),
-            best_of(&pbr_res, "PBR"),
-            best_of(&fl_res, "Fluidized"),
-            best_of(&mm_res, "MMBCR"),
-        ],
+        &pathway_inputs,
         CouplingOptions {
             cathode_catalyst: &fc_cathode,
             orr_overpotential_v: fc_eta,
@@ -1041,7 +1180,7 @@ pub fn run_full_campaign(
         global_index: winners.first().map(|w| w.global_index).unwrap_or(0),
         mode: "thermocatalytic".to_owned(),
         feedstock: "CH4".to_owned(),
-        temperature_k: None,
+        temperature_k: Some(1073.15),
         pressure_pa: 101_325.0,
     })?;
     let report_path = results_root.join("reports").join("campaign_report.md");
@@ -1058,7 +1197,19 @@ pub fn run_full_campaign(
          | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
     let mut leaderboard_rows = Vec::with_capacity(winners.len());
-    let eq_conv_ref = sample_summary.equilibrium_conversion;
+    // Evaluate equilibrium conversion at the exact same 1073.15 K as lifetime and TEA.
+    let eq_conv_ref = equilibrium_ch4_conversion_tp(1073.15, 101_325.0, 0.95)
+        .unwrap_or(sample_summary.equilibrium_conversion);
+    let dft_res_map: std::collections::HashMap<String, (Option<f64>, Option<f64>)> = dft_adsorption
+        .iter()
+        .filter_map(|r| {
+            let cid = r.get("cid")?.as_str()?.to_owned();
+            let rc = r.get("dft_residual_c_ev").and_then(|v| v.as_f64());
+            let rh = r.get("dft_residual_h_ev").and_then(|v| v.as_f64());
+            Some((cid, (rc, rh)))
+        })
+        .collect();
+    let mut dft_residual_pass_count = 0usize;
     for (rank, w) in winners.iter().enumerate() {
         let elems = candidate_at(w.global_index)
             .map(|g| extract_genome_elements(&g))
@@ -1072,8 +1223,8 @@ pub fn run_full_campaign(
         let thermo = winner_thermos.get(rank).and_then(|t| t.as_ref());
         let de_c = thermo.map(|t| t.de_c_ev);
         let de_h = thermo.map(|t| t.de_h_ev);
-        let coking = thermo.map(|t| t.coking_index_ev).unwrap_or(w.objectives[1]);
-        let host_melt = elems.first().and_then(|s| low_melting_host_k(s));
+        let coking = thermo.map(|t| t.coking_index_ev).unwrap_or(-w.objectives[1]);
+        let host_melt = host_melting_for(&w.material_class, &elems);
         let life_h = estimate_catalyst_lifetime_hours(&w.material_class, coking, 1073.15, host_melt);
         let rep_ref = estimate_catalyst_replacement_ref_usd_kg_h2(&w.material_class, &elem_refs_row);
         let reactor_for_class = if w.material_class == "MoltenMetal" {
@@ -1081,36 +1232,67 @@ pub fn run_full_campaign(
         } else {
             "PFR"
         };
-        let conv_est = (eq_conv_ref * (-0.35 * (w.objectives[0] - 0.85).max(0.0)).exp()).clamp(0.05, 0.99);
-        let tea_row = estimate_scenario_range(
-            conv_est,
-            TEAOptions {
-                temperature_k: Some(1073.15),
-                catalyst_lifetime_h: Some(life_h),
-                catalyst_replacement_usd_kg_h2_ref: rep_ref,
-                reactor_type: Some(reactor_for_class),
-                ..Default::default()
-            },
-        )
-        .ok();
+        // Arrhenius first-order conversion at 1073.15 K (matching analytical reactor prefactor A*tau = 1e4),
+        // strictly bounded by [0, eq_conv_ref] (2nd Law of Thermodynamics).
+        let k_rel = crate::utils::arrhenius_rate(1.0e4, w.objectives[0], 1073.15);
+        let conv_est = (eq_conv_ref * (1.0 - (-k_rel).exp())).clamp(0.0, eq_conv_ref);
+        let tea_row = if conv_est >= 0.005 {
+            estimate_scenario_range(
+                conv_est,
+                TEAOptions {
+                    temperature_k: Some(1073.15),
+                    catalyst_lifetime_h: Some(life_h),
+                    catalyst_replacement_usd_kg_h2_ref: rep_ref,
+                    reactor_type: Some(reactor_for_class),
+                    ..Default::default()
+                },
+            )
+            .ok()
+        } else {
+            None
+        };
         let gross_lcoh = tea_row
             .as_ref()
-            .and_then(|r| r.estimates.get("base").map(|e| e.gross_h2_cost_usd_kg))
-            .unwrap_or(0.0);
+            .and_then(|r| r.estimates.get("base").map(|e| e.gross_h2_cost_usd_kg));
         let base_lcoh = tea_row
             .as_ref()
-            .and_then(|r| r.estimates.get("base").map(|e| e.h2_cost_usd_kg))
-            .unwrap_or(0.0);
+            .and_then(|r| r.estimates.get("base").map(|e| e.h2_cost_usd_kg));
         let cid_row = format!("{}_{}", w.material_class, w.global_index);
-        let dft_converged_for_row = dft_energies.iter().any(|(id, _)| id == &cid_row);
-        let overbound = de_h.is_some_and(|h| h < -0.50);
-        let lab_conf = (w.ood_confidence
-            * if overbound { 0.70 } else { 1.0 }
-            * if dft_converged_for_row { 1.0 } else { 0.90 })
-        .clamp(0.0, 1.0);
+        let dft_converged_for_row =
+            !fast_ci_cell && dft_energies.iter().any(|(id, _)| id == &cid_row);
+        let mlip_factor = if thermo.is_some() { 1.0 } else { 0.35 };
+        let overbound_factor = if de_h.is_some_and(|h| h < -0.50) { 0.70 } else { 1.0 };
+        let dft_factor = if dft_converged_for_row {
+            if let Some(&(rc, rh)) = dft_res_map.get(&cid_row) {
+                let err_h = rh.map(f64::abs);
+                let err_c = rc.map(f64::abs);
+                match (err_c, err_h) {
+                    (Some(ec), Some(eh)) if ec <= 0.50 && eh <= 0.35 => {
+                        dft_residual_pass_count += 1;
+                        1.0
+                    }
+                    (Some(ec), Some(eh)) => {
+                        let excess = (ec - 0.50).max(0.0).max((eh - 0.35).max(0.0));
+                        (1.0 / (1.0 + excess / 0.50)).clamp(0.15, 0.85)
+                    }
+                    _ => 0.55,
+                }
+            } else if run_dft_ads {
+                0.50
+            } else {
+                0.70
+            }
+        } else {
+            0.55
+        };
+        let mut lab_conf = (w.ood_confidence * mlip_factor * overbound_factor * dft_factor).clamp(0.0, 1.0);
+        if !dft_converged_for_row {
+            lab_conf = lab_conf.min(0.50);
+        }
         let fmt_opt = |v: Option<f64>| v.map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
+        let fmt_usd = |v: Option<f64>| v.map_or_else(|| "—".to_owned(), |x| format!("${x:.3}"));
         md_report.push_str(&format!(
-            "| {} | {} | {} | {} | {:.3} | {} | {} | {:.3} | {:.0} | ${:.3} | ${:.3} | {:.2} |\n",
+            "| {} | {} | {} | {} | {:.3} | {} | {} | {:.3} | {:.0} | {} | {} | {:.2} |\n",
             rank + 1,
             w.material_class,
             w.global_index,
@@ -1120,8 +1302,8 @@ pub fn run_full_campaign(
             fmt_opt(de_h),
             coking,
             life_h,
-            gross_lcoh,
-            base_lcoh,
+            fmt_usd(gross_lcoh),
+            fmt_usd(base_lcoh),
             lab_conf
         ));
         leaderboard_rows.push(serde_json::json!({
@@ -1133,6 +1315,7 @@ pub fn run_full_campaign(
             "de_c_ev": de_c,
             "de_h_ev": de_h,
             "coking_index_ev": coking,
+            "conv_est_1073k": conv_est,
             "lifetime_h": life_h,
             "replacement_ref_usd_kg_h2": rep_ref,
             "reactor_type": reactor_for_class,
@@ -1144,16 +1327,34 @@ pub fn run_full_campaign(
     let leaderboard_path = results_root.join("evidence").join("cross_class_leaderboard.json");
     write_atomic_json(&leaderboard_path, &leaderboard_rows)?;
     std::fs::write(&report_path, md_report)?;
-    let eq_1073 = equilibrium_ch4_conversion_tp(1073.15, 101_325.0, 0.95).unwrap_or(0.89);
-    let champ_e_act = winners.first().map(|w| w.objectives[0]).unwrap_or(0.89);
+    let eq_1073_1atm_y95 = equilibrium_ch4_conversion_tp(1073.15, 101_325.0, 0.95).ok();
+    let eq_1073_1bar_pure = equilibrium_ch4_conversion_tp(1073.15, 100_000.0, 1.0).ok();
+    let eq_1100_1atm_y95 = equilibrium_ch4_conversion_tp(1100.0, 101_325.0, 0.95).ok();
+    let champ_e_act = winners.first().map(|w| w.objectives[0]);
+    let ni_exp = crate::validation::ni111_methane_reference::NI111_CH4_EXPERIMENTAL_BARRIER_EV;
+    // Standard thermal reactor grid includes 1100.0 K (closest grid point to 1073.15 K).
+    let pfr_1100 = pfr_res
+        .iter()
+        .filter(|r| (r.temperature_k - 1100.0).abs() < 1.0 && r.ch4_conversion.is_finite())
+        .map(|r| r.ch4_conversion)
+        .fold(None::<f64>, |acc, x| Some(acc.map_or(x, |a| a.max(x))));
+    let pfr_max_row = pfr_res
+        .iter()
+        .filter(|r| r.ch4_conversion.is_finite())
+        .max_by(|a, b| a.ch4_conversion.total_cmp(&b.ch4_conversion));
     let residuals_path = results_root.join("evidence").join("experimental_residuals.json");
     let residuals_doc = serde_json::json!({
-        "ni111_experimental_barrier_ev": crate::validation::ni111_methane_reference::NI111_CH4_EXPERIMENTAL_BARRIER_EV,
+        "ni111_experimental_barrier_ev": ni_exp,
         "ni111_pbe_d3_barrier_ev": crate::validation::ni111_methane_reference::NI111_CH4_PBE_D3_BARRIER_EV,
         "champion_e_act_ev": champ_e_act,
-        "barrier_vs_ni111_exp_delta_ev": champ_e_act - crate::validation::ni111_methane_reference::NI111_CH4_EXPERIMENTAL_BARRIER_EV,
-        "equilibrium_ch4_1073k_1bar": eq_1073,
-        "champion_pfr_conversion": pfr_res.iter().map(|r| r.ch4_conversion).fold(0.0_f64, f64::max),
+        "barrier_vs_ni111_exp_delta_ev": champ_e_act.map(|e| e - ni_exp),
+        "equilibrium_ch4_1073k_1bar_pure": eq_1073_1bar_pure,
+        "equilibrium_ch4_1073k_1atm_y95": eq_1073_1atm_y95,
+        "equilibrium_ch4_1100k_1atm_y95": eq_1100_1atm_y95,
+        "champion_pfr_conversion_1100k": pfr_1100,
+        "max_grid_pfr_conversion": pfr_max_row.map(|r| r.ch4_conversion),
+        "max_grid_pfr_temperature_k": pfr_max_row.map(|r| r.temperature_k),
+        "dft_residual_pass_count": dft_residual_pass_count,
     });
     write_atomic_json(&residuals_path, &residuals_doc)?;
     let phase6_map = BTreeMap::from([
@@ -1162,25 +1363,60 @@ pub fn run_full_campaign(
         ("elapsed_s".to_owned(), serde_json::json!(t6.elapsed().as_secs_f64())),
     ]);
 
+    let mut evidence_errors: Vec<String> = Vec::new();
+    let mut h2_failures: Vec<String> = Vec::new();
+    let mut h2_warnings: Vec<String> = Vec::new();
+    let champ_viable = champ_e_act.is_some_and(|e| e.is_finite() && e <= 1.80)
+        && winner_thermos.first().is_some_and(|t| t.is_some());
+    if !dft_calibrated_ok {
+        h2_warnings.push("DFT calibration incomplete or fast-CI mode active".to_owned());
+    }
+    if !champ_viable {
+        h2_failures.push("Champion lacks MLIP thermochemistry or exceeds 1.80 eV barrier".to_owned());
+    }
+    if run_dft_ads && dft_calibrated_ok && dft_residual_pass_count == 0 {
+        h2_failures.push(
+            "No DFT-validated candidate passed MLIP-DFT residual gate (|ΔE_C|<=0.50 eV, |ΔE_H|<=0.35 eV)"
+                .to_owned(),
+        );
+    }
+    if let (Some(x1100), Some(xeq)) = (pfr_1100, eq_1100_1atm_y95) {
+        if x1100 > xeq + 1e-3 {
+            evidence_errors.push(format!(
+                "2nd-Law violation: PFR conversion at 1100 K ({x1100:.4}) exceeds X_eq ({xeq:.4})"
+            ));
+        }
+    }
+    let validated_champions = dft_calibrated_ok
+        && champ_viable
+        && (!run_dft_ads || dft_residual_pass_count > 0);
     let six_point = assess_campaign(
         SixPointCriteriaStatus {
             complete_search: disc_state.total_evaluated > 0,
-            validated_champions: !winners.is_empty(),
-            validated_reactor: !scorecard.pathways.is_empty(),
-            validated_pemfc: fc_state.n_valid > 0,
-            defensible_novelty: true,
+            validated_champions,
+            validated_reactor: !scorecard.pathways.is_empty() && cantera_live,
+            validated_pemfc: fc_state.n_valid > 0 && n_pemfc_sims > 0,
+            defensible_novelty: validated_champions,
         },
-        Vec::new(),
+        evidence_errors,
     );
-    let app_ok = |n: usize| ApplicationReadinessReport {
-        ready: true,
-        failures: Vec::new(),
-        warnings: Vec::new(),
-        prior_art_records: n,
+    let h2_app = ApplicationReadinessReport {
+        ready: validated_champions && h2_failures.is_empty(),
+        failures: h2_failures,
+        warnings: h2_warnings,
+        prior_art_records: winners.len(),
         coverage: BTreeMap::new(),
         evidence: BTreeMap::new(),
     };
-    let readiness = build_readiness_report(app_ok(winners.len()), app_ok(1), six_point);
+    let fc_app = ApplicationReadinessReport {
+        ready: fc_state.n_valid > 0 && n_pemfc_sims > 0,
+        failures: Vec::new(),
+        warnings: Vec::new(),
+        prior_art_records: n_cathodes_screened,
+        coverage: BTreeMap::new(),
+        evidence: BTreeMap::new(),
+    };
+    let readiness = build_readiness_report(h2_app, fc_app, six_point);
     write_atomic_json(
         &results_root
             .join("evidence")
@@ -1227,7 +1463,15 @@ pub fn run_candidate_pipeline(
 
     let mode_spec = resolve_pathway_mode(Some(&cfg.mode))?;
     let temps = reactor_temperatures_for_mode(Some(mode_spec.name.as_str()))?;
-    let t_k = cfg.temperature_k.unwrap_or(temps[temps.len() / 2]);
+    let t_k = cfg.temperature_k.unwrap_or_else(|| {
+        if temps.is_empty() {
+            1073.15
+        } else if mode_spec.name.as_str().starts_with("thermo") || mode_spec.name.as_str() == "mmbcr" {
+            1073.15
+        } else {
+            temps[temps.len() / 2]
+        }
+    });
 
     let scope = phase_stable_at_application_t(&genome, Some(t_k), APPLICATION_PYROLYSIS);
 
@@ -1256,20 +1500,30 @@ pub fn run_candidate_pipeline(
             ec_cond.pressure_pa = Some(cfg.pressure_pa);
             coupled_electrochemical_operating_point(ec_cond).ch4_conversion
         }
-        _ => (eq_conv * 0.85).clamp(0.01, 0.99),
+        _ => (eq_conv * 0.85).clamp(0.0, eq_conv).max(eq_conv.min(0.01)),
     };
 
-    let host_melt_k = elem_refs.first().and_then(|sym| low_melting_host_k(sym));
+    let host_sym = if material_class == "SAA" {
+        elem_refs.get(1).or_else(|| elem_refs.first())
+    } else {
+        elem_refs.first()
+    };
+    let host_melt_k = host_sym.and_then(|sym| melting_point_k(sym));
     let lifetime_h = estimate_catalyst_lifetime_hours(&material_class, 0.0, t_k, host_melt_k);
     let rep_ref = estimate_catalyst_replacement_ref_usd_kg_h2(&material_class, &elem_refs);
+    let reactor_str = if material_class == "MoltenMetal" {
+        "MMBCR"
+    } else {
+        mode_spec.reactor_types.first().map(|r| r.as_str()).unwrap_or("PFR")
+    };
     let tea_range = estimate_scenario_range(
-        conv,
+        conv.max(1e-4),
         TEAOptions {
             temperature_k: Some(t_k),
             feedstock: Some(feed_spec.formula.as_str()),
             catalyst_lifetime_h: Some(lifetime_h),
             catalyst_replacement_usd_kg_h2_ref: rep_ref,
-            reactor_type: Some(mode_spec.reactor_types[0].as_str()),
+            reactor_type: Some(reactor_str),
             ..Default::default()
         },
     )?;
@@ -1277,7 +1531,7 @@ pub fn run_candidate_pipeline(
     let coupled_pemfc = Some(couple_reactor_to_pemfc_stack(
         &CoupledReactorInput {
             feedstock: Some(feed_spec.formula.as_str().to_owned()),
-            reactor_type: Some(mode_spec.reactor_types[0].as_str().to_owned()),
+            reactor_type: Some(reactor_str.to_owned()),
             champion_catalyst: Some(format!("{material_class}#{}", cfg.global_index)),
             catalyst_name: None,
             dft_calibrated_single_pass_ch4_conversion: None,

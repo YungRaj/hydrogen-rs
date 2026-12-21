@@ -42,12 +42,12 @@
     "stack_system_efficiency": 0.3737,
     "well_to_hydrogen_lhv_efficiency": 0.7072,
     "well_to_power_lhv_efficiency": 0.2642,
-    "lcoh_base_usd_kg": 1.122,
-    "lcoh_optimistic_usd_kg": 0.194,
-    "lcoe_fuel_usd_kwh_e": 0.1001,
+    "lcoh_base_usd_kg": 1.09,
+    "lcoh_optimistic_usd_kg": 0.154,
+    "lcoe_fuel_usd_kwh_e": 0.0972,
     "lcoe_stack_capex_usd_kwh_e": 0.001,
-    "lcoe_total_usd_kwh_e": 0.1011,
-    "lcoe_optimistic_total_usd_kwh_e": 0.0183
+    "lcoe_total_usd_kwh_e": 0.0983,
+    "lcoe_optimistic_total_usd_kwh_e": 0.0148
   },
   "ntec_default": {
     "status": "complete",

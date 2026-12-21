@@ -101,11 +101,22 @@ pub fn equilibrium_ch4_conversion_tp(
     }
     let kp_1bar = 4.0 * (x1 * x1) / (1.0 - x1 * x1).max(1e-15);
     let r = kp_1bar * (100_000.0 / p_pa);
-    // Solve y0*(4 + r)*X^2 + r*(1 - y0)*X - r = 0 for X in (0, 1)
+    if !r.is_finite() {
+        return Ok(1.0);
+    }
+    if r <= 0.0 {
+        return Ok(0.0);
+    }
+    // Solve y0*(4 + r)*X^2 + r*(1 - y0)*X - r = 0 using cancellation-free Citardauq root.
     let a = y_ch4_0 * (4.0 + r);
     let b = r * (1.0 - y_ch4_0);
-    let disc = (b * b + 4.0 * a * r).max(0.0);
-    let x_eq = (-b + disc.sqrt()) / (2.0 * a);
+    let disc = b * b + 4.0 * a * r;
+    let x_eq = if !disc.is_finite() {
+        1.0
+    } else {
+        let denom = b + disc.sqrt();
+        if denom > 0.0 { (2.0 * r) / denom } else { 0.0 }
+    };
     Ok(x_eq.clamp(0.0, 1.0))
 }
 
@@ -113,6 +124,9 @@ pub fn equilibrium_ch4_conversion_tp(
 ///
 /// Exact only when H2 comes from that stoichiometry.
 pub fn ch4_conversion_from_mole_fractions(x_ch4: f64, x_h2: f64) -> f64 {
+    if !x_ch4.is_finite() || !x_h2.is_finite() || x_ch4 < 0.0 || x_h2 < 0.0 {
+        return 0.0;
+    }
     let denom = x_ch4 + 0.5 * x_h2;
     if denom <= 0.0 {
         return 0.0;
@@ -129,7 +143,15 @@ pub fn ch4_conversion_from_argon_tracer(
     x_ch4_feed: f64,
     x_ar_feed: f64,
 ) -> Result<f64, EquilibriumError> {
-    if x_ar_feed <= 0.0 || x_ar <= 0.0 || x_ch4_feed <= 0.0 {
+    if !x_ch4.is_finite()
+        || !x_ar.is_finite()
+        || !x_ch4_feed.is_finite()
+        || !x_ar_feed.is_finite()
+        || x_ch4 < 0.0
+        || x_ar_feed <= 0.0
+        || x_ar <= 0.0
+        || x_ch4_feed <= 0.0
+    {
         return Err(EquilibriumError::MissingArgonTracer);
     }
     let ratio0 = x_ch4_feed / x_ar_feed;

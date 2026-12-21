@@ -23,7 +23,7 @@ impl Default for RelaxationConfig {
         Self {
             fmax_ev_a: 0.05,
             max_steps: 50,
-            step_size_a2_ev: 0.08,
+            step_size_a2_ev: 0.05,
             max_step_a: 0.20,
         }
     }
@@ -69,29 +69,49 @@ pub fn relax_structure_onnx(
     let mut steps_done = 0;
 
     let mut prev_energy_ev: Option<f64> = None;
-    for step in 0..cfg.max_steps.max(1) {
+    let max_steps = cfg.max_steps.max(1);
+    for step in 0..max_steps {
         let eval = evaluate_esen_onnx(onnx_path, &current, model_name)?;
+        if !eval.total_energy_ev.is_finite() {
+            return Err(MlipError::Inference(format!(
+                "non-finite energy ({}) during relaxation step {step}",
+                eval.total_energy_ev
+            )));
+        }
+        if eval.forces_ev_a.len() != current.atoms.len() {
+            return Err(MlipError::Inference(format!(
+                "force count mismatch: got {}, expected {}",
+                eval.forces_ev_a.len(),
+                current.atoms.len()
+            )));
+        }
         final_energy_ev = eval.total_energy_ev;
         backend = eval.backend;
 
-        let mobile_forces: Vec<[f64; 3]> = current
-            .atoms
-            .iter()
-            .zip(eval.forces_ev_a.iter())
-            .map(|(a, f)| if a.fixed { [0.0, 0.0, 0.0] } else { *f })
-            .collect();
-
-        max_force_ev_a = mobile_forces
-            .iter()
-            .map(|f| (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt())
-            .fold(0.0_f64, f64::max);
+        let mut mobile_forces = Vec::with_capacity(current.atoms.len());
+        max_force_ev_a = 0.0_f64;
+        for (a, f) in current.atoms.iter().zip(eval.forces_ev_a.iter()) {
+            let mf = if a.fixed { [0.0, 0.0, 0.0] } else { *f };
+            let fnorm = (mf[0] * mf[0] + mf[1] * mf[1] + mf[2] * mf[2]).sqrt();
+            if !fnorm.is_finite() {
+                return Err(MlipError::Inference(format!(
+                    "non-finite force during relaxation step {step}"
+                )));
+            }
+            if fnorm > max_force_ev_a {
+                max_force_ev_a = fnorm;
+            }
+            mobile_forces.push(mf);
+        }
 
         steps_done = step + 1;
-        let energy_settled = prev_energy_ev
-            .is_some_and(|e_prev| step >= 2 && (final_energy_ev - e_prev).abs() < 1e-4);
+        let energy_settled = prev_energy_ev.is_some_and(|e_prev| {
+            step >= 2 && (final_energy_ev - e_prev).abs() < 1e-4 && max_force_ev_a <= 0.5
+        });
         prev_energy_ev = Some(final_energy_ev);
-        if is_force_converged(&mobile_forces, cfg.fmax_ev_a) || energy_settled {
-            converged = is_force_converged(&mobile_forces, cfg.fmax_ev_a);
+        let f_conv = is_force_converged(&mobile_forces, cfg.fmax_ev_a);
+        if f_conv || energy_settled || step + 1 >= max_steps {
+            converged = f_conv;
             break;
         }
 
@@ -149,15 +169,16 @@ pub fn relax_structures_onnx_batch(
     let mut done = vec![false; k];
     let mut errors: Vec<Option<String>> = vec![None; k];
 
-    let max_global_steps = cfgs
-        .iter()
-        .map(|c| c.max_steps.max(1))
+    let max_global_steps = (0..k)
+        .map(|i| cfgs.get(i).copied().unwrap_or_default().max_steps.max(1))
         .max()
         .unwrap_or(1);
 
     for step in 0..max_global_steps {
         let active: Vec<usize> = (0..k)
-            .filter(|&i| !done[i] && step < cfgs.get(i).map_or(1, |c| c.max_steps.max(1)))
+            .filter(|&i| {
+                !done[i] && step < cfgs.get(i).copied().unwrap_or_default().max_steps.max(1)
+            })
             .collect();
         if active.is_empty() {
             break;
@@ -189,21 +210,44 @@ pub fn relax_structures_onnx_batch(
 
         for (pos, eval) in active.into_iter().zip(evals.into_iter()) {
             let cfg = cfgs.get(pos).copied().unwrap_or_default();
+            if !eval.total_energy_ev.is_finite()
+                || eval.forces_ev_a.len() != states[pos].atoms.len()
+            {
+                errors[pos] = Some(format!(
+                    "invalid batch relaxation output (E={}, forces={}, atoms={})",
+                    eval.total_energy_ev,
+                    eval.forces_ev_a.len(),
+                    states[pos].atoms.len()
+                ));
+                done[pos] = true;
+                continue;
+            }
             energies[pos] = eval.total_energy_ev;
             backends[pos] = eval.backend;
-            let mobile_forces: Vec<[f64; 3]> = states[pos]
-                .atoms
-                .iter()
-                .zip(eval.forces_ev_a.iter())
-                .map(|(a, f)| if a.fixed { [0.0, 0.0, 0.0] } else { *f })
-                .collect();
-            max_forces[pos] = mobile_forces
-                .iter()
-                .map(|f| (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt())
-                .fold(0.0_f64, f64::max);
+            let mut mobile_forces = Vec::with_capacity(states[pos].atoms.len());
+            let mut fmax_local = 0.0_f64;
+            let mut non_finite = false;
+            for (a, f) in states[pos].atoms.iter().zip(eval.forces_ev_a.iter()) {
+                let mf = if a.fixed { [0.0, 0.0, 0.0] } else { *f };
+                let fnorm = (mf[0] * mf[0] + mf[1] * mf[1] + mf[2] * mf[2]).sqrt();
+                if !fnorm.is_finite() {
+                    non_finite = true;
+                    break;
+                }
+                if fnorm > fmax_local {
+                    fmax_local = fnorm;
+                }
+                mobile_forces.push(mf);
+            }
+            if non_finite {
+                errors[pos] = Some(format!("non-finite force during batch step {step}"));
+                done[pos] = true;
+                continue;
+            }
+            max_forces[pos] = fmax_local;
             steps_done[pos] = step + 1;
             let energy_settled = prev_energies[pos]
-                .is_some_and(|ep| step >= 2 && (energies[pos] - ep).abs() < 1e-4);
+                .is_some_and(|ep| step >= 2 && (energies[pos] - ep).abs() < 1e-4 && fmax_local <= 0.5);
             prev_energies[pos] = Some(energies[pos]);
             let f_conv = is_force_converged(&mobile_forces, cfg.fmax_ev_a);
             if f_conv || energy_settled || step + 1 >= cfg.max_steps.max(1) {

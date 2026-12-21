@@ -40,15 +40,23 @@ pub fn run_dft_stage_with_energies(
 
     let run_one = |&(cid, st): &(&str, &Structure)| -> (bool, Option<(String, f64)>) {
         let mut qe_cfg = QEConfig::default();
-        let has_magnetic = st.atoms.iter().any(|a| default_magmom(&a.symbol) > 0.0);
-        qe_cfg.nspin = if has_magnetic { 2 } else { 1 };
+        if std::env::var("QE_NSPIN").is_err() {
+            let has_magnetic = st
+                .atoms
+                .iter()
+                .any(|a| a.magmom.abs() > 0.0 || default_magmom(&a.symbol) > 0.0);
+            qe_cfg.nspin = if has_magnetic { 2 } else { 1 };
+        }
         // Keep reference gas/graphene molecules and clean slabs as fast single-point SCF
         // (unless QE_RELAX_SLABS=1), and during adsorbate relaxation freeze the substrate
         // atoms so BFGS relaxes only the C*/H* adsorbate position without reconstruction drift.
         let mut owned_st: Option<Structure> = None;
         if cid.starts_with("ref_") {
             qe_cfg.calculation = "scf".to_owned();
-        } else if cid.contains("__") && qe_cfg.calculation != "scf" {
+            if cid == "ref_H2" || cid == "ref_CH4" {
+                qe_cfg.k_points = [1, 1, 1];
+            }
+        } else if (cid.ends_with("__C") || cid.ends_with("__H")) && qe_cfg.calculation != "scf" {
             let mut frozen = st.clone();
             let n = frozen.atoms.len();
             if n > 1 {
@@ -64,9 +72,27 @@ pub fn run_dft_stage_with_energies(
             qe_cfg.calculation = "scf".to_owned();
         }
         let target_st = owned_st.as_ref().unwrap_or(st);
-        match run_pw_x(pw_executable, &work_root.join(cid), target_st, &qe_cfg) {
-            Ok(res) if res.converged && res.job_done => (true, res.total_energy_ev.map(|e| (cid.to_owned(), e))),
-            Ok(_) => (false, None),
+        let safe_cid = cid.replace(['/', '\\'], "_");
+        match run_pw_x(pw_executable, &work_root.join(safe_cid), target_st, &qe_cfg) {
+            Ok(res)
+                if res.converged
+                    && res.job_done
+                    && res.total_energy_ev.is_some()
+                    && (qe_cfg.calculation == "scf" || res.ionic_converged) =>
+            {
+                (true, res.total_energy_ev.map(|e| (cid.to_owned(), e)))
+            }
+            Ok(res) => {
+                eprintln!(
+                    "[dft] {cid} unconverged (calc={}, scf={}, ionic={}, job_done={}, has_e={})",
+                    qe_cfg.calculation,
+                    res.converged,
+                    res.ionic_converged,
+                    res.job_done,
+                    res.total_energy_ev.is_some()
+                );
+                (false, None)
+            }
             Err(err) => {
                 eprintln!("[dft] {cid} pw.x error: {err}");
                 (false, None)

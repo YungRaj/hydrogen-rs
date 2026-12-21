@@ -3,7 +3,7 @@
 /// Prior model confidence score in `[0.0, 1.0]` for a catalyst `material_class`.
 pub fn class_confidence(material_class: &str) -> f64 {
     match material_class {
-        "SolidCatalyst" => 0.95,
+        "SolidCatalyst" | "SupportedNanoparticle" => 0.95,
         "HEA" | "SAA" => 0.85,
         "Spinel" => 0.60,
         "Perovskite" | "MAXPhase" => 0.55,
@@ -13,14 +13,14 @@ pub fn class_confidence(material_class: &str) -> f64 {
         "DAC" => 0.35,
         "MOF" | "MetalHydride" => 0.20,
         "COF" | "MetalFreeCarbon" => 0.15,
-        _ => 0.30,
+        _ => 0.10,
     }
 }
 
 const TIER1_ELEMENTS: &[&str] = &[
-    "Pt", "Pd", "Ni", "Cu", "Au", "Ag", "Rh", "Ir", "Ru", "Co", "Fe", "Mn", "Mo", "W", "Re", "Ti",
-    "Zr", "V", "Cr", "Nb", "Ta", "Hf", "Os", "Zn", "Al", "Si", "Ga", "Ge", "Sn", "Sb", "In", "Bi",
-    "Sc", "Y",
+    "H", "C", "N", "O", "P", "S", "Pt", "Pd", "Ni", "Cu", "Au", "Ag", "Rh", "Ir", "Ru", "Co", "Fe",
+    "Mn", "Mo", "W", "Re", "Ti", "Zr", "V", "Cr", "Nb", "Ta", "Hf", "Os", "Zn", "Al", "Si", "Ga",
+    "Ge", "Sn", "Sb", "In", "Bi", "Sc", "Y",
 ];
 
 const TIER2_ELEMENTS: &[&str] = &[
@@ -39,21 +39,21 @@ pub fn element_coverage(symbol: &str) -> f64 {
     }
 }
 
-/// Geometric mean of element coverage scores across `elements`, ignoring `"None"`.
+/// Geometric mean of element coverage scores across unique `elements`, ignoring `"None"`/`"none"`/`""`.
 pub fn element_coverage_score(elements: &[&str]) -> f64 {
     let mut sum_ln = 0.0_f64;
-    let mut count = 0usize;
+    let mut seen: Vec<&str> = Vec::with_capacity(elements.len());
     for &el in elements {
-        if el == "None" {
+        if matches!(el, "None" | "none" | "") || seen.contains(&el) {
             continue;
         }
+        seen.push(el);
         sum_ln += (element_coverage(el) + 1e-10).ln();
-        count += 1;
     }
-    if count == 0 {
-        return 0.5;
+    if seen.is_empty() {
+        return 0.1;
     }
-    (sum_ln / (count as f64)).exp()
+    (sum_ln / (seen.len() as f64)).exp()
 }
 
 /// Combined OOD model confidence in `[0.0, 1.0]` weighted across `material_class` and `elements`.
@@ -77,7 +77,8 @@ mod tests {
         let solid_ni = compute_model_confidence("SolidCatalyst", &["Ni", "Al"]);
         let mof_la = compute_model_confidence("MOF", &["La", "N"]);
         assert!(solid_ni > 0.9);
-        assert!(mof_la < 0.4);
+        assert!(mof_la < 0.45);
+        assert!(element_coverage("C") == 1.0 && element_coverage("N") == 1.0 && element_coverage("H") == 1.0);
         assert!((confidence_penalty(0.8) - 0.2).abs() < 1e-12);
     }
 }

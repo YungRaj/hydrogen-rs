@@ -1,5 +1,8 @@
 # Lab Synthesis & Bench Validation Plan
 
+> [!WARNING]
+> **Pending Physics-Audit Re-Run:** The numbers below were produced prior to the physics audit that caught and fixed the `C28N4` graphene reference bug, HCP/BCC lattice compression (`build_fcc111_slab`), inverted Phase 1 coking sign, non-Arrhenius `conv_est`, and permissive readiness/confidence gates. **Do not order precursors or synthesize these candidates until the updated `140M` re-run completes.**
+
 Generated from the **`140M`-candidate** uniformly strided `full_14class` campaign (`results_pod_140m/`, `top_k = 112` distinct compositions) with live batched `eSEN-MD-Direct` ONNX thermochemistry (`ΔG` at `1073.15 K`, `mlip_neb_converged = true`), live `Cantera` C++ FFI reactor kinetics (`best_conversion = 0.9852`), and parallel `Quantum ESPRESSO pw.x` DFT (`3/3` clean slabs + frozen-substrate BFGS-relaxed `C*`/`H*` adsorption runs, `nstep = 15`, `forc_conv_thr = 2.0e-3 Ry/bohr`).
 
 ## 1. Priority Turquoise H₂ Pyrolysis Shortlist (DFT-Validated Tier)

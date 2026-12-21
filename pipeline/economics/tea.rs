@@ -221,10 +221,19 @@ pub fn estimate_catalyst_replacement_ref_usd_kg_h2(
     material_class: &str,
     elements: &[&str],
 ) -> f64 {
-    let avg_price = if elements.is_empty() {
+    let mut unique: Vec<&str> = Vec::with_capacity(elements.len());
+    for &s in elements {
+        if !matches!(s, "None" | "none" | "") && !unique.contains(&s) {
+            unique.push(s);
+        }
+    }
+    let avg_price = if unique.is_empty() {
         5.0
+    } else if material_class == "SAA" && unique.len() >= 2 {
+        // Single-atom alloy: ~1 at% trace promoter in ~99 at% host (genome order: [trace, host]).
+        0.01 * element_price_usd_kg(unique[0]) + 0.99 * element_price_usd_kg(unique[1])
     } else {
-        elements.iter().map(|&s| element_price_usd_kg(s)).sum::<f64>() / (elements.len() as f64)
+        unique.iter().map(|&s| element_price_usd_kg(s)).sum::<f64>() / (unique.len() as f64)
     };
     let (active_frac, unrecovered_frac) = match material_class {
         "SAC" | "DAC" | "SAA" => (0.015, 0.25),
@@ -259,6 +268,8 @@ pub fn estimate_catalyst_lifetime_hours(
     };
     let coking_factor = if material_class == "MoltenMetal" {
         1.0
+    } else if !coking_index_ev.is_finite() {
+        0.5
     } else if coking_index_ev < 0.0 {
         (coking_index_ev * 1.2).exp().clamp(0.05, 1.0)
     } else {
@@ -266,9 +277,15 @@ pub fn estimate_catalyst_lifetime_hours(
     };
     let sintering_factor = if material_class == "MoltenMetal" {
         1.0
-    } else if let Some(tm) = host_melt_k.filter(|&t| t > 0.0) {
-        let ratio = (temperature_k / tm).max(0.0);
-        if ratio > 0.55 {
+    } else if let Some(tm) = host_melt_k.filter(|&t| t.is_finite() && t > 0.0) {
+        let ratio = if temperature_k.is_finite() {
+            (temperature_k / tm).max(0.0)
+        } else {
+            1.0
+        };
+        if ratio >= 1.0 {
+            return 0.0;
+        } else if ratio > 0.55 {
             1.0 / (1.0 + 4.0 * (ratio - 0.55).powi(2))
         } else {
             1.0
@@ -298,18 +315,19 @@ pub fn estimate_hydrogen_cost(
     let spec = resolve_feedstock(opts.feedstock)?;
     let ch4_ref = feedstock_spec(DEFAULT_FEEDSTOCK);
 
-    let r_psa = opts.psa_feedstock_recovery.clamp(0.0, 0.999);
-    let s_c = opts.solid_c_selectivity.clamp(0.0, 1.0);
-    let s_h2 = opts.h2_selectivity.clamp(0.05, 1.0);
+    let finite_or = |v: f64, fallback: f64| if v.is_finite() { v } else { fallback };
+    let r_psa = finite_or(opts.psa_feedstock_recovery, 0.90).clamp(0.0, 0.999);
+    let s_c = finite_or(opts.solid_c_selectivity, 1.0).clamp(0.0, 1.0);
+    let s_h2 = finite_or(opts.h2_selectivity, 1.0).clamp(0.05, 1.0);
     let h2_yield_scale = 1.0 / s_h2;
     let recycle_ratio = (1.0 - conversion) / conversion;
     let net_feedstock_utilization = conversion / (1.0 - r_psa * (1.0 - conversion)).max(1e-6);
 
     let dh_min_kwh_kg_h2 = (spec.dh_rxn_298_kj_mol_h2() / 2.016e-3 / 3600.0).max(0.0);
     let mut base_energy = assumptions.base_energy_kwh_kg_h2;
-    if let Some(se) = opts.specific_energy_kwh_kg_h2.filter(|&v| v > 0.0) {
+    if let Some(se) = opts.specific_energy_kwh_kg_h2.filter(|&v| v.is_finite() && v > 0.0) {
         base_energy = se;
-    } else if let Some(t_k) = opts.temperature_k.filter(|&t| t > 298.15) {
+    } else if let Some(t_k) = opts.temperature_k.filter(|&t| t.is_finite() && t > 298.15) {
         let dh_ref_ch4 = 74.85 + 0.0155 * (1073.15 - 298.15);
         let dh_t_feed = feedstock_reaction_enthalpy_kj_mol(t_k, spec);
         let dh_per_h2_ratio = (dh_t_feed / spec.nu_h2()) / (dh_ref_ch4 / ch4_ref.nu_h2()).max(1.0);
@@ -322,7 +340,7 @@ pub fn estimate_hydrogen_cost(
     }
 
     let mut energy = base_energy * (1.0 + RECYCLE_ENERGY_FRACTION * recycle_ratio) * h2_yield_scale;
-    let dp_bar = opts.compression_delta_p_bar.max(0.0);
+    let dp_bar = finite_or(opts.compression_delta_p_bar, 0.0).max(0.0);
     if dp_bar > 0.0 {
         let mol_feed_per_kg_h2 =
             (1.0 / (0.002016 * spec.nu_h2().max(0.5))) * (h2_yield_scale / conversion.max(0.05));
@@ -336,8 +354,8 @@ pub fn estimate_hydrogen_cost(
         * reactor_mult
         * (1.0 + RECYCLE_CAPEX_SCALING * recycle_ratio)
         * h2_yield_scale;
-    if let Some(life_h) = opts.catalyst_lifetime_h.filter(|&h| h.is_finite() && h > 0.0) {
-        let ref_cost = opts.catalyst_replacement_usd_kg_h2_ref.max(0.0);
+    if let Some(life_h) = opts.catalyst_lifetime_h.filter(|&h| h.is_finite() && h >= 0.0) {
+        let ref_cost = finite_or(opts.catalyst_replacement_usd_kg_h2_ref, 0.15).max(0.0);
         effective_capex += ref_cost * (2000.0 / life_h.max(25.0));
     }
 
@@ -351,7 +369,7 @@ pub fn estimate_hydrogen_cost(
         )
     };
 
-    let carbon_credit = assumptions.carbon_value_usd_kg_h2 * c_mass_ratio * s_c;
+    let carbon_credit = assumptions.carbon_value_usd_kg_h2 * c_mass_ratio * s_c * h2_yield_scale;
     let gross_cost = (assumptions.natural_gas_usd_mmbtu * price_mult)
         * (mmbtu_feed_per_kg_h2 * h2_yield_scale)
         / net_feedstock_utilization
@@ -394,14 +412,20 @@ pub fn estimate_scenario_range(
             estimate_hydrogen_cost(conversion, name, opts)?,
         );
     }
-    let min_usd_kg = estimates
-        .values()
-        .map(|x| x.h2_cost_usd_kg)
-        .fold(f64::INFINITY, f64::min);
-    let max_usd_kg = estimates
-        .values()
-        .map(|x| x.h2_cost_usd_kg)
-        .fold(f64::NEG_INFINITY, f64::max);
+    let mut min_usd_kg = f64::INFINITY;
+    let mut max_usd_kg = f64::NEG_INFINITY;
+    for v in estimates.values().map(|x| x.h2_cost_usd_kg).filter(|v| v.is_finite()) {
+        if v < min_usd_kg {
+            min_usd_kg = v;
+        }
+        if v > max_usd_kg {
+            max_usd_kg = v;
+        }
+    }
+    if !min_usd_kg.is_finite() || !max_usd_kg.is_finite() {
+        min_usd_kg = 0.0;
+        max_usd_kg = 0.0;
+    }
     Ok(TEAScenarioRangeResult {
         estimates,
         min_usd_kg,

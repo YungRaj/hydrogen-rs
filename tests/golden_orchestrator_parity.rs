@@ -236,7 +236,9 @@ fn full_six_phase_campaign_writes_results_tree() {
     let _ = std::fs::remove_dir_all(&tmp_dir);
 
     let res = run_full_campaign("production", &tmp_dir, 16, 5).unwrap();
-    assert!(res.readiness.ready);
+    // Without live DFT calibration, the fail-closed readiness gate must NOT mark the campaign lab-ready.
+    assert!(res.readiness.six_point_status.criteria.complete_search);
+    assert!(!res.readiness.ready);
     assert_eq!(res.scorecard.pathways.len(), 4);
     assert!(tmp_dir.join("pipeline_state.json").is_file());
     assert!(tmp_dir.join("screening").join("top_candidates.json").is_file());

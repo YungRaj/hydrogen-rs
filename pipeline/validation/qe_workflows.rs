@@ -48,8 +48,13 @@ impl Default for QEConfig {
         let ecutwfc_ry = std::env::var("QE_ECUTWFC")
             .ok()
             .and_then(|s| s.parse::<f64>().ok())
+            .filter(|&v| v.is_finite() && v > 0.0)
             .unwrap_or(45.0);
-        let ecutrho_ry = ecutwfc_ry * 8.0;
+        let ecutrho_ry = std::env::var("QE_ECUTRHO")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|&v| v.is_finite() && v > 0.0)
+            .unwrap_or(ecutwfc_ry * 8.0);
         let k_points = std::env::var("QE_KPOINTS")
             .ok()
             .and_then(|s| {
@@ -86,7 +91,7 @@ impl Default for QEConfig {
             prefix: "hydrogen_cat".to_owned(),
             ecutwfc_ry,
             ecutrho_ry,
-            degauss_ry: 0.015,
+            degauss_ry: 0.020,
             k_points,
             pseudo_dir,
             nspin,
@@ -101,8 +106,10 @@ impl Default for QEConfig {
 /// Parsed convergence flags and energies extracted from Quantum ESPRESSO `pw.x` stdout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QEParseResult {
-    /// Whether electronic SCF convergence was reported.
+    /// Whether electronic SCF convergence was reported (false if any SCF step failed to converge).
     pub converged: bool,
+    /// Whether ionic BFGS relaxation converged (`bfgs converged` observed; `false` for `scf` or unconverged `relax`).
+    pub ionic_converged: bool,
     /// Whether `JOB DONE.` was observed in output.
     pub job_done: bool,
     /// Final total energy in `[Ry]`, if present.
@@ -158,14 +165,18 @@ fn resolve_pseudo_filename(sym: &str, pseudo_dir: &str) -> String {
     if let Ok(entries) = std::fs::read_dir(pseudo_dir) {
         let prefix_dot = format!("{sym}.");
         let prefix_under = format!("{sym}_");
-        for entry in entries.flatten() {
-            let fname = entry.file_name();
-            let s = fname.to_string_lossy();
-            if (s.starts_with(&prefix_dot) || s.starts_with(&prefix_under))
-                && s.to_ascii_uppercase().ends_with(".UPF")
-            {
-                return s.into_owned();
-            }
+        let mut matches: Vec<String> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let s = entry.file_name().to_string_lossy().into_owned();
+                ((s.starts_with(&prefix_dot) || s.starts_with(&prefix_under))
+                    && s.to_ascii_uppercase().ends_with(".UPF"))
+                .then_some(s)
+            })
+            .collect();
+        matches.sort();
+        if let Some(first) = matches.into_iter().next() {
+            return first;
         }
     }
     match sym {
@@ -189,6 +200,9 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "  prefix = '{}',", cfg.prefix);
     let _ = writeln!(out, "  pseudo_dir = '{}',", cfg.pseudo_dir);
     let _ = writeln!(out, "  outdir = './tmp',");
+    if cfg.calculation == "scf" {
+        let _ = writeln!(out, "  disk_io = 'none',");
+    }
     let _ = writeln!(out, "  tprnfor = .true.,");
     if cfg.calculation != "scf" {
         if let Some(ns) = cfg.nstep {
@@ -210,9 +224,16 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "  degauss = {:.4},", cfg.degauss_ry);
     let _ = writeln!(out, "  nspin = {},", cfg.nspin);
     if cfg.nspin == 2 {
+        let any_nonzero = species
+            .iter()
+            .any(|sym| crate::screening::structure_builders::default_magmom(sym) > 0.0);
         for (idx, sym) in species.iter().enumerate() {
-            let start_mag =
+            let mut start_mag =
                 (crate::screening::structure_builders::default_magmom(sym) / 5.0).clamp(0.0, 0.7);
+            if !any_nonzero && idx == 0 {
+                // Break spin symmetry for open-shell / non-magnetic species when nspin=2 is explicitly requested.
+                start_mag = 0.1;
+            }
             let _ = writeln!(out, "  starting_magnetization({}) = {start_mag:.3},", idx + 1);
         }
     }
@@ -225,6 +246,9 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "/");
     if cfg.calculation != "scf" {
         let _ = writeln!(out, "&IONS\n/");
+    }
+    if matches!(cfg.calculation.as_str(), "vc-relax" | "vc-md") {
+        let _ = writeln!(out, "&CELL\n/");
     }
 
     let _ = writeln!(out, "ATOMIC_SPECIES");
@@ -265,16 +289,20 @@ pub fn parse_pw_output(stdout: &str) -> QEParseResult {
     let mut total_energy_ry = None;
     let mut fermi_energy_ev = None;
     let mut converged = false;
+    let mut ionic_converged = false;
     let mut job_done = false;
 
     for line in stdout.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with('!') && trimmed.contains("total energy") {
+        if (trimmed.starts_with('!') && trimmed.contains("total energy"))
+            || trimmed.starts_with("Final energy")
+        {
             if let Some(val) = trimmed
                 .split('=')
                 .nth(1)
                 .and_then(|s| s.split_whitespace().next())
                 .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
             {
                 total_energy_ry = Some(val);
             }
@@ -287,8 +315,12 @@ pub fn parse_pw_output(stdout: &str) -> QEParseResult {
             {
                 fermi_energy_ev = Some(val);
             }
+        } else if trimmed.contains("convergence NOT achieved") {
+            converged = false;
         } else if trimmed.contains("convergence has been achieved") {
             converged = true;
+        } else if trimmed.contains("bfgs converged") {
+            ionic_converged = true;
         } else if trimmed.contains("JOB DONE.") {
             job_done = true;
         }
@@ -296,6 +328,7 @@ pub fn parse_pw_output(stdout: &str) -> QEParseResult {
 
     QEParseResult {
         converged,
+        ionic_converged,
         job_done,
         total_energy_ry,
         total_energy_ev: total_energy_ry.map(|e| e * RY_TO_EV),
@@ -311,20 +344,46 @@ pub fn run_pw_x(
     cfg: &QEConfig,
 ) -> Result<QEParseResult, QEError> {
     std::fs::create_dir_all(work_dir)?;
+    let mut resolved_cfg = cfg.clone();
+    let p_path = Path::new(&cfg.pseudo_dir);
+    if p_path.is_relative() {
+        if let Ok(abs) = std::fs::canonicalize(p_path) {
+            resolved_cfg.pseudo_dir = abs.display().to_string();
+        }
+    }
     let pw_in = work_dir.join("pw.in");
-    std::fs::write(&pw_in, render_pw_input(structure, cfg))?;
+    std::fs::write(&pw_in, render_pw_input(structure, &resolved_cfg))?;
 
+    let omp_threads = std::env::var("OMP_NUM_THREADS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(4)
+        .max(1);
     let out = Command::new(executable)
         .args(["-in", "pw.in"])
+        .env("OMP_NUM_THREADS", omp_threads.to_string())
         .current_dir(work_dir)
         .output()?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     std::fs::write(work_dir.join("pw.out"), stdout.as_ref())?;
     if !out.status.success() {
+        let tail = if stderr.trim().is_empty() {
+            stdout
+                .lines()
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            stderr.into_owned()
+        };
         return Err(QEError::ExecutionFailed {
             code: out.status.code().unwrap_or(-1),
-            stderr: stderr.into_owned(),
+            stderr: tail,
         });
     }
     Ok(parse_pw_output(&stdout))
@@ -381,7 +440,12 @@ pub fn render_neb_input(images: &[Structure], cfg: &NebConfig) -> String {
     let _ = writeln!(out, "&PATH");
     let _ = writeln!(out, "  string_method = 'neb',");
     let _ = writeln!(out, "  nstep_path = {},", cfg.nstep_path);
-    let _ = writeln!(out, "  num_of_images = {},", images.len().max(cfg.num_of_images));
+    let n_img = if images.len() > 2 {
+        images.len()
+    } else {
+        images.len().max(cfg.num_of_images).max(2)
+    };
+    let _ = writeln!(out, "  num_of_images = {n_img},");
     let _ = writeln!(out, "  opt_scheme = 'broyden',");
     let _ = writeln!(
         out,
@@ -393,7 +457,26 @@ pub fn render_neb_input(images: &[Structure], cfg: &NebConfig) -> String {
     let _ = writeln!(out, "END_PATH_INPUT");
     let _ = writeln!(out, "BEGIN_ENGINE_INPUT");
     if let Some(first) = images.first() {
-        out.push_str(&render_pw_input(first, &cfg.pw));
+        // Strip ATOMIC_POSITIONS block from embedded pw.in (neb.x forbids it outside BEGIN_POSITIONS).
+        let pw_deck = render_pw_input(first, &cfg.pw);
+        let mut skipping_pos = false;
+        for line in pw_deck.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("ATOMIC_POSITIONS") {
+                skipping_pos = true;
+                continue;
+            }
+            if skipping_pos
+                && (trimmed.starts_with("K_POINTS")
+                    || trimmed.starts_with("CELL_PARAMETERS")
+                    || trimmed.starts_with("ATOMIC_SPECIES"))
+            {
+                skipping_pos = false;
+            }
+            if !skipping_pos {
+                let _ = writeln!(out, "{line}");
+            }
+        }
     }
     let _ = writeln!(out, "BEGIN_POSITIONS");
     for (idx, img) in images.iter().enumerate() {
@@ -430,7 +513,11 @@ pub fn parse_neb_output(stdout: &str) -> NebParseResult {
 
     for line in stdout.lines() {
         let trimmed = line.trim();
-        if trimmed.contains("neb: convergence achieved") || trimmed.contains("convergence achieved") {
+        if trimmed.contains("convergence NOT achieved") {
+            converged = false;
+        } else if trimmed.contains("neb: convergence achieved")
+            || trimmed.contains("convergence achieved")
+        {
             converged = true;
         } else if trimmed.contains("JOB DONE.") {
             job_done = true;

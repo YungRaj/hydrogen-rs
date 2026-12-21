@@ -531,11 +531,10 @@ export PATH="$DEPS_DIR/envs/qe-env/bin:$PATH"
 export QE_PW_EXECUTABLE="$DEPS_DIR/envs/qe-env/bin/pw.x"
 export QE_PSEUDO_DIR="$DEPS_DIR/qe_pseudos"
 export QE_CALCULATION="${QE_CALCULATION:-scf}"
-export QE_ECUTWFC="30.0"
-export QE_KPOINTS="1 1 1"
-export QE_NSPIN="1"
-export QE_CONV_THR="1.0e-3"
-export QE_MIXING_BETA="0.5"
+export QE_ECUTWFC="${QE_ECUTWFC:-30.0}"
+export QE_KPOINTS="${QE_KPOINTS:-1 1 1}"
+export QE_CONV_THR="${QE_CONV_THR:-1.0e-4}"
+export QE_MIXING_BETA="${QE_MIXING_BETA:-0.20}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}""#;
 
 fn package_repo_tarball(repo_root: &Path, skip_models: bool) -> Result<Vec<u8>, String> {
@@ -734,7 +733,9 @@ source /usr/lib/openfoam/openfoam2406/etc/bashrc 2>/dev/null || true
 set -u
 echo "[remote] Solver binaries: pw.x=$(command -v pw.x || echo missing) multiphaseEulerFoam=$(command -v multiphaseEulerFoam || echo missing)"
 echo "[remote] Running 6-phase production campaign..."
+rm -rf "$WORK_DIR/hydrogen-rs/results"
 $RUN_PREFIX ./target/release/hydrogen {campaign_args}
+rm -rf "$WORK_DIR/hydrogen-rs/results/dft"/*/tmp
 echo "[remote] === Generated results/ summary ==="
 ls -lh "$WORK_DIR/hydrogen-rs/results/" "$WORK_DIR/hydrogen-rs/results/evidence/" "$WORK_DIR/hydrogen-rs/results/fuel_cell/" "$WORK_DIR/hydrogen-rs/results/reports/" "$WORK_DIR/hydrogen-rs/results/screening/"
 cat "$WORK_DIR/hydrogen-rs/results/pipeline_state.json"

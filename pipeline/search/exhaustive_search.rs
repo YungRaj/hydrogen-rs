@@ -64,31 +64,88 @@ fn score_candidate(global_index: u64) -> Option<(u64, String, f64, [f64; 4])> {
         collect_elems(el, &mut elem_strings);
     }
     let elem_refs: Vec<&str> = elem_strings.iter().map(String::as_str).collect();
+    if !crate::utils::check_element_safety(&elem_refs).0 {
+        return None;
+    }
+    // Reject degenerate/duplicate-element compositions and unordered duplicate pairs
+    // produced by raw Cartesian products in indexed_space.rs.
+    let mut has_dup = false;
+    for i in 0..elem_refs.len() {
+        for j in (i + 1)..elem_refs.len() {
+            if elem_refs[i] == elem_refs[j] {
+                has_dup = true;
+                break;
+            }
+        }
+        if has_dup {
+            break;
+        }
+    }
+    if has_dup
+        && matches!(
+            material_class.as_str(),
+            "SolidCatalyst" | "DAC" | "SAA" | "MoltenMetal" | "HEA" | "MAXPhase"
+        )
+    {
+        return None;
+    }
+    // Canonicalize unordered dopant pairs in SolidCatalyst and homonuclear/swapped DAC pairs
+    if material_class == "SolidCatalyst" {
+        if let Some(GenomeElement::List(dops)) = genome.get(5) {
+            if dops.len() == 2 && dops[0].as_str_lossy() > dops[1].as_str_lossy() {
+                return None;
+            }
+        }
+    } else if material_class == "DAC" && genome.len() > 2 {
+        if genome[1].as_str_lossy() >= genome[2].as_str_lossy() {
+            return None;
+        }
+    } else if material_class == "MoltenMetal" && genome.len() >= 4 {
+        let prom = genome[2].as_str_lossy();
+        let at_pct = genome[3].as_f64().unwrap_or(0.0);
+        if (matches!(prom.as_str(), "None" | "none") && at_pct > 0.0)
+            || (!matches!(prom.as_str(), "None" | "none") && at_pct == 0.0)
+        {
+            return None;
+        }
+    }
+
     let conf = compute_model_confidence(&material_class, &elem_refs);
     let penalty = confidence_penalty(conf);
 
-    // Compute d-band center / electronegativity proxy from element descriptors
-    let mut d_sum = 0.0_f64;
+    // Compute d-band center (mean & dispersion) and electronegativity proxy from element descriptors.
+    // Penalizing d_std prevents average-gaming (e.g. mixing early + post-transition metals to mimic Ni).
+    let mut d_vals: Vec<f64> = Vec::with_capacity(elem_refs.len());
     let mut en_sum = 0.0_f64;
     let mut count = 0usize;
     for &sym in &elem_refs {
         if let Some((d_band, en, _)) = element_descriptors(sym) {
-            d_sum += d_band;
+            d_vals.push(d_band);
             en_sum += en;
             count += 1;
         }
     }
-    let (d_avg, en_avg) = if count > 0 {
-        (d_sum / (count as f64), en_sum / (count as f64))
+    let (d_avg, d_std, en_avg) = if count > 0 {
+        let dm = d_vals.iter().sum::<f64>() / (count as f64);
+        let var = d_vals.iter().map(|v| (v - dm).powi(2)).sum::<f64>() / (count as f64);
+        (dm, var.sqrt(), en_sum / (count as f64))
     } else {
-        (-2.0, 1.8)
+        (-1.5, 0.0, 1.9)
     };
 
-    // 4-objective minimization vector matching TURQUOISE_OBJECTIVES
-    let e_act_proxy = (0.75 + 0.15 * (d_avg + 1.85).abs() + 0.5 * penalty).clamp(0.25, 2.5);
-    let coking_susceptibility = (-0.3 + 0.2 * (en_avg - 1.9) + 0.4 * penalty).clamp(-1.5, 2.0);
-    let desorption_penalty = ((d_avg + 2.2).abs() * 0.25).clamp(0.0, 1.5);
-    let abundance_penalty = penalty;
+    // 4-objective minimization vector matching TURQUOISE_OBJECTIVES (Ruban/Hammer-Norskov: Ni ≈ -1.29 eV, Pt ≈ -2.25 eV).
+    // Coking susceptibility: lower EN (more electropositive) binds C MORE strongly -> HIGHER susceptibility.
+    let e_act_proxy =
+        (0.78 + 0.18 * (d_avg + 1.55).abs() + 0.12 * d_std + 0.5 * penalty).clamp(0.30, 2.5);
+    let coking_susceptibility =
+        (0.10 - 0.35 * (en_avg - 1.95) + 0.10 * (d_avg + 1.80).max(0.0) + 0.4 * penalty)
+            .clamp(-1.5, 2.5);
+    let desorption_penalty = ((d_avg + 1.85).abs() * 0.22 + 0.08 * d_std).clamp(0.0, 1.5);
+    let cost_ref = crate::economics::tea::estimate_catalyst_replacement_ref_usd_kg_h2(
+        &material_class,
+        &elem_refs,
+    );
+    let abundance_penalty = (cost_ref + 0.5 * penalty).clamp(0.0, 2.0);
 
     Some((
         global_index,

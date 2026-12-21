@@ -35,6 +35,94 @@ pub fn interpolate_neb_barrier(energies_ev: &[f64]) -> Option<MlipNebSummary> {
     })
 }
 
+fn check_finite_neb_eval(
+    e: f64,
+    forces: &[[f64; 3]],
+    expected_atoms: usize,
+    label: &str,
+) -> Result<(), MlipError> {
+    if !e.is_finite() {
+        return Err(MlipError::Inference(format!("{label}: non-finite energy ({e})")));
+    }
+    if forces.len() != expected_atoms {
+        return Err(MlipError::Inference(format!(
+            "{label}: force count mismatch ({} vs {expected_atoms})",
+            forces.len()
+        )));
+    }
+    if forces
+        .iter()
+        .any(|f| !f[0].is_finite() || !f[1].is_finite() || !f[2].is_finite())
+    {
+        return Err(MlipError::Inference(format!("{label}: non-finite force")));
+    }
+    Ok(())
+}
+
+/// Henkelman-Jonsson energy-weighted upwind NEB tangent over mobile atoms only.
+fn compute_upwind_tangent(
+    prev: &Structure,
+    curr: &Structure,
+    next: &Structure,
+    e_prev: f64,
+    e_curr: f64,
+    e_next: f64,
+) -> (Vec<[f64; 3]>, f64, f64) {
+    let nat = curr.atoms.len();
+    let mut tau = vec![[0.0_f64; 3]; nat];
+    let mut d_next2 = 0.0_f64;
+    let mut d_prev2 = 0.0_f64;
+    let mut tau_norm2 = 0.0_f64;
+
+    let (w_plus, w_minus) = if e_next > e_curr && e_curr > e_prev {
+        (1.0, 0.0)
+    } else if e_prev > e_curr && e_curr > e_next {
+        (0.0, 1.0)
+    } else {
+        let dv_max = (e_next - e_curr).abs().max((e_prev - e_curr).abs());
+        let dv_min = (e_next - e_curr).abs().min((e_prev - e_curr).abs());
+        if e_next >= e_prev {
+            (dv_max, dv_min)
+        } else {
+            (dv_min, dv_max)
+        }
+    };
+    let use_bisect = (w_plus + w_minus) < 1e-12;
+
+    for a in 0..nat {
+        if curr.atoms[a].fixed {
+            continue;
+        }
+        let dx_n = next.atoms[a].position[0] - curr.atoms[a].position[0];
+        let dy_n = next.atoms[a].position[1] - curr.atoms[a].position[1];
+        let dz_n = next.atoms[a].position[2] - curr.atoms[a].position[2];
+        let dx_p = curr.atoms[a].position[0] - prev.atoms[a].position[0];
+        let dy_p = curr.atoms[a].position[1] - prev.atoms[a].position[1];
+        let dz_p = curr.atoms[a].position[2] - prev.atoms[a].position[2];
+        d_next2 += dx_n * dx_n + dy_n * dy_n + dz_n * dz_n;
+        d_prev2 += dx_p * dx_p + dy_p * dy_p + dz_p * dz_p;
+
+        let (tx, ty, tz) = if use_bisect {
+            (dx_n + dx_p, dy_n + dy_p, dz_n + dz_p)
+        } else {
+            (
+                w_plus * dx_n + w_minus * dx_p,
+                w_plus * dy_n + w_minus * dy_p,
+                w_plus * dz_n + w_minus * dz_p,
+            )
+        };
+        tau[a] = [tx, ty, tz];
+        tau_norm2 += tx * tx + ty * ty + tz * tz;
+    }
+    let tau_norm = tau_norm2.sqrt().max(1e-12);
+    for t in &mut tau {
+        t[0] /= tau_norm;
+        t[1] /= tau_norm;
+        t[2] /= tau_norm;
+    }
+    (tau, d_next2.sqrt(), d_prev2.sqrt())
+}
+
 /// Optimize a nudged elastic band (NEB) path between `initial` and `final_st` using ONNX MLIP forces.
 #[allow(clippy::too_many_arguments)]
 pub fn run_mlip_neb_onnx(
@@ -47,13 +135,22 @@ pub fn run_mlip_neb_onnx(
     fmax_ev_a: f64,
     model_name: &str,
 ) -> Result<MlipNebSummary, MlipError> {
+    if initial.atoms.len() != final_st.atoms.len() {
+        return Err(MlipError::Inference(format!(
+            "NEB endpoint atom count mismatch: {} vs {}",
+            initial.atoms.len(),
+            final_st.atoms.len()
+        )));
+    }
     let mut images = interpolate_linear_neb_path(initial, final_st, n_images.max(3));
     let n = images.len();
-    let mut energies = vec![0.0_f64; n];
+    let nat = images[0].atoms.len();
+    let mut energies = vec![f64::NAN; n];
     let mut converged = false;
 
-    let mut velocities = vec![vec![[0.0_f64; 3]; images[0].atoms.len()]; n];
+    let mut velocities = vec![vec![[0.0_f64; 3]; nat]; n];
     let mut dt = 0.08_f64;
+    let dt_min = 1.0e-3_f64;
     let dt_max = 0.25_f64;
     let mut alpha = 0.1_f64;
     let mut n_pos = 0usize;
@@ -65,6 +162,8 @@ pub fn run_mlip_neb_onnx(
     );
     let eval_init = res_init?;
     let eval_final = res_final?;
+    check_finite_neb_eval(eval_init.total_energy_ev, &eval_init.forces_ev_a, nat, "neb_init")?;
+    check_finite_neb_eval(eval_final.total_energy_ev, &eval_final.forces_ev_a, nat, "neb_final")?;
     energies[0] = eval_init.total_energy_ev;
     energies[n - 1] = eval_final.total_energy_ev;
 
@@ -78,52 +177,35 @@ pub fn run_mlip_neb_onnx(
         forces_all.push(eval_init.forces_ev_a.clone());
         for (offset, res) in interior_evals.into_iter().enumerate() {
             let eval = res?;
+            check_finite_neb_eval(eval.total_energy_ev, &eval.forces_ev_a, nat, "neb_int")?;
             energies[offset + 1] = eval.total_energy_ev;
             forces_all.push(eval.forces_ev_a);
         }
         forces_all.push(eval_final.forces_ev_a.clone());
 
         let mut max_neb_f = 0.0_f64;
-        let mut neb_forces = vec![vec![[0.0_f64; 3]; images[0].atoms.len()]; n];
+        let mut neb_forces = vec![vec![[0.0_f64; 3]; nat]; n];
 
         for i in 1..(n - 1) {
-            let mut tau = Vec::with_capacity(images[i].atoms.len());
-            let mut tau_norm2 = 0.0_f64;
-            let mut d_next2 = 0.0_f64;
-            let mut d_prev2 = 0.0_f64;
-
-            for a in 0..images[i].atoms.len() {
-                let dx_n = images[i + 1].atoms[a].position[0] - images[i].atoms[a].position[0];
-                let dy_n = images[i + 1].atoms[a].position[1] - images[i].atoms[a].position[1];
-                let dz_n = images[i + 1].atoms[a].position[2] - images[i].atoms[a].position[2];
-                let dx_p = images[i].atoms[a].position[0] - images[i - 1].atoms[a].position[0];
-                let dy_p = images[i].atoms[a].position[1] - images[i - 1].atoms[a].position[1];
-                let dz_p = images[i].atoms[a].position[2] - images[i - 1].atoms[a].position[2];
-                d_next2 += dx_n * dx_n + dy_n * dy_n + dz_n * dz_n;
-                d_prev2 += dx_p * dx_p + dy_p * dy_p + dz_p * dz_p;
-
-                let tx = images[i + 1].atoms[a].position[0] - images[i - 1].atoms[a].position[0];
-                let ty = images[i + 1].atoms[a].position[1] - images[i - 1].atoms[a].position[1];
-                let tz = images[i + 1].atoms[a].position[2] - images[i - 1].atoms[a].position[2];
-                tau_norm2 += tx * tx + ty * ty + tz * tz;
-                tau.push([tx, ty, tz]);
-            }
-
-            let tau_norm = tau_norm2.sqrt().max(1e-12);
+            let (tau, d_next, d_prev) = compute_upwind_tangent(
+                &images[i - 1],
+                &images[i],
+                &images[i + 1],
+                energies[i - 1],
+                energies[i],
+                energies[i + 1],
+            );
             let mut f_dot_tau = 0.0_f64;
-            for a in 0..images[i].atoms.len() {
-                tau[a][0] /= tau_norm;
-                tau[a][1] /= tau_norm;
-                tau[a][2] /= tau_norm;
+            for a in 0..nat {
                 if !images[i].atoms[a].fixed {
                     f_dot_tau += forces_all[i][a][0] * tau[a][0]
                         + forces_all[i][a][1] * tau[a][1]
                         + forces_all[i][a][2] * tau[a][2];
                 }
             }
-            let f_spring = spring_k_ev_a2 * (d_next2.sqrt() - d_prev2.sqrt());
+            let f_spring = spring_k_ev_a2 * (d_next - d_prev);
 
-            for a in 0..images[i].atoms.len() {
+            for a in 0..nat {
                 if images[i].atoms[a].fixed {
                     continue;
                 }
@@ -132,6 +214,9 @@ pub fn run_mlip_neb_onnx(
                 let fz = forces_all[i][a][2] - f_dot_tau * tau[a][2] + f_spring * tau[a][2];
                 neb_forces[i][a] = [fx, fy, fz];
                 let fnorm = (fx * fx + fy * fy + fz * fz).sqrt();
+                if !fnorm.is_finite() {
+                    return Err(MlipError::Inference("non-finite NEB force".to_owned()));
+                }
                 if fnorm > max_neb_f {
                     max_neb_f = fnorm;
                 }
@@ -182,7 +267,7 @@ pub fn run_mlip_neb_onnx(
             }
         } else {
             n_pos = 0;
-            dt *= 0.5;
+            dt = (dt * 0.5).max(dt_min);
             alpha = 0.1;
             for i in 1..(n - 1) {
                 for v in &mut velocities[i] {
@@ -203,12 +288,9 @@ pub fn run_mlip_neb_onnx(
         }
     }
 
-    let mut summary = interpolate_neb_barrier(&energies).unwrap_or(MlipNebSummary {
-        converged: false,
-        forward_barrier_ev: 0.0,
-        reverse_barrier_ev: 0.0,
-        backend: "onnxruntime_neb".to_owned(),
-    });
+    let mut summary = interpolate_neb_barrier(&energies).ok_or_else(|| {
+        MlipError::Inference("NEB produced incomplete or non-finite energy profile".to_owned())
+    })?;
     summary.converged = converged;
     summary.backend = "onnxruntime_neb".to_owned();
     Ok(summary)
@@ -236,11 +318,28 @@ pub fn run_mlip_neb_onnx_batch(
         .iter()
         .map(|(init, fin)| interpolate_linear_neb_path(init, fin, n))
         .collect();
-    let mut energies: Vec<Vec<f64>> = vec![vec![0.0_f64; n]; k];
+    let mut energies: Vec<Vec<f64>> = vec![vec![f64::NAN; n]; k];
     let mut init_forces: Vec<Vec<[f64; 3]>> = Vec::with_capacity(k);
     let mut final_forces: Vec<Vec<[f64; 3]>> = Vec::with_capacity(k);
     let mut converged = vec![false; k];
     let mut done = vec![false; k];
+    let mut errors: Vec<Option<String>> = pairs
+        .iter()
+        .map(|(init, fin)| {
+            (init.atoms.len() != fin.atoms.len()).then(|| {
+                format!(
+                    "NEB endpoint atom count mismatch: {} vs {}",
+                    init.atoms.len(),
+                    fin.atoms.len()
+                )
+            })
+        })
+        .collect();
+    for b_idx in 0..k {
+        if errors[b_idx].is_some() {
+            done[b_idx] = true;
+        }
+    }
 
     // Evaluate all 2*K fixed endpoints in a single batched forward pass.
     let ep_refs: Vec<&Structure> = bands
@@ -280,6 +379,7 @@ pub fn run_mlip_neb_onnx_batch(
         .map(|b| vec![vec![[0.0_f64; 3]; b[0].atoms.len()]; n])
         .collect();
     let mut dt = vec![0.08_f64; k];
+    let dt_min = 1.0e-3_f64;
     let dt_max = 0.25_f64;
     let mut alpha = vec![0.1_f64; k];
     let mut n_pos = vec![0usize; k];
@@ -295,7 +395,30 @@ pub fn run_mlip_neb_onnx_batch(
             .collect();
         let evals = match evaluate_esen_onnx_batch(onnx_path, &int_refs, model_name) {
             Ok(v) if v.len() == int_refs.len() => v,
-            Ok(_) | Err(_) => break,
+            Ok(v) => {
+                let msg = format!(
+                    "batched NEB interior returned {} for {}",
+                    v.len(),
+                    int_refs.len()
+                );
+                for b in active {
+                    if errors[b].is_none() {
+                        errors[b] = Some(msg.clone());
+                    }
+                    done[b] = true;
+                }
+                break;
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                for b in active {
+                    if errors[b].is_none() {
+                        errors[b] = Some(msg.clone());
+                    }
+                    done[b] = true;
+                }
+                break;
+            }
         };
         let mut ev_iter = evals.into_iter();
         for b in active {
@@ -312,39 +435,29 @@ pub fn run_mlip_neb_onnx_batch(
 
             let mut max_neb_f = 0.0_f64;
             let mut neb_forces = vec![vec![[0.0_f64; 3]; nat]; n];
+            let mut bad_band = !energies[b].iter().all(|e| e.is_finite());
             for i in 1..(n - 1) {
-                let mut tau = Vec::with_capacity(nat);
-                let mut tau_norm2 = 0.0_f64;
-                let mut d_next2 = 0.0_f64;
-                let mut d_prev2 = 0.0_f64;
-                for a in 0..nat {
-                    let dx_n = images[i + 1].atoms[a].position[0] - images[i].atoms[a].position[0];
-                    let dy_n = images[i + 1].atoms[a].position[1] - images[i].atoms[a].position[1];
-                    let dz_n = images[i + 1].atoms[a].position[2] - images[i].atoms[a].position[2];
-                    let dx_p = images[i].atoms[a].position[0] - images[i - 1].atoms[a].position[0];
-                    let dy_p = images[i].atoms[a].position[1] - images[i - 1].atoms[a].position[1];
-                    let dz_p = images[i].atoms[a].position[2] - images[i - 1].atoms[a].position[2];
-                    d_next2 += dx_n * dx_n + dy_n * dy_n + dz_n * dz_n;
-                    d_prev2 += dx_p * dx_p + dy_p * dy_p + dz_p * dz_p;
-                    let tx = images[i + 1].atoms[a].position[0] - images[i - 1].atoms[a].position[0];
-                    let ty = images[i + 1].atoms[a].position[1] - images[i - 1].atoms[a].position[1];
-                    let tz = images[i + 1].atoms[a].position[2] - images[i - 1].atoms[a].position[2];
-                    tau_norm2 += tx * tx + ty * ty + tz * tz;
-                    tau.push([tx, ty, tz]);
+                if bad_band || forces_all[i].len() != nat {
+                    bad_band = true;
+                    break;
                 }
-                let tau_norm = tau_norm2.sqrt().max(1e-12);
+                let (tau, d_next, d_prev) = compute_upwind_tangent(
+                    &images[i - 1],
+                    &images[i],
+                    &images[i + 1],
+                    energies[b][i - 1],
+                    energies[b][i],
+                    energies[b][i + 1],
+                );
                 let mut f_dot_tau = 0.0_f64;
                 for a in 0..nat {
-                    tau[a][0] /= tau_norm;
-                    tau[a][1] /= tau_norm;
-                    tau[a][2] /= tau_norm;
                     if !images[i].atoms[a].fixed {
                         f_dot_tau += forces_all[i][a][0] * tau[a][0]
                             + forces_all[i][a][1] * tau[a][1]
                             + forces_all[i][a][2] * tau[a][2];
                     }
                 }
-                let f_spring = spring_k_ev_a2 * (d_next2.sqrt() - d_prev2.sqrt());
+                let f_spring = spring_k_ev_a2 * (d_next - d_prev);
                 for a in 0..nat {
                     if images[i].atoms[a].fixed {
                         continue;
@@ -353,8 +466,20 @@ pub fn run_mlip_neb_onnx_batch(
                     let fy = forces_all[i][a][1] - f_dot_tau * tau[a][1] + f_spring * tau[a][1];
                     let fz = forces_all[i][a][2] - f_dot_tau * tau[a][2] + f_spring * tau[a][2];
                     neb_forces[i][a] = [fx, fy, fz];
-                    max_neb_f = max_neb_f.max((fx * fx + fy * fy + fz * fz).sqrt());
+                    let fnorm = (fx * fx + fy * fy + fz * fz).sqrt();
+                    if !fnorm.is_finite() {
+                        bad_band = true;
+                        break;
+                    }
+                    if fnorm > max_neb_f {
+                        max_neb_f = fnorm;
+                    }
                 }
+            }
+            if bad_band {
+                errors[b] = Some("non-finite energy/force or force-count mismatch in NEB band".to_owned());
+                done[b] = true;
+                continue;
             }
             if max_neb_f <= fmax_ev_a {
                 converged[b] = true;
@@ -397,7 +522,7 @@ pub fn run_mlip_neb_onnx_batch(
                 }
             } else {
                 n_pos[b] = 0;
-                dt[b] *= 0.5;
+                dt[b] = (dt[b] * 0.5).max(dt_min);
                 alpha[b] = 0.1;
                 for i in 1..(n - 1) {
                     for v in &mut velocities[b][i] {
@@ -421,12 +546,17 @@ pub fn run_mlip_neb_onnx_batch(
 
     (0..k)
         .map(|b| {
-            let mut summary = interpolate_neb_barrier(&energies[b]).unwrap_or(MlipNebSummary {
-                converged: false,
-                forward_barrier_ev: 0.0,
-                reverse_barrier_ev: 0.0,
-                backend: "onnxruntime_neb_batched".to_owned(),
-            });
+            if let Some(ref msg) = errors[b] {
+                return Err(MlipError::Inference(msg.clone()));
+            }
+            if !energies[b].iter().all(|e| e.is_finite()) {
+                return Err(MlipError::Inference(
+                    "batched NEB did not evaluate all interior images".to_owned(),
+                ));
+            }
+            let mut summary = interpolate_neb_barrier(&energies[b]).ok_or_else(|| {
+                MlipError::Inference("batched NEB energy interpolation failed".to_owned())
+            })?;
             summary.converged = converged[b];
             summary.backend = "onnxruntime_neb_batched".to_owned();
             Ok(summary)
