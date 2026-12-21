@@ -33,6 +33,10 @@ pub struct QEConfig {
     pub conv_thr: f64,
     /// SCF charge-density mixing factor.
     pub mixing_beta: f64,
+    /// Optional maximum ionic BFGS steps for `relax` calculations (`QE_NSTEP`).
+    pub nstep: Option<usize>,
+    /// Optional force convergence threshold in `[Ry/bohr]` for `relax` (`QE_FORC_CONV_THR`).
+    pub forc_conv_thr: Option<f64>,
 }
 
 impl Default for QEConfig {
@@ -69,6 +73,14 @@ impl Default for QEConfig {
             .ok()
             .and_then(|s| s.parse::<f64>().ok())
             .unwrap_or(0.3);
+        let nstep = std::env::var("QE_NSTEP")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|&v| v > 0);
+        let forc_conv_thr = std::env::var("QE_FORC_CONV_THR")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|&v| v > 0.0);
         Self {
             calculation,
             prefix: "hydrogen_cat".to_owned(),
@@ -80,6 +92,8 @@ impl Default for QEConfig {
             nspin,
             conv_thr,
             mixing_beta,
+            nstep,
+            forc_conv_thr,
         }
     }
 }
@@ -176,6 +190,14 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "  pseudo_dir = '{}',", cfg.pseudo_dir);
     let _ = writeln!(out, "  outdir = './tmp',");
     let _ = writeln!(out, "  tprnfor = .true.,");
+    if cfg.calculation != "scf" {
+        if let Some(ns) = cfg.nstep {
+            let _ = writeln!(out, "  nstep = {ns},");
+        }
+        if let Some(ft) = cfg.forc_conv_thr {
+            let _ = writeln!(out, "  forc_conv_thr = {ft:.1e},");
+        }
+    }
     let _ = writeln!(out, "/");
     let _ = writeln!(out, "&SYSTEM");
     let _ = writeln!(out, "  ibrav = 0,");

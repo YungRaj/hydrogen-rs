@@ -1,6 +1,6 @@
 //! Structural relaxation convergence checks and MLIP ONNX geometry optimizer.
 
-use crate::screening::esen_ort::{evaluate_esen_onnx, MlipError};
+use crate::screening::esen_ort::{evaluate_esen_onnx, evaluate_esen_onnx_batch, MlipError};
 use crate::screening::structure_builders::Structure;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -125,4 +125,129 @@ pub fn relax_structure_onnx(
         converged,
         backend,
     })
+}
+
+/// Relax multiple `initials` in lock-step using batched ONNX MLIP inference, dropping
+/// converged structures from subsequent steps so GPU batch sizes stay tight.
+pub fn relax_structures_onnx_batch(
+    onnx_path: &Path,
+    initials: &[&Structure],
+    model_name: &str,
+    cfgs: &[RelaxationConfig],
+) -> Vec<Result<RelaxationResult, MlipError>> {
+    let k = initials.len();
+    if k == 0 {
+        return Vec::new();
+    }
+    let mut states: Vec<Structure> = initials.iter().map(|s| (*s).clone()).collect();
+    let mut energies = vec![0.0_f64; k];
+    let mut prev_energies: Vec<Option<f64>> = vec![None; k];
+    let mut max_forces = vec![f64::INFINITY; k];
+    let mut backends = vec!["onnxruntime".to_owned(); k];
+    let mut converged = vec![false; k];
+    let mut steps_done = vec![0usize; k];
+    let mut done = vec![false; k];
+    let mut errors: Vec<Option<String>> = vec![None; k];
+
+    let max_global_steps = cfgs
+        .iter()
+        .map(|c| c.max_steps.max(1))
+        .max()
+        .unwrap_or(1);
+
+    for step in 0..max_global_steps {
+        let active: Vec<usize> = (0..k)
+            .filter(|&i| !done[i] && step < cfgs.get(i).map_or(1, |c| c.max_steps.max(1)))
+            .collect();
+        if active.is_empty() {
+            break;
+        }
+        let active_refs: Vec<&Structure> = active.iter().map(|&i| &states[i]).collect();
+        let evals = match evaluate_esen_onnx_batch(onnx_path, &active_refs, model_name) {
+            Ok(v) if v.len() == active.len() => v,
+            Ok(v) => {
+                let msg = format!(
+                    "batched MLIP returned {} outputs for {} inputs",
+                    v.len(),
+                    active.len()
+                );
+                for i in active {
+                    errors[i] = Some(msg.clone());
+                    done[i] = true;
+                }
+                break;
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                for i in active {
+                    errors[i] = Some(msg.clone());
+                    done[i] = true;
+                }
+                break;
+            }
+        };
+
+        for (pos, eval) in active.into_iter().zip(evals.into_iter()) {
+            let cfg = cfgs.get(pos).copied().unwrap_or_default();
+            energies[pos] = eval.total_energy_ev;
+            backends[pos] = eval.backend;
+            let mobile_forces: Vec<[f64; 3]> = states[pos]
+                .atoms
+                .iter()
+                .zip(eval.forces_ev_a.iter())
+                .map(|(a, f)| if a.fixed { [0.0, 0.0, 0.0] } else { *f })
+                .collect();
+            max_forces[pos] = mobile_forces
+                .iter()
+                .map(|f| (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt())
+                .fold(0.0_f64, f64::max);
+            steps_done[pos] = step + 1;
+            let energy_settled = prev_energies[pos]
+                .is_some_and(|ep| step >= 2 && (energies[pos] - ep).abs() < 1e-4);
+            prev_energies[pos] = Some(energies[pos]);
+            let f_conv = is_force_converged(&mobile_forces, cfg.fmax_ev_a);
+            if f_conv || energy_settled || step + 1 >= cfg.max_steps.max(1) {
+                converged[pos] = f_conv;
+                done[pos] = true;
+                continue;
+            }
+            for (atom, f) in states[pos].atoms.iter_mut().zip(mobile_forces.iter()) {
+                if atom.fixed {
+                    continue;
+                }
+                let mut dr = [
+                    f[0] * cfg.step_size_a2_ev,
+                    f[1] * cfg.step_size_a2_ev,
+                    f[2] * cfg.step_size_a2_ev,
+                ];
+                let norm = (dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]).sqrt();
+                if norm > cfg.max_step_a && norm > 1e-12 {
+                    let scale = cfg.max_step_a / norm;
+                    dr[0] *= scale;
+                    dr[1] *= scale;
+                    dr[2] *= scale;
+                }
+                atom.position[0] += dr[0];
+                atom.position[1] += dr[1];
+                atom.position[2] += dr[2];
+            }
+        }
+    }
+
+    (0..k)
+        .map(|i| {
+            if let Some(ref msg) = errors[i] {
+                Err(MlipError::Inference(msg.clone()))
+            } else {
+                Ok(RelaxationResult {
+                    structure: states[i].clone(),
+                    final_energy_ev: energies[i],
+                    max_force_ev_a: max_forces[i],
+                    steps: steps_done[i],
+                    converged: converged[i],
+                    backend: backends[i].clone(),
+                })
+            }
+        })
+        .collect()
 }

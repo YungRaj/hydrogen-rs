@@ -31,13 +31,16 @@ use crate::reactors::feedstocks::{feedstock_equilibrium_conversion, resolve_feed
 use crate::reactors::mechanism_yaml::write_surface_mechanism_yaml;
 use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode};
 use crate::screening::esen_ort::{
-    evaluate_adsorption_thermochemistry_onnx, evaluate_esen_onnx, AdsorptionThermochemistry,
+    evaluate_adsorption_thermochemistry_onnx, evaluate_adsorption_thermochemistry_onnx_batch,
+    evaluate_esen_onnx, model_supports_batching, AdsorptionThermochemistry,
 };
 use crate::screening::fc_cathode_screener::screen_cathode_across_membranes;
-use crate::screening::mlip_neb::{run_mlip_neb_onnx, MlipNebSummary};
+use crate::screening::mlip_neb::{run_mlip_neb_onnx, run_mlip_neb_onnx_batch, MlipNebSummary};
 use crate::screening::objectives::element_descriptors;
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
-use crate::screening::relaxation::{relax_structure_onnx, RelaxationConfig};
+use crate::screening::relaxation::{
+    relax_structure_onnx, relax_structures_onnx_batch, RelaxationConfig,
+};
 use crate::screening::structure_builders::{
     build_ch_dissociation_endpoints, build_fcc111_slab, build_hea_slab, build_max_phase_slab,
     build_molten_metal_slab, build_perovskite_001_slab, build_sac_graphene, build_spinel_slab,
@@ -351,17 +354,129 @@ pub fn run_full_campaign(
     let t1 = Instant::now();
     let (disc_state, mut winners) = run_discovery_stage(samples_per_class, top_k)?;
     let env_onnx = std::env::var("HYDROGEN_ESEN_ONNX").ok();
+    let batched_onnx = Path::new("models/esen_sm_batched.onnx");
     let default_onnx = Path::new("models/esen_sm.onnx");
     let onnx_path = env_onnx
         .as_deref()
         .map(Path::new)
         .filter(|p| p.is_file())
+        .or_else(|| batched_onnx.is_file().then_some(batched_onnx))
         .or_else(|| default_onnx.is_file().then_some(default_onnx));
     let mut mlip_summary: Option<(f64, f64, usize)> = None;
     let mut mlip_thermo: Option<AdsorptionThermochemistry> = None;
     let mut mlip_neb: Option<MlipNebSummary> = None;
     let mut winner_thermos: Vec<Option<AdsorptionThermochemistry>> = vec![None; winners.len()];
     if let Some(p) = onnx_path {
+        if model_supports_batching(p) && !winners.is_empty() {
+            // 4-wave lock-step batched GPU execution (slabs -> adsorption -> NEB endpoints -> NEB FIRE)
+            let raw_slabs: Vec<Structure> = winners.iter().map(build_candidate_structure).collect();
+            let slab_cfgs: Vec<RelaxationConfig> = winners
+                .iter()
+                .map(|w| {
+                    let is_complex = matches!(
+                        w.material_class.as_str(),
+                        "Perovskite" | "Spinel" | "MAXPhase" | "MXene" | "MoltenMetal"
+                    );
+                    RelaxationConfig {
+                        max_steps: if is_complex { 15 } else { 3 },
+                        fmax_ev_a: if is_complex { 0.15 } else { 0.05 },
+                        ..RelaxationConfig::default()
+                    }
+                })
+                .collect();
+            let slab_refs: Vec<&Structure> = raw_slabs.iter().collect();
+            let relaxed = relax_structures_onnx_batch(p, &slab_refs, "eSen-MD-Direct", &slab_cfgs);
+
+            let mut thermo_indices = Vec::new();
+            let mut thermo_inputs_owned: Vec<(Structure, f64, String)> = Vec::new();
+            let mut neb_indices = Vec::new();
+            let mut neb_raw_endpoints: Vec<Structure> = Vec::new();
+            for (idx, res) in relaxed.into_iter().enumerate() {
+                if let Ok(rel) = res {
+                    if mlip_summary.is_none() {
+                        mlip_summary = Some((rel.final_energy_ev, rel.max_force_ev_a, rel.steps));
+                    }
+                    if idx < 3 {
+                        let mut frozen_rel = rel.structure.clone();
+                        for a in &mut frozen_rel.atoms {
+                            a.fixed = true;
+                        }
+                        let (raw_init, raw_final) = build_ch_dissociation_endpoints(&frozen_rel);
+                        neb_indices.push(idx);
+                        neb_raw_endpoints.push(raw_init);
+                        neb_raw_endpoints.push(raw_final);
+                    }
+                    thermo_indices.push(idx);
+                    thermo_inputs_owned.push((
+                        rel.structure,
+                        rel.final_energy_ev,
+                        winners[idx].material_class.clone(),
+                    ));
+                }
+            }
+            if !thermo_inputs_owned.is_empty() {
+                let thermo_refs: Vec<(&Structure, f64, &str)> = thermo_inputs_owned
+                    .iter()
+                    .map(|(s, e, c)| (s, *e, c.as_str()))
+                    .collect();
+                if let Ok(thermos) = evaluate_adsorption_thermochemistry_onnx_batch(
+                    p,
+                    &thermo_refs,
+                    "eSen-MD-Direct",
+                    1073.15,
+                ) {
+                    for (idx, thermo) in thermo_indices.into_iter().zip(thermos.into_iter()) {
+                        winners[idx].objectives[0] = thermo.e_act_bep_ev;
+                        winners[idx].objectives[1] = thermo.coking_index_ev.clamp(-1.5, 2.0);
+                        winners[idx].objectives[2] = (thermo.de_h_ev.abs() * 0.5).clamp(0.0, 1.5);
+                        if mlip_thermo.is_none() {
+                            mlip_thermo = Some(thermo.clone());
+                        }
+                        winner_thermos[idx] = Some(thermo);
+                    }
+                }
+            }
+            if !neb_raw_endpoints.is_empty() {
+                let end_cfg = RelaxationConfig {
+                    max_steps: 12,
+                    fmax_ev_a: 0.15,
+                    ..RelaxationConfig::default()
+                };
+                let ep_refs: Vec<&Structure> = neb_raw_endpoints.iter().collect();
+                let ep_cfgs = vec![end_cfg; ep_refs.len()];
+                let ep_relaxed =
+                    relax_structures_onnx_batch(p, &ep_refs, "eSen-MD-Direct", &ep_cfgs);
+                let mut pairs = Vec::with_capacity(neb_indices.len());
+                for (j, raw_chunk) in neb_raw_endpoints.chunks_exact(2).enumerate() {
+                    let init_st = ep_relaxed[2 * j]
+                        .as_ref()
+                        .map(|r| r.structure.clone())
+                        .unwrap_or_else(|_| raw_chunk[0].clone());
+                    let final_st = ep_relaxed[2 * j + 1]
+                        .as_ref()
+                        .map(|r| r.structure.clone())
+                        .unwrap_or_else(|_| raw_chunk[1].clone());
+                    pairs.push((init_st, final_st));
+                }
+                let neb_results =
+                    run_mlip_neb_onnx_batch(p, &pairs, 5, 1.0, 120, 0.35, "eSen-MD-Direct");
+                for (idx, res) in neb_indices.into_iter().zip(neb_results.into_iter()) {
+                    if let Ok(neb) = res {
+                        if neb.converged
+                            && neb.forward_barrier_ev > 0.05
+                            && neb.forward_barrier_ev < 4.5
+                        {
+                            winners[idx].objectives[0] = neb.forward_barrier_ev.clamp(0.25, 2.5);
+                        }
+                        if mlip_neb.is_none()
+                            || (neb.converged && !mlip_neb.as_ref().is_some_and(|m| m.converged))
+                        {
+                            mlip_neb = Some(neb);
+                        }
+                    }
+                }
+            }
+        } else {
         use rayon::prelude::*;
         let n_workers = std::env::var("HYDROGEN_PHASE1_WORKERS")
             .ok()
@@ -476,6 +591,7 @@ pub fn run_full_campaign(
             if mlip_summary.is_none() && sm.is_some() {
                 mlip_summary = sm;
             }
+        }
         }
     }
     save_candidates(

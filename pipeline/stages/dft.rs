@@ -42,7 +42,29 @@ pub fn run_dft_stage_with_energies(
         let mut qe_cfg = QEConfig::default();
         let has_magnetic = st.atoms.iter().any(|a| default_magmom(&a.symbol) > 0.0);
         qe_cfg.nspin = if has_magnetic { 2 } else { 1 };
-        match run_pw_x(pw_executable, &work_root.join(cid), st, &qe_cfg) {
+        // Keep reference gas/graphene molecules and clean slabs as fast single-point SCF
+        // (unless QE_RELAX_SLABS=1), and during adsorbate relaxation freeze the substrate
+        // atoms so BFGS relaxes only the C*/H* adsorbate position without reconstruction drift.
+        let mut owned_st: Option<Structure> = None;
+        if cid.starts_with("ref_") {
+            qe_cfg.calculation = "scf".to_owned();
+        } else if cid.contains("__") && qe_cfg.calculation != "scf" {
+            let mut frozen = st.clone();
+            let n = frozen.atoms.len();
+            if n > 1 {
+                for a in &mut frozen.atoms[..n - 1] {
+                    a.fixed = true;
+                }
+                frozen.atoms[n - 1].fixed = false;
+            }
+            owned_st = Some(frozen);
+        } else if qe_cfg.calculation != "scf"
+            && !std::env::var("QE_RELAX_SLABS").is_ok_and(|v| v == "1")
+        {
+            qe_cfg.calculation = "scf".to_owned();
+        }
+        let target_st = owned_st.as_ref().unwrap_or(st);
+        match run_pw_x(pw_executable, &work_root.join(cid), target_st, &qe_cfg) {
             Ok(res) if res.converged && res.job_done => (true, res.total_energy_ev.map(|e| (cid.to_owned(), e))),
             Ok(_) => (false, None),
             Err(err) => {

@@ -355,6 +355,9 @@ struct RemoteTarget {
     dft_workers: Option<usize>,
     rayon_threads: Option<usize>,
     ort_streams: Option<usize>,
+    batch_size: Option<usize>,
+    qe_relax: bool,
+    skip_models: bool,
     nice_level: Option<i32>,
 }
 
@@ -397,6 +400,12 @@ impl RemoteTarget {
         }
         if let Some(n) = self.ort_streams {
             s.push_str(&format!("export HYDROGEN_ORT_STREAMS=\"{n}\"\n"));
+        }
+        if let Some(n) = self.batch_size {
+            s.push_str(&format!("export HYDROGEN_ESEN_BATCH_SIZE=\"{n}\"\n"));
+        }
+        if self.qe_relax {
+            s.push_str("export QE_CALCULATION=\"relax\"\nexport QE_NSTEP=\"15\"\nexport QE_FORC_CONV_THR=\"2.0e-3\"\n");
         }
         if let Some(n) = self.nice_level {
             s.push_str(&format!("export RUN_PREFIX=\"nice -n {n}\"\n"));
@@ -521,7 +530,7 @@ done
 export PATH="$DEPS_DIR/envs/qe-env/bin:$PATH"
 export QE_PW_EXECUTABLE="$DEPS_DIR/envs/qe-env/bin/pw.x"
 export QE_PSEUDO_DIR="$DEPS_DIR/qe_pseudos"
-export QE_CALCULATION="scf"
+export QE_CALCULATION="${QE_CALCULATION:-scf}"
 export QE_ECUTWFC="30.0"
 export QE_KPOINTS="1 1 1"
 export QE_NSPIN="1"
@@ -529,7 +538,7 @@ export QE_CONV_THR="1.0e-3"
 export QE_MIXING_BETA="0.5"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}""#;
 
-fn package_repo_tarball(repo_root: &Path) -> Result<Vec<u8>, String> {
+fn package_repo_tarball(repo_root: &Path, skip_models: bool) -> Result<Vec<u8>, String> {
     let files_out = Command::new("git")
         .args(["ls-files", "--cached", "--others", "--exclude-standard"])
         .current_dir(repo_root)
@@ -541,7 +550,11 @@ fn package_repo_tarball(repo_root: &Path) -> Result<Vec<u8>, String> {
     let files: Vec<&str> = std::str::from_utf8(&files_out.stdout)
         .unwrap_or_default()
         .lines()
-        .filter(|l| !l.is_empty() && repo_root.join(l).exists())
+        .filter(|l| {
+            !l.is_empty()
+                && repo_root.join(l).exists()
+                && !(skip_models && l.starts_with("models/") && l.ends_with(".onnx"))
+        })
         .collect();
     let mut tar_child = Command::new("tar")
         .args(["-czf", "-", "--no-xattrs", "-T", "-"])
@@ -595,9 +608,10 @@ fn run_remote_ci_and_campaign(
     features: &[&str],
     production_14m: bool,
     production_wide: bool,
+    production_140m: bool,
 ) -> Result<i32, String> {
     println!("[remote-ci] Streaming hydrogen-rs snapshot to {}...", target.user_host);
-    let tar_bytes = package_repo_tarball(repo_root)?;
+    let tar_bytes = package_repo_tarball(repo_root, target.skip_models)?;
 
     let feature_flag = if features.is_empty() {
         String::new()
@@ -653,7 +667,9 @@ echo "[remote] nvq++=$(command -v nvq++ || echo missing) CUDAQ_INCLUDE_DIR=${CUD
             r#"
 mkdir -p "$DEPS_DIR/esen_models"
 printf '%b' '{onnx_hex}' > "$DEPS_DIR/esen_models/esen_sm.onnx"
-if [ -s "$WORK_DIR/hydrogen-rs/models/esen_sm.onnx" ]; then
+if [ -s "$WORK_DIR/hydrogen-rs/models/esen_sm_batched.onnx" ]; then
+  export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm_batched.onnx"
+elif [ -s "$WORK_DIR/hydrogen-rs/models/esen_sm.onnx" ]; then
   export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
 else
   export HYDROGEN_ESEN_ONNX="$DEPS_DIR/esen_models/esen_sm.onnx"
@@ -665,7 +681,14 @@ fi
     bootstrap.push('\n');
     bootstrap.push_str(REMOTE_SETUP_QE_AND_UPFS);
 
-    let (dft_max, dft_fast_ci, dft_ads, campaign_args) = if production_wide {
+    let (dft_max, dft_fast_ci, dft_ads, campaign_args) = if production_140m {
+        (
+            "3",
+            "0",
+            "1",
+            "--campaign full_14class --results-dir \"$WORK_DIR/hydrogen-rs/results\" --samples-per-class 10000000 --top-k 112",
+        )
+    } else if production_wide {
         (
             "3",
             "0",
@@ -696,7 +719,7 @@ fi
 {bootstrap}
 nvidia-smi -i "$GPU_SEL" --query-gpu=index,name,memory.free,memory.total --format=csv,noheader || true
 echo "[remote] Running cargo test --all-targets {feature_flag}..."
-$RUN_PREFIX cargo test --all-targets {feature_flag}
+env -u QE_NSPIN -u QE_CALCULATION -u QE_ECUTWFC -u QE_KPOINTS -u QE_CONV_THR -u QE_MIXING_BETA -u QE_NSTEP -u QE_FORC_CONV_THR HYDROGEN_DFT_MAX_STRUCTURES=0 $RUN_PREFIX cargo test --all-targets {feature_flag}
 echo "[remote] Building release binary {feature_flag}..."
 $RUN_PREFIX cargo build --release {feature_flag}
 export HYDROGEN_DFT_MAX_STRUCTURES="{dft_max}"
@@ -853,7 +876,7 @@ fn run_remote_gpu_dry_run(
     repo_root: &Path,
 ) -> Result<i32, String> {
     println!("[gpu-dry-run] Streaming hydrogen-rs snapshot to {}...", target.user_host);
-    let tar_bytes = package_repo_tarball(repo_root)?;
+    let tar_bytes = package_repo_tarball(repo_root, target.skip_models)?;
     let preamble = target.shell_preamble();
     let remote_script = format!(
         r#"set -euo pipefail
@@ -868,7 +891,11 @@ echo "=== BUILDING RELEASE (--features mlip-ort-cuda) ==="
 $RUN_PREFIX cargo build --release --features mlip-ort-cuda --bin hydrogen
 echo "=== TESTING MLIP-ORT-CUDA UNIT TEST ==="
 $RUN_PREFIX cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
-export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
+if [ -s "$WORK_DIR/hydrogen-rs/models/esen_sm_batched.onnx" ]; then
+  export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm_batched.onnx"
+else
+  export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
+fi
 export HYDROGEN_DFT_MAX_STRUCTURES="0"
 echo "=== PROFILING GPU PHASE 1 (100 samples/class, top_k=14) ==="
 nvidia-smi -i "$GPU_SEL" --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw --format=csv -l 1 > /tmp/gpu_util_$$.log &
@@ -899,7 +926,7 @@ fn run_remote_gpu_benchmark(
     repo_root: &Path,
 ) -> Result<i32, String> {
     println!("[gpu-bench] Streaming hydrogen-rs snapshot to {}...", target.user_host);
-    let tar_bytes = package_repo_tarball(repo_root)?;
+    let tar_bytes = package_repo_tarball(repo_root, target.skip_models)?;
     let preamble = target.shell_preamble();
     let remote_script = format!(
         r#"set -euo pipefail
@@ -917,7 +944,11 @@ echo "=== 1. PURE RUST KERNEL BENCHMARK (HOST CPU) ==="
 $RUN_PREFIX ./target/release/examples/bench_parity
 echo "=== 2. eSEN CUDA UNIT TEST VERIFICATION ==="
 $RUN_PREFIX cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
-export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
+if [ -s "$WORK_DIR/hydrogen-rs/models/esen_sm_batched.onnx" ]; then
+  export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm_batched.onnx"
+else
+  export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
+fi
 export HYDROGEN_DFT_MAX_STRUCTURES="0"
 
 run_stream_bench() {{
@@ -1009,6 +1040,7 @@ fn main() {
     let mut include_mlip = false;
     let mut production_14m = false;
     let mut production_wide = false;
+    let mut production_140m = false;
     let mut gpu_dry_run = false;
     let mut gpu_bench = false;
     let mut gpu_type: Option<String> = None;
@@ -1019,6 +1051,9 @@ fn main() {
     let mut dft_workers: Option<usize> = None;
     let mut rayon_threads: Option<usize> = None;
     let mut ort_streams: Option<usize> = None;
+    let mut batch_size: Option<usize> = None;
+    let mut qe_relax = false;
+    let mut skip_models = false;
     let mut nice_level: Option<i32> = None;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
     let mut ssh_key = default_ssh_key();
@@ -1032,6 +1067,9 @@ fn main() {
             "--include-mlip" => include_mlip = true,
             "--production-14m" => production_14m = true,
             "--production-wide" => production_wide = true,
+            "--production-140m" => production_140m = true,
+            "--qe-relax" => qe_relax = true,
+            "--skip-models" => skip_models = true,
             "--gpu-dry-run" => gpu_dry_run = true,
             "--gpu-bench" => gpu_bench = true,
             "--h200-bench" => {
@@ -1076,6 +1114,11 @@ fn main() {
             "--ort-streams" => {
                 if let Some(v) = args.next().and_then(|s| s.parse::<usize>().ok()) {
                     ort_streams = Some(v);
+                }
+            }
+            "--batch-size" => {
+                if let Some(v) = args.next().and_then(|s| s.parse::<usize>().ok()) {
+                    batch_size = Some(v);
                 }
             }
             "--nice" => {
@@ -1151,6 +1194,9 @@ fn main() {
                     dft_workers,
                     rayon_threads,
                     ort_streams,
+                    batch_size,
+                    qe_relax,
+                    skip_models,
                     nice_level,
                 },
                 None,
@@ -1191,6 +1237,9 @@ fn main() {
                     dft_workers,
                     rayon_threads,
                     ort_streams,
+                    batch_size,
+                    qe_relax,
+                    skip_models,
                     nice_level,
                 },
                 Some((api_key, pod_id)),
@@ -1209,10 +1258,13 @@ fn main() {
             &features,
             production_14m,
             production_wide,
+            production_140m,
         )
     };
-    if matches!(result, Ok(0)) && (production_14m || production_wide) {
-        let local_name = if production_wide {
+    if matches!(result, Ok(0)) && (production_14m || production_wide || production_140m) {
+        let local_name = if production_140m {
+            "results_pod_140m"
+        } else if production_wide {
             "results_pod_wide"
         } else {
             "results_pod_14m"

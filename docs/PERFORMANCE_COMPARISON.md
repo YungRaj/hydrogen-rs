@@ -84,7 +84,35 @@ flowchart LR
 
 ---
 
-## 5. Reproducibility
+## 5. GPU Acceleration: H200 SXM, RTX 5090, and Batched `eSEN` ONNX
+
+To break the `batch_size = 1` kernel-launch bottleneck on modern GPUs, `hydrogen-rs` supports both multi-stream ONNX Runtime CUDA execution (`models/esen_sm.onnx`, ORT `1.32.0` with native `sm_120` Blackwell SASS) and **4-wave lock-step disjoint-graph batching** (`models/esen_sm_batched.onnx`, precomputed pure-Rust 3D PBC neighbor lists + `onnxscript.optimizer.optimize` folding `9,735 → 2,839` nodes, `ScatterND` `174 → 61`, `SequenceAt` `353 → 4`).
+
+### A. `14M` Strided, `top_k = 56`, `120`-Step NEB (Phase 1 GPU)
+
+| Hardware & Mode | Phase 1 Wall Time | Speedup vs A4000 | GPU Util (avg / p95 / max) | Mem BW (avg / max) | Peak VRAM | Power (avg / max) |
+| :--- | ---: | ---: | :---: | :---: | ---: | :---: |
+| `RTX A4000` (unbatched, `3` streams) | `501.6 s` | `1.00×` | — | — | — | — |
+| `NVIDIA H200 SXM` (unbatched, `16` streams) | `141.44 s` | `3.55×` | `71.2% / 89% / 100%` | `2.7% / 4%` | `35.3 GiB` | `146.2 W / 155.2 W` |
+| `NVIDIA H200 SXM` (unbatched, `24` streams E2E) | `138.07 s` | `3.63×` | — | — | — | — |
+| `RTX 5090` (unbatched, `6` streams) | `161.94 s` | `3.10×` | `60.3% / 81% / 100%` | `7.3% / 12%` | `20.4 GiB` | `147.2 W / 171.5 W` |
+| `RTX 5090` (**batched opt**, `B = 12`) | `40.25 s` | `12.46×` | `92.8% / 98% / 100%` | `26.2% / 61%` | `24.1 GiB` | `252.1 W / 287.4 W` |
+| `RTX 5090` (**batched opt**, `B = 24`) | `39.87 s` | `12.58×` | `91.7% / 100% / 100%` | `23.5% / 57%` | `29.3 GiB` | `263.0 W / 300.2 W` |
+| **`RTX 5090` (batched opt, `B = 40`)** | **`35.90 s`** | **`13.97×`** | **`91.5% / 100% / 100%`** | **`23.6% / 60%`** | **`24.7 GiB`** | **`258.7 W / 318.3 W`** |
+
+### B. `140M` Strided, `top_k = 112` Scale-Up & Parallel `QE pw.x` DFT
+
+| Workload & Host | Phase 1 (`eSEN`) | Phase 3 (`11` `QE pw.x` jobs) | Total 6-Phase |
+| :--- | ---: | ---: | ---: |
+| `14M / top_k = 56` — `RTX A4000` (serial DFT SCF) | `501.6 s` | `850.2 s` | `1,352.6 s` (`22.5 min`) |
+| `14M / top_k = 56` — `H200 SXM` + `2× EPYC 9554` (parallel DFT SCF) | `138.07 s` | `156.48 s` | `297.23 s` (`4.95 min`) |
+| `14M / top_k = 56` — `RTX 5090` + `TR 7980X` (unbatched, 8 DFT workers, SCF) | `165.02 s` | `106.79 s` | `272.98 s` (`4.55 min`) |
+| `140M / top_k = 112` — `H200 SXM` (unbatched, `24` streams, no DFT) | `399.45 s` | — | — |
+| **`140M / top_k = 112` — `RTX 5090` + `TR 7980X` (batched `B = 40`, live Cantera, 8 DFT workers, BFGS `relax` `nstep = 15`)** | **`130.29 s`** (`3.07×` vs H200) | **`376.43 s`** (`3/3` conv.) | **`507.00 s` (`8.45 min`)** |
+
+---
+
+## 6. Reproducibility
 
 Run locally:
 ```bash
