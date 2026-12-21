@@ -241,7 +241,14 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "&ELECTRONS");
     let _ = writeln!(out, "  electron_maxstep = 200,");
     let _ = writeln!(out, "  conv_thr = {:.1e},", cfg.conv_thr);
-    let _ = writeln!(out, "  mixing_mode = 'local-TF',");
+    let mixing_mode = std::env::var("QE_MIXING_MODE").unwrap_or_else(|_| {
+        if cfg.nspin == 2 {
+            "plain".to_owned()
+        } else {
+            "local-TF".to_owned()
+        }
+    });
+    let _ = writeln!(out, "  mixing_mode = '{mixing_mode}',");
     let _ = writeln!(out, "  mixing_beta = {:.2},", cfg.mixing_beta);
     let _ = writeln!(out, "/");
     if cfg.calculation != "scf" {

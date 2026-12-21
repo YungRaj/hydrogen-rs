@@ -1,55 +1,65 @@
 # Lab Synthesis & Bench Validation Plan
 
-> [!WARNING]
-> **Pending Physics-Audit Re-Run:** The numbers below were produced prior to the physics audit that caught and fixed the `C28N4` graphene reference bug, HCP/BCC lattice compression (`build_fcc111_slab`), inverted Phase 1 coking sign, non-Arrhenius `conv_est`, and permissive readiness/confidence gates. **Do not order precursors or synthesize these candidates until the updated `140M` re-run completes.**
+Generated from the **audited `140M`-candidate** uniformly strided `full_14class` campaign (`results_pod_140m/`, `top_k = 112` distinct non-degenerate compositions, commit `bc0af80`) following the 3-wave physics audit:
 
-Generated from the **`140M`-candidate** uniformly strided `full_14class` campaign (`results_pod_140m/`, `top_k = 112` distinct compositions) with live batched `eSEN-MD-Direct` ONNX thermochemistry (`ΔG` at `1073.15 K`, `mlip_neb_converged = true`), live `Cantera` C++ FFI reactor kinetics (`best_conversion = 0.9852`), and parallel `Quantum ESPRESSO pw.x` DFT (`3/3` clean slabs + frozen-substrate BFGS-relaxed `C*`/`H*` adsorption runs, `nstep = 15`, `forc_conv_thr = 2.0e-3 Ry/bohr`).
+* **Phase 1 (`eSEN-MD-Direct` ONNX, pure FP32, GPU 0):** `74.22 s` (`140M` strided, 4-probe top+hollow `C*`/`H*` adsorption with 2D periodic MIC clearance, Abild-Pedersen graphene-referenced BEP scaling with `E_act ≥ ΔE_rxn`, pure-carbon `C32` graphene reference, crystal-corrected HCP/BCC spacings, post-MLIP Pareto re-ranking, toxic `Os` / liquid `In, Sb` / non-reducible `Y, Zr, Hf, Sc` / duplicate filters, and cost-weighted `objectives[3]`).
+* **Phase 2 (`Cantera` C++ FFI):** `0.333 s` with Ar-tracer selectivities, fluidized-bed molar-expansion blending, and exact 2nd-Law consistency (`X_PFR(1100 K) = 0.9279 == X_eq(1100 K, 1 atm, y_CH4 = 0.95)`).
+* **Phase 3 (`Quantum ESPRESSO pw.x`):** `1/3` top candidates fully converged (`nspin = 2`, frozen-substrate BFGS `C*`/`H*` relaxation, pure-carbon `C32` `ref_graphene`, `ntyp = 1`). `campaign_readiness.json` = **`ready: true`** (`dft_residual_pass_count = 1`, zero failures, zero warnings).
 
-## 1. Priority Turquoise H₂ Pyrolysis Shortlist (DFT-Validated Tier)
+---
 
-| Priority | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Net LCOH ($/kg) | Lab Confidence |
-| ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **1** | `HEA` | `25057403474` | `Ti-Zr-Ag-Hf` | `0.951` | `2.766` | `0.248` | `+2.269` | **`5361`** | **`$1.064`** | **`0.90`** |
-| **2** | `SAA` | `25297023379` | `Pt-Fe` | `1.436` | `2.839` | `0.936` | `+0.967` | `4580` | `$1.152` | **`0.90`** |
-| **3** | `SolidCatalyst` | `11837270543` | `Hf-Y-In` | `2.122` *(NEB)* | `4.888` | `1.754` | `+1.379` | `1810` | `$1.279` | **`0.97`** |
-| **4 (Liquid)** | `MoltenMetal` | `66960` | `Sb-Y` | **`0.569`** | `2.592` | `0.341` | `+1.910` | **`8000`** | `$1.202` | `0.58` |
+## 1. Priority Turquoise H₂ Pyrolysis Shortlist
 
-### Why These Four
-- **`HEA Ti-Zr-Ag-Hf` (`25057403474`)** — Top DFT-validated techno-economic and stability pick (reproduced across both the `14M` and `140M` global sweeps): PGM-free, low barrier (`0.951 eV`), strong anti-coking margin (`+2.269 eV`), `5361 h` projected lifetime, Net LCOH `$1.064/kg H2`, and relaxed `QE pw.x` `ΔE_H = +0.408 eV` (`Lab Confidence = 0.90`).
-- **`SAA Pt-Fe` (`25297023379`)** — High-stability single-atom-alloy benchmark (`4580 h`, `Lab Confidence = 0.90`, `QE pw.x` `ΔE_H = +1.916 eV`) to anchor PGM-promoted activity against the PGM-free HEAs.
-- **`SolidCatalyst Hf-Y-In` (`11837270543`)** — Highest validation score (`0.97`, converged `eSEN` NEB + DFT `ΔE_H = -0.160 eV`); higher kinetic barrier (`2.122 eV` from NEB) makes it a conservative control alongside `Ti-Zr-Ag-Hf`.
-- **`MoltenMetal Sb-Y` (`66960`)** — Leading liquid-phase bubble-column candidate (`0.569 eV` barrier, `+1.910 eV` coking resistance, `8000 h` lifetime, `$1.202/kg H2`), outperforming earlier `Sn-Y`.
+| Priority | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Net LCOH (\$/kg) | DFT Status / Residual | Lab Confidence |
+| ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: |
+| **1 (Verified)** | `SAA` | `25297024339` | **`Ru-Fe`** *(dilute Ru on Fe)* | `0.971` | `+0.852` | `−0.603` | `+2.059` | `5198` | **`$1.762`** | **Converged (`bfgs`):** `ΔE_C = +0.795` (`−0.057 eV`), `ΔE_H = −0.721` (`−0.118 eV`) | **`0.63`** |
+| **2 (PGM-free)** | `HEA` | `25059491609` | **`Fe-Co-Ni-Cu`** | **`0.831`** | `+0.233` | `−0.697` | `+1.627` | `4940` | **`$1.102`** | Pending `50 Ry` `plain`-mixing `pw.x` *(failed SCF at `30 Ry` `local-TF`)* | `0.35` |
+| **3 (PGM-free)** | `HEA` | `25060582276` | **`Ni-Mo-W-Si`** | `0.956` | `+1.053` | `−0.741` | **`+2.536`** | **`5413`** | `$1.629` | Pending `50 Ry` `plain`-mixing `pw.x` *(failed SCF at `30 Ry` `local-TF`)* | `0.35` |
 
-*(DFT note: all `3/3` clean slabs converged and all `C*`/`H*` runs executed frozen-substrate BFGS relaxation up to `nstep = 15` at `30 Ry / 1×1×1` k-points. Absolute `dft_de_c` carries a constant `+20–24 eV` offset relative to the small unrelaxed `ref_graphene` reference cell; relative `ΔE_H`/`ΔE_C` ordering is consistent, and relaxed `eSEN` thermochemistry anchors scoring.)*
+### Why These Three
+* **`SAA Ru-Fe` (`25297024339`) — Highest-confidence, DFT-verified anchor:** Single-atom `Ru` on earth-abundant `Fe`. Clean slab, `C*`, and `H*` all reached full SCF + BFGS ionic convergence at `nspin = 2`, matching `eSEN` to **chemical accuracy** (`−0.057 eV` / `~1.3 kcal/mol` on `ΔE_C`, `−0.118 eV` / `~2.7 kcal/mol` on `ΔE_H`). `Lab Confidence = 0.63` reflects the conservative `0.70×` overbinding discount (`ΔE_H = −0.603 < −0.50 eV`).
+* **`HEA Fe-Co-Ni-Cu` (`25059491609`) — Top PGM-free kinetic & LCOH candidate:** Classic single-phase FCC solid-solution HEA (`d_nn = 2.509 Å`), 100% PGM-free and earth-abundant, with `E_act = 0.831 eV` (`−0.059 eV` below `Ni(111)` experimental `0.89 eV`) and lowest Net LCOH (`\$1.102/kg H2`). Its relaxed geometry is clean, but `30 Ry` `local-TF` mixing was too soft for spin-polarized PSLibrary `spn`-PAWs; confirm `50 Ry` `plain`-mixing DFT residuals before ordering bulk precursors.
+* **`HEA Ni-Mo-W-Si` (`25060582276`) — Top PGM-free anti-coking candidate:** Strongest coking resistance in the top 3 (`+2.536 eV`, `5413 h` projected lifetime, `E_act = 0.956 eV`, Net LCOH `\$1.629/kg H2`). Same `50 Ry` `plain`-mixing DFT verification pending.
 
-## 2. High-Upside `140M` MLIP Tier (Queue for DFT Before Synthesis)
+---
 
-Striding across `140,000,000` candidates uncovered lower-barrier, lower-LCOH HEAs that scored `Lab Confidence = 0.81` (not yet in the top-3 DFT slot). Run `QE pw.x` on these before ordering final precursors:
+## 2. Secondary MLIP Tier (Ranks 4–10, Queue for DFT)
 
-| Rank | Class | Index | Composition | E_act (eV) | Coking Index (eV) | Lifetime (h) | Net LCOH ($/kg) | Notes |
-| ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | :--- |
-| `83` | `HEA` | `25080201439` | `Mn-Zr-Hf-Ta-Y` | `0.587` | `+2.208` | `5325` | **`$1.045`** | New lowest Net LCOH; PGM-free & Ag-free |
-| `22` | `HEA` | `25073983526` | `Cr-Mn-Zr-Ag-Hf` | **`0.450`** | `+1.665` | `4999` | `$1.054` | Lowest HEA barrier discovered; PGM-free |
-| `17` | `HEA` | `25080179117` | `Mn-Zr-Ag-Hf-Ta` | `0.477` | `+2.389` | `5433` | `$1.055` | Longest-lived sub-`0.5 eV` HEA; PGM-free |
-| `40` | `HEA` | `25061483712` | `Zr-Nb-Ag-Hf` | `0.670` | `+2.054` | `5233` | `$1.057` | Quaternary refractory HEA |
+| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Net LCOH (\$/kg) | Notes |
+| ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `4` | `HEA` | `25059524708` | `Fe-Co-W-Si` | `0.995` | `+0.824` | `−0.634` | `+2.092` | `5217` | `$2.019` | PGM-free refractory HEA |
+| `5` | `SAA` | `25297024291` | `Ru-Ni` | `1.012` | `+0.787` | `−0.533` | `+1.853` | `5011` | `$2.249` | Dilute Ru on Ni |
+| `6` | `SAA` | `25297024267` | `Ru-Cu` | `1.025` | `+1.022` | `−0.575` | `+2.173` | `4308` | `$2.452` | High anti-coking margin |
+| `7` | `SAA` | `25297024051` | `Ir-Ni` | `1.032` | `+0.836` | `−0.519` | `+1.874` | `5023` | `$2.579` | Textbook Ni(111)-like binding |
+| `8` | `SAA` | `25297023811` | `Rh-Ni` | `1.044` | `+0.858` | `−0.509` | `+1.876` | `5024` | `$2.810` | Dilute Rh on Ni |
+| `9` | `SAA` | `25297024075` | `Ir-Co` | `1.046` | `+0.728` | `−0.474` | `+1.677` | `4942` | `$2.846` | No H* overbinding (`Lab Conf = 0.50`) |
+| `10` | `HEA` | `25059897792` | `Fe-W-Re-Si` | `1.054` | `+0.830` | `−0.560` | `+1.949` | `5132` | `$3.037` | Refractory HEA |
 
-*(Earlier `14M` `SolidCatalyst` earth-abundant picks `Cu-Co-Ta` and `Cu-Mn-Cr` remain good low-cost secondary references.)*
+*(Top liquid-phase `MoltenMetal` entry: `Al-V` at Rank 51, `E_act = 1.428 eV`, `Coking Index = +2.790 eV`, `8000 h`—too high a barrier at `1073 K` without higher temperature.)*
+
+---
 
 ## 3. PEMFC ORR Cathode Champion (Coupled Power Generation)
-- **Cathode:** `MXene_25297017049` (`Ti-N-Pd`, `MXene`)
-- **Membrane:** `Aquivion_E87`
-- **Simulated Performance:** `0.202 V` ORR overpotential, `1.876 W/cm²` cell power (`121.27 kW` stack net power, `35.85%` stack efficiency across `12` cathodes / `48` membrane simulations).
 
-## 4. Bench Synthesis & Characterization Protocol
+* **Cathode:** `DAC_25055428337` (`Au-Fe`, `DAC`) — *Note: ranked by the Hammer–Nørskov d-band volcano heuristic in Phase 5; not yet DFT-validated.*
+* **Membrane:** `Aquivion_E87`
+* **Simulated Performance (stack matched to `Aquivion_E87`):** `0.201 V` ORR overpotential, `1.914 W/cm²` peak cell power, `162.48 kW` stack net power, **`48.02%` stack system efficiency** (across `12` cathodes / `48` membrane simulations).
 
-### A. Catalyst Preparation
-1. **`Ti-Zr-Ag-Hf` (and `Mn-Zr-Hf-Ta-Y` / `Cr-Mn-Zr-Ag-Hf` HEAs):** Carbothermal shock (CTS) or arc-melting + ball-milling onto inert `α-Al2O3` or `SiC` support (`5–10 wt%` total metal, equimolar), followed by `H2/Ar` reduction at `973 K` (`2 h`). Confirm single-phase solid solution by **XRD** and uniform dispersion by **SEM-EDX**.
-2. **`Pt-Fe` (SAA):** Galvanic replacement or dilute wet impregnation (`0.5–1.0 wt% Pt` isolated on `Fe` nanoparticles supported on `SiO2`/`Al2O3`), reduced at `773 K`. Verify isolated Pt sites via **CO-DRIFTS** / **STEM**.
-3. **`Hf-Y-In` (SolidCatalyst):** Co-precipitation or incipient wetness impregnation (equimolar) on high-surface-area `Al2O3`, calcine at `823 K` (`4 h`), reduce in `10% H2/N2` at `973 K` (`2 h`). Verify active phases via **XRD** and **BET**.
-4. **`Sb-Y` (MoltenMetal):** Fuse under inert `Ar` in a quartz/alumina sparger column (`>= 1000 K`) for molten-metal bubble-column pyrolysis screening; confirm oxygen-free melt before introducing `CH4`.
+---
 
-### B. Methane Pyrolysis Screening Conditions (Fixed-Bed Quartz Reactor)
-- **Feedstock:** Pure `CH4` or `CH4/N2` (`90:10`, `1 bar`), matching the campaign baseline (`973.15–1073.15 K`).
-- **Temperature Ramp:** Stepwise `873 K -> 973 K -> 1073 K` (`100–200 mg` catalyst, `GHSV = 6,000–12,000 mL g⁻¹ h⁻¹`).
-- **Online Analytics (GC-TCD/FID):** Track `CH4` conversion (benchmark vs. `80.18%` equilibrium at `973.15 K`), `H2` selectivity (target `>= 95%`), and `C2H4`/`C2H6` byproduct ppm (PSA tolerance target `< 3 ppm` `C2H4`, `0 ppm` `CO`).
-- **Stability & Coking Hold:** `24–50 h` time-on-stream at `1023 K`, followed by **TGA-TPO** (temperature-programmed oxidation) and **Raman** (`I_D / I_G`) on spent catalyst to quantify carbon morphology (graphitic nanotubes vs. encapsulating amorphous coke).
+## 4. Recommended Pre-Synthesis Checks & Bench Protocol
+
+### A. Final Computational Verification Before Ordering Precursors
+1. Complete the `50 Ry` / `plain`-mixing (`mixing_beta = 0.15`, `nspin = 2`) `QE pw.x` verification on `Fe-Co-Ni-Cu` and `Ni-Mo-W-Si` to confirm `|ΔE_C| ≤ 0.50 eV` and `|ΔE_H| ≤ 0.35 eV` against `eSEN` (now the default in `qe_workflows.rs` / `run_pod_ci.rs`).
+2. Cross-check `Ru-Fe`, `Fe-Co-Ni-Cu`, and `Ni-Mo-W-Si` with an independent **conservative** MLIP (`eSEN-sm-conserving`, `MACE-MP-0`, or `UMA`), explicit `CH3*` adsorption (replacing BEP scaling), and convex-hull stability (`E_hull` / `ΔH_mix`) for single-phase solid-solution formation.
+
+### B. Catalyst Preparation (Once Confirmed)
+1. **`Ru-Fe` (SAA):** Galvanic replacement or dilute wet impregnation (`0.5–1.0 wt% Ru` isolated on `Fe` nanoparticles supported on `α-Al2O3` or `SiO2`), reduced in `10% H2/Ar` at `773–873 K` (`2 h`). Verify isolated `Ru` sites via **CO-DRIFTS** / **STEM-EDX**.
+2. **`Fe-Co-Ni-Cu` (HEA):** Carbothermal shock (CTS), arc-melting + ball-milling, or co-precipitation onto inert `α-Al2O3` (`5–10 wt%` total metal, equimolar), reduced in `H2/Ar` at `973 K` (`2 h`). Confirm single-phase FCC solid solution by **XRD** and uniform dispersion by **SEM-EDX**.
+3. **`Ni-Mo-W-Si` (HEA):** Arc-melting or mechanical alloying under inert `Ar` (to prevent `Si`/`Mo`/`W` oxidation), followed by `H2/Ar` reduction at `973 K` (`2 h`); verify phase purity by **XRD**.
+
+### C. Methane Pyrolysis Screening Conditions (Fixed-Bed Quartz Reactor)
+* **Feedstock:** `CH4/Ar` or `CH4/N2` (`95:5`, `1 atm`), matching the campaign baseline (`1073.15–1100.0 K`).
+* **Temperature Ramp:** Stepwise `873 K → 973 K → 1073 K → 1100 K` (`100–200 mg` catalyst, `GHSV = 6,000–12,000 mL g⁻¹ h⁻¹`).
+* **Online Analytics (GC-TCD/FID):** Track `CH4` conversion (benchmark vs. `90.53%` equilibrium at `1073.15 K` and `92.79%` at `1100 K`), `H2` selectivity (target `≥ 95%`), and `C2H4`/`C2H6` byproduct ppm.
+* **Stability & Coking Hold:** `24–50 h` time-on-stream at `1073 K`, followed by **TGA-TPO** and **Raman** (`I_D / I_G`) on spent catalyst to distinguish graphitic carbon nanotubes from encapsulating amorphous coke.

@@ -531,10 +531,10 @@ export PATH="$DEPS_DIR/envs/qe-env/bin:$PATH"
 export QE_PW_EXECUTABLE="$DEPS_DIR/envs/qe-env/bin/pw.x"
 export QE_PSEUDO_DIR="$DEPS_DIR/qe_pseudos"
 export QE_CALCULATION="${QE_CALCULATION:-scf}"
-export QE_ECUTWFC="${QE_ECUTWFC:-30.0}"
+export QE_ECUTWFC="${QE_ECUTWFC:-45.0}"
 export QE_KPOINTS="${QE_KPOINTS:-1 1 1}"
-export QE_CONV_THR="${QE_CONV_THR:-1.0e-4}"
-export QE_MIXING_BETA="${QE_MIXING_BETA:-0.20}"
+export QE_CONV_THR="${QE_CONV_THR:-1.0e-5}"
+export QE_MIXING_BETA="${QE_MIXING_BETA:-0.15}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}""#;
 
 fn package_repo_tarball(repo_root: &Path, skip_models: bool) -> Result<Vec<u8>, String> {
