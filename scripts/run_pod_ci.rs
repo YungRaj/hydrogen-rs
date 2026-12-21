@@ -342,35 +342,144 @@ fn mini_mlip_onnx_hex() -> String {
     model.iter().map(|b| format!("\\x{b:02x}")).collect()
 }
 
-const REMOTE_SETUP_WORKSPACE_AND_RUST: &str = r#"mkdir -p /workspace/hydrogen-rs
-tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-rs
-cd /workspace/hydrogen-rs
+struct RemoteTarget {
+    user_host: String,
+    port: u16,
+    ssh_key: String,
+    strict_host_key: bool,
+    work_dir: String,
+    deps_dir: String,
+    bin_dir: String,
+    allow_apt: bool,
+    cuda_visible_devices: Option<String>,
+    dft_workers: Option<usize>,
+    rayon_threads: Option<usize>,
+    ort_streams: Option<usize>,
+    nice_level: Option<i32>,
+}
+
+impl RemoteTarget {
+    fn ssh_opts(&self, port_flag: &str) -> Vec<String> {
+        let mut args = Vec::new();
+        if self.strict_host_key {
+            args.extend(["-o".to_owned(), "StrictHostKeyChecking=accept-new".to_owned()]);
+            args.extend(["-o".to_owned(), "BatchMode=yes".to_owned()]);
+        } else {
+            args.extend(["-o".to_owned(), "StrictHostKeyChecking=no".to_owned()]);
+            args.extend(["-o".to_owned(), "UserKnownHostsFile=/dev/null".to_owned()]);
+        }
+        args.extend(["-o".to_owned(), "LogLevel=ERROR".to_owned()]);
+        args.extend([port_flag.to_owned(), self.port.to_string()]);
+        args.extend(["-i".to_owned(), self.ssh_key.clone()]);
+        args
+    }
+
+    fn shell_preamble(&self) -> String {
+        let mut s = format!(
+            "export WORK_DIR=\"{}\"\nexport DEPS_DIR=\"{}\"\nexport BIN_DIR=\"{}\"\nexport ALLOW_APT=\"{}\"\nexport CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"\nexport PATH=\"$HOME/.cargo/bin:$BIN_DIR:$PATH\"\n",
+            self.work_dir,
+            self.deps_dir,
+            self.bin_dir,
+            if self.allow_apt { "1" } else { "0" },
+        );
+        if let Some(ref devs) = self.cuda_visible_devices {
+            s.push_str(&format!("export CUDA_VISIBLE_DEVICES=\"{devs}\"\n"));
+            let first = devs.split(',').map(str::trim).find(|t| !t.is_empty()).unwrap_or("0");
+            s.push_str(&format!("export GPU_SEL=\"{first}\"\n"));
+        } else {
+            s.push_str("export GPU_SEL=\"0\"\n");
+        }
+        if let Some(n) = self.dft_workers {
+            s.push_str(&format!("export HYDROGEN_DFT_WORKERS=\"{n}\"\n"));
+        }
+        if let Some(n) = self.rayon_threads {
+            s.push_str(&format!("export RAYON_NUM_THREADS=\"{n}\"\n"));
+        }
+        if let Some(n) = self.ort_streams {
+            s.push_str(&format!("export HYDROGEN_ORT_STREAMS=\"{n}\"\n"));
+        }
+        if let Some(n) = self.nice_level {
+            s.push_str(&format!("export RUN_PREFIX=\"nice -n {n}\"\n"));
+        } else {
+            s.push_str("export RUN_PREFIX=\"\"\n");
+        }
+        s
+    }
+}
+
+const REMOTE_SETUP_WORKSPACE_AND_RUST: &str = r#"mkdir -p "$WORK_DIR/hydrogen-rs" "$DEPS_DIR" "$BIN_DIR"
+tar -xzf - --no-same-owner --no-same-permissions -C "$WORK_DIR/hydrogen-rs"
+cd "$WORK_DIR/hydrogen-rs"
 if ! command -v cargo >/dev/null 2>&1; then
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >/dev/null 2>&1
 fi
-export PATH="$HOME/.cargo/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$BIN_DIR:$PATH"
+if [ -z "${RUSTUP_TOOLCHAIN:-}" ] && command -v rustup >/dev/null 2>&1; then
+  RUST_MINOR=$(rustc --version 2>/dev/null | sed -nE 's/^rustc 1\.([0-9]+)\..*/\1/p')
+  if [ -n "$RUST_MINOR" ] && [ "$RUST_MINOR" -lt 92 ]; then
+    for tc in stable $(rustup toolchain list | awk '{print $1}' | grep -E '^1\.(9[2-9]|[1-9][0-9]{2})\.' | sort -Vr); do
+      TC_MINOR=$(RUSTUP_TOOLCHAIN="$tc" rustc --version 2>/dev/null | sed -nE 's/^rustc 1\.([0-9]+)\..*/\1/p' || true)
+      if [ -n "$TC_MINOR" ] && [ "$TC_MINOR" -ge 92 ]; then
+        export RUSTUP_TOOLCHAIN="$tc"
+        echo "[remote] Default rustc is <1.92; using RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN (without changing host default)"
+        break
+      fi
+    done
+  fi
+fi
 if ! command -v pkg-config >/dev/null 2>&1; then
-  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libssl-dev >/dev/null || true
+  if [ "$ALLOW_APT" = "1" ]; then
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libssl-dev >/dev/null || true
+  else
+    echo "[remote] Warning: pkg-config missing and ALLOW_APT=0; continuing"
+  fi
 fi"#;
 
-const REMOTE_SETUP_ORT_GPU_AND_FP32: &str = r#"if [ ! -f /opt/ort-gpu/lib/libonnxruntime.so ]; then
-  echo "[pod] Installing official onnxruntime-linux-x64-gpu (CUDA 12 + cuDNN 9)..."
-  ORT_URL=$(curl -fsSL https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -o 'https://[^"]*onnxruntime-linux-x64-gpu-[^"]*\.tgz' | head -n1 || true)
+const REMOTE_ENSURE_MICROMAMBA: &str = r#"if ! command -v micromamba >/dev/null 2>&1; then
+  mkdir -p "$BIN_DIR"
+  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C "$BIN_DIR" --strip-components=1 bin/micromamba >/dev/null 2>&1
+fi"#;
+
+const REMOTE_SETUP_ORT_GPU_AND_FP32: &str = r#"ORT_MIN_VER="1.32.0"
+ORT_CUR_VER=$(cat "$DEPS_DIR/ort-gpu/VERSION_NUMBER" 2>/dev/null | tr -d '[:space:]' || true)
+if [ ! -f "$DEPS_DIR/ort-gpu/lib/libonnxruntime.so" ] || [ "$(printf '%s\n%s\n' "$ORT_MIN_VER" "$ORT_CUR_VER" | sort -V | head -n1)" != "$ORT_MIN_VER" ]; then
+  echo "[remote] Installing official onnxruntime-linux-x64-gpu_cuda12 (CUDA 12 + cuDNN 9, >= $ORT_MIN_VER)..."
+  ORT_URL=$(curl -fsSL https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -oE 'https://[^"]*onnxruntime-linux-x64-gpu_cuda12-[^"]*\.tgz' | head -n1 || true)
   if [ -z "$ORT_URL" ]; then
-    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-linux-x64-gpu-1.24.2.tgz"
+    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-gpu_cuda12-1.32.0.tgz"
   fi
-  mkdir -p /opt/ort-gpu
-  curl -fsSL "$ORT_URL" | tar -xz --strip-components=1 -C /opt/ort-gpu
+  echo "[remote] Downloading $ORT_URL"
+  rm -rf "$DEPS_DIR/ort-gpu"
+  mkdir -p "$DEPS_DIR/ort-gpu"
+  curl -fsSL "$ORT_URL" | tar -xz --strip-components=1 -C "$DEPS_DIR/ort-gpu"
 fi
-export ORT_DYLIB_PATH="/opt/ort-gpu/lib/libonnxruntime.so"
-export LD_LIBRARY_PATH="/opt/ort-gpu/lib:${LD_LIBRARY_PATH:-}"
-echo "[pod] ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
-if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
-  pip install --break-system-packages -q onnx >/dev/null 2>&1 || pip install -q onnx >/dev/null 2>&1 || true
-  python3 - <<'PY' || true
-import onnx, numpy as np
+export ORT_DYLIB_PATH="$DEPS_DIR/ort-gpu/lib/libonnxruntime.so"
+export LD_LIBRARY_PATH="$DEPS_DIR/ort-gpu/lib:${LD_LIBRARY_PATH:-}"
+if ! ldconfig -p 2>/dev/null | grep -q 'libcudnn\.so\.9'; then
+  if [ ! -d "$DEPS_DIR/envs/ort-cuda-env/lib" ]; then
+    echo "[remote] Installing user-space CUDA 12 + cuDNN 9 + onnx runtime via micromamba..."
+    if ! command -v micromamba >/dev/null 2>&1; then
+      mkdir -p "$BIN_DIR"
+      curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C "$BIN_DIR" --strip-components=1 bin/micromamba >/dev/null 2>&1
+    fi
+    micromamba create -y -p "$DEPS_DIR/envs/ort-cuda-env" -c conda-forge \
+      cuda-version=12.8 cudnn>=9 cuda-cudart libcublas libcufft libcurand libcusparse libnvjitlink onnx >/dev/null 2>&1
+  fi
+  export LD_LIBRARY_PATH="$DEPS_DIR/envs/ort-cuda-env/lib:$LD_LIBRARY_PATH"
+fi
+echo "[remote] ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
+if [ -s "$WORK_DIR/hydrogen-rs/models/esen_sm.onnx" ]; then
+  ONNX_PY="python3"
+  if [ -x "$DEPS_DIR/envs/ort-cuda-env/bin/python" ]; then
+    ONNX_PY="$DEPS_DIR/envs/ort-cuda-env/bin/python"
+  elif ! python3 -c "import onnx" >/dev/null 2>&1; then
+    pip install --break-system-packages -q onnx >/dev/null 2>&1 || pip install --user -q onnx >/dev/null 2>&1 || true
+  fi
+  "$ONNX_PY" - "$WORK_DIR/hydrogen-rs/models/esen_sm.onnx" <<'PY' || true
+import sys, onnx, numpy as np
 from onnx import numpy_helper, TensorProto
-m = onnx.load("/workspace/hydrogen-rs/models/esen_sm.onnx")
+model_path = sys.argv[1]
+m = onnx.load(model_path)
 changed = 0
 for init in m.graph.initializer:
     if init.data_type == TensorProto.DOUBLE:
@@ -390,34 +499,35 @@ for vi in list(m.graph.value_info) + list(m.graph.input) + list(m.graph.output):
     if vi.type.tensor_type.elem_type == TensorProto.DOUBLE:
         vi.type.tensor_type.elem_type = TensorProto.FLOAT
 if changed:
-    onnx.save(m, "/workspace/hydrogen-rs/models/esen_sm.onnx")
-    print(f"[pod] Converted {changed} DOUBLE nodes/initializers -> FLOAT32 for CUDA EP")
+    onnx.save(m, model_path)
+    print(f"[remote] Converted {changed} DOUBLE nodes/initializers -> FLOAT32 for CUDA EP")
 PY
 fi"#;
 
-const REMOTE_SETUP_QE_AND_UPFS: &str = r#"if ! command -v micromamba >/dev/null 2>&1; then
-  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C /usr/local/bin --strip-components=1 bin/micromamba >/dev/null 2>&1
+const REMOTE_SETUP_QE_AND_UPFS: &str = r#"if [ ! -x "$DEPS_DIR/envs/qe-env/bin/pw.x" ]; then
+  if ! command -v micromamba >/dev/null 2>&1; then
+    mkdir -p "$BIN_DIR"
+    curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C "$BIN_DIR" --strip-components=1 bin/micromamba >/dev/null 2>&1
+  fi
+  echo "[remote] Installing quantum-espresso (qe) via micromamba..."
+  micromamba create -y -p "$DEPS_DIR/envs/qe-env" -c conda-forge qe >/dev/null 2>&1
 fi
-if [ ! -x /opt/envs/qe-env/bin/pw.x ]; then
-  echo "[pod] Installing quantum-espresso (qe) via micromamba..."
-  micromamba create -y -p /opt/envs/qe-env -c conda-forge qe >/dev/null 2>&1
-fi
-mkdir -p /opt/qe_pseudos
+mkdir -p "$DEPS_DIR/qe_pseudos"
 for upf in Ni.pbe-spn-kjpaw_psl.1.0.0.UPF Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Co.pbe-spn-kjpaw_psl.0.3.1.UPF Cu.pbe-dn-kjpaw_psl.1.0.0.UPF Pt.pbe-n-kjpaw_psl.1.0.0.UPF C.pbe-n-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF Ti.pbe-spn-kjpaw_psl.1.0.0.UPF Al.pbe-n-kjpaw_psl.1.0.0.UPF V.pbe-spnl-kjpaw_psl.1.0.0.UPF Cr.pbe-spn-kjpaw_psl.1.0.0.UPF Ag.pbe-n-kjpaw_psl.1.0.0.UPF Sn.pbe-dn-kjpaw_psl.1.0.0.UPF Y.pbe-spn-kjpaw_psl.1.0.0.UPF N.pbe-n-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF Pd.pbe-n-kjpaw_psl.1.0.0.UPF Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Hf.pbe-spn-kjpaw_psl.1.0.0.UPF Mn.pbe-spn-kjpaw_psl.0.3.1.UPF Sc.pbe-spn-kjpaw_psl.1.0.0.UPF Zr.pbe-spn-kjpaw_psl.1.0.0.UPF Nb.pbe-spn-kjpaw_psl.1.0.0.UPF Mo.pbe-spn-kjpaw_psl.1.0.0.UPF Ru.pbe-spn-kjpaw_psl.1.0.0.UPF Rh.pbe-spn-kjpaw_psl.1.0.0.UPF W.pbe-spn-kjpaw_psl.1.0.0.UPF Ir.pbe-n-kjpaw_psl.0.2.3.UPF Au.pbe-n-kjpaw_psl.1.0.0.UPF Zn.pbe-dn-kjpaw_psl.1.0.0.UPF Ga.pbe-dn-kjpaw_psl.1.0.0.UPF In.pbe-dn-kjpaw_psl.1.0.0.UPF Bi.pbe-dn-kjpaw_psl.1.0.0.UPF Si.pbe-n-kjpaw_psl.1.0.0.UPF La.pbe-spfn-kjpaw_psl.1.0.0.UPF Sr.pbe-spn-kjpaw_psl.1.0.0.UPF Ba.pbe-spn-kjpaw_psl.1.0.0.UPF Ca.pbe-spn-kjpaw_psl.1.0.0.UPF; do
-  if [ ! -f "/opt/qe_pseudos/$upf" ]; then
-    curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "/opt/qe_pseudos/$upf" || rm -f "/opt/qe_pseudos/$upf"
+  if [ ! -f "$DEPS_DIR/qe_pseudos/$upf" ]; then
+    curl -fsSL "https://pseudopotentials.quantum-espresso.org/upf_files/$upf" -o "$DEPS_DIR/qe_pseudos/$upf" || rm -f "$DEPS_DIR/qe_pseudos/$upf"
   fi
 done
-export PATH="/opt/envs/qe-env/bin:$PATH"
-export QE_PW_EXECUTABLE="/opt/envs/qe-env/bin/pw.x"
-export QE_PSEUDO_DIR="/opt/qe_pseudos"
+export PATH="$DEPS_DIR/envs/qe-env/bin:$PATH"
+export QE_PW_EXECUTABLE="$DEPS_DIR/envs/qe-env/bin/pw.x"
+export QE_PSEUDO_DIR="$DEPS_DIR/qe_pseudos"
 export QE_CALCULATION="scf"
 export QE_ECUTWFC="30.0"
 export QE_KPOINTS="1 1 1"
 export QE_NSPIN="1"
 export QE_CONV_THR="1.0e-3"
 export QE_MIXING_BETA="0.5"
-export OMP_NUM_THREADS=4"#;
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}""#;
 
 fn package_repo_tarball(repo_root: &Path) -> Result<Vec<u8>, String> {
     let files_out = Command::new("git")
@@ -456,22 +566,15 @@ fn package_repo_tarball(repo_root: &Path) -> Result<Vec<u8>, String> {
 }
 
 fn run_remote_script_with_stdin(
-    ip: &str,
-    port: u16,
-    ssh_key: &str,
+    target: &RemoteTarget,
     remote_script: &str,
     stdin_bytes: &[u8],
 ) -> Result<i32, String> {
+    let mut ssh_args = target.ssh_opts("-p");
+    ssh_args.push(target.user_host.clone());
+    ssh_args.push(remote_script.to_owned());
     let mut ssh_child = Command::new("ssh")
-        .args([
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "LogLevel=ERROR",
-            "-p", &port.to_string(),
-            "-i", ssh_key,
-            &format!("root@{ip}"),
-            remote_script,
-        ])
+        .args(&ssh_args)
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|e| format!("ssh spawn failed: {e}"))?;
@@ -487,15 +590,13 @@ fn run_remote_script_with_stdin(
 }
 
 fn run_remote_ci_and_campaign(
-    ip: &str,
-    port: u16,
-    ssh_key: &str,
+    target: &RemoteTarget,
     repo_root: &Path,
     features: &[&str],
     production_14m: bool,
     production_wide: bool,
 ) -> Result<i32, String> {
-    println!("[runpod-ci] Streaming hydrogen-rs snapshot to pod...");
+    println!("[remote-ci] Streaming hydrogen-rs snapshot to {}...", target.user_host);
     let tar_bytes = package_repo_tarball(repo_root)?;
 
     let feature_flag = if features.is_empty() {
@@ -506,24 +607,24 @@ fn run_remote_ci_and_campaign(
 
     let mut bootstrap = String::new();
     if features.contains(&"cantera-ffi") {
-        bootstrap.push_str(
+        bootstrap.push_str(&format!(
             r#"
-if [ ! -d /opt/envs/cantera-env ]; then
-  echo "[pod] Installing libcantera-devel via micromamba..."
-  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj -C /usr/local/bin --strip-components=1 bin/micromamba
-  micromamba create -y -p /opt/envs/cantera-env -c conda-forge libcantera-devel
+if [ ! -d "$DEPS_DIR/envs/cantera-env" ]; then
+  echo "[remote] Installing libcantera-devel via micromamba..."
+  {REMOTE_ENSURE_MICROMAMBA}
+  micromamba create -y -p "$DEPS_DIR/envs/cantera-env" -c conda-forge libcantera-devel
 fi
-export CANTERA_INCLUDE_DIR="/opt/envs/cantera-env/include"
-export CANTERA_LIB_DIR="/opt/envs/cantera-env/lib"
-export LD_LIBRARY_PATH="/opt/envs/cantera-env/lib:${LD_LIBRARY_PATH:-}"
-"#,
-        );
+export CANTERA_INCLUDE_DIR="$DEPS_DIR/envs/cantera-env/include"
+export CANTERA_LIB_DIR="$DEPS_DIR/envs/cantera-env/lib"
+export LD_LIBRARY_PATH="$DEPS_DIR/envs/cantera-env/lib:${{LD_LIBRARY_PATH:-}}"
+"#
+        ));
     }
     if features.iter().any(|f| *f == "cudaq-ffi") {
         bootstrap.push_str(
             r#"
-if [ ! -x /opt/nvidia/cudaq/bin/nvq++ ]; then
-  echo "[pod] Installing NVIDIA CUDA-Q C++ toolchain (nvq++, cudaq.h, custatevec)..."
+if [ ! -x /opt/nvidia/cudaq/bin/nvq++ ] && [ "$ALLOW_APT" = "1" ]; then
+  echo "[remote] Installing NVIDIA CUDA-Q C++ toolchain (nvq++, cudaq.h, custatevec)..."
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openmpi-bin libopenmpi-dev >/dev/null 2>&1 || true
   CUDAQ_URL="$(curl -fsSL https://api.github.com/repos/NVIDIA/cuda-quantum/releases/latest | grep -o 'https://[^"]*install_cuda_quantum_cu12\.x86_64' | head -n1)"
   if [ -n "$CUDAQ_URL" ]; then
@@ -532,7 +633,7 @@ if [ ! -x /opt/nvidia/cudaq/bin/nvq++ ]; then
     rm -f /tmp/install_cudaq.sh
   fi
 fi
-for d in /opt/nvidia/cudaq /opt/nvidia/cuda_quantum "$HOME/.cudaq"; do
+for d in "$DEPS_DIR/cudaq" /opt/nvidia/cudaq /opt/nvidia/cuda_quantum "$HOME/.cudaq"; do
   if [ -x "$d/bin/nvq++" ]; then
     export PATH="$d/bin:$PATH"
     export CUDAQ_CXX="$d/bin/nvq++"
@@ -542,7 +643,7 @@ for d in /opt/nvidia/cudaq /opt/nvidia/cuda_quantum "$HOME/.cudaq"; do
     break
   fi
 done
-echo "[pod] nvq++=$(command -v nvq++ || echo missing) CUDAQ_INCLUDE_DIR=${CUDAQ_INCLUDE_DIR:-unset}"
+echo "[remote] nvq++=$(command -v nvq++ || echo missing) CUDAQ_INCLUDE_DIR=${CUDAQ_INCLUDE_DIR:-unset}"
 "#,
         );
     }
@@ -550,12 +651,12 @@ echo "[pod] nvq++=$(command -v nvq++ || echo missing) CUDAQ_INCLUDE_DIR=${CUDAQ_
         let onnx_hex = mini_mlip_onnx_hex();
         bootstrap.push_str(&format!(
             r#"
-mkdir -p /opt/esen_models
-printf '%b' '{onnx_hex}' > /opt/esen_models/esen_sm.onnx
-if [ -s /workspace/hydrogen-rs/models/esen_sm.onnx ]; then
-  export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
+mkdir -p "$DEPS_DIR/esen_models"
+printf '%b' '{onnx_hex}' > "$DEPS_DIR/esen_models/esen_sm.onnx"
+if [ -s "$WORK_DIR/hydrogen-rs/models/esen_sm.onnx" ]; then
+  export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
 else
-  export HYDROGEN_ESEN_ONNX="/opt/esen_models/esen_sm.onnx"
+  export HYDROGEN_ESEN_ONNX="$DEPS_DIR/esen_models/esen_sm.onnx"
 fi
 {REMOTE_SETUP_ORT_GPU_AND_FP32}
 "#
@@ -569,61 +670,61 @@ fi
             "3",
             "0",
             "1",
-            "--campaign full_14class --results-dir /workspace/hydrogen-rs/results --samples-per-class 1000000 --top-k 56",
+            "--campaign full_14class --results-dir \"$WORK_DIR/hydrogen-rs/results\" --samples-per-class 1000000 --top-k 56",
         )
     } else if production_14m {
         (
             "3",
             "0",
             "1",
-            "--campaign full_14class --results-dir /workspace/hydrogen-rs/results --samples-per-class 100000 --top-k 14",
+            "--campaign full_14class --results-dir \"$WORK_DIR/hydrogen-rs/results\" --samples-per-class 100000 --top-k 14",
         )
     } else {
         (
             "1",
             "1",
             "0",
-            "--campaign production --results-dir /workspace/hydrogen-rs/results --samples-per-class 64 --top-k 10",
+            "--campaign production --results-dir \"$WORK_DIR/hydrogen-rs/results\" --samples-per-class 64 --top-k 10",
         )
     };
 
+    let preamble = target.shell_preamble();
     let remote_script = format!(
         r#"set -euo pipefail
+{preamble}
 {REMOTE_SETUP_WORKSPACE_AND_RUST}
 {bootstrap}
-nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
-echo "[pod] Running cargo test --all-targets {feature_flag}..."
-cargo test --all-targets {feature_flag}
-echo "[pod] Building release binary {feature_flag}..."
-cargo build --release {feature_flag}
+nvidia-smi -i "$GPU_SEL" --query-gpu=index,name,memory.free,memory.total --format=csv,noheader || true
+echo "[remote] Running cargo test --all-targets {feature_flag}..."
+$RUN_PREFIX cargo test --all-targets {feature_flag}
+echo "[remote] Building release binary {feature_flag}..."
+$RUN_PREFIX cargo build --release {feature_flag}
 export HYDROGEN_DFT_MAX_STRUCTURES="{dft_max}"
 export HYDROGEN_DFT_FAST_CI="{dft_fast_ci}"
 export HYDROGEN_DFT_ADSORPTION="{dft_ads}"
-if ! command -v multiphaseEulerFoam >/dev/null 2>&1; then
+if ! command -v multiphaseEulerFoam >/dev/null 2>&1 && [ "$ALLOW_APT" = "1" ]; then
   curl -fsSL https://dl.openfoam.com/add-debian-repo.sh | bash >/dev/null 2>&1 || true
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openfoam2406-default >/dev/null 2>&1 || true
 fi
 set +u
 source /usr/lib/openfoam/openfoam2406/etc/bashrc 2>/dev/null || true
 set -u
-echo "[pod] Solver binaries: pw.x=$(command -v pw.x || echo missing) multiphaseEulerFoam=$(command -v multiphaseEulerFoam || echo missing)"
-echo "[pod] Running 6-phase production campaign..."
-./target/release/hydrogen {campaign_args}
-echo "[pod] === Generated results/ summary ==="
-ls -lh /workspace/hydrogen-rs/results/ /workspace/hydrogen-rs/results/evidence/ /workspace/hydrogen-rs/results/fuel_cell/ /workspace/hydrogen-rs/results/reports/ /workspace/hydrogen-rs/results/screening/
-cat /workspace/hydrogen-rs/results/pipeline_state.json
-cat /workspace/hydrogen-rs/results/evidence/campaign_readiness.json
-cat /workspace/hydrogen-rs/results/reports/campaign_report.md
+echo "[remote] Solver binaries: pw.x=$(command -v pw.x || echo missing) multiphaseEulerFoam=$(command -v multiphaseEulerFoam || echo missing)"
+echo "[remote] Running 6-phase production campaign..."
+$RUN_PREFIX ./target/release/hydrogen {campaign_args}
+echo "[remote] === Generated results/ summary ==="
+ls -lh "$WORK_DIR/hydrogen-rs/results/" "$WORK_DIR/hydrogen-rs/results/evidence/" "$WORK_DIR/hydrogen-rs/results/fuel_cell/" "$WORK_DIR/hydrogen-rs/results/reports/" "$WORK_DIR/hydrogen-rs/results/screening/"
+cat "$WORK_DIR/hydrogen-rs/results/pipeline_state.json"
+cat "$WORK_DIR/hydrogen-rs/results/evidence/campaign_readiness.json"
+cat "$WORK_DIR/hydrogen-rs/results/reports/campaign_report.md"
 "#,
     );
 
-    run_remote_script_with_stdin(ip, port, ssh_key, &remote_script, &tar_bytes)
+    run_remote_script_with_stdin(target, &remote_script, &tar_bytes)
 }
 
 fn run_remote_bench_vs_python(
-    ip: &str,
-    port: u16,
-    ssh_key: &str,
+    target: &RemoteTarget,
     python_repo: &Path,
 ) -> Result<(), String> {
     println!("[runpod-bench] Streaming Python reference ({}) to pod...", python_repo.display());
@@ -638,16 +739,20 @@ fn run_remote_bench_vs_python(
         return Err("tar python failed".to_owned());
     }
 
-    let remote_bench = r#"set -euo pipefail
-mkdir -p /workspace/hydrogen-py
-tar -xzf - --no-same-owner --no-same-permissions -C /workspace/hydrogen-py
-export PATH="$HOME/.cargo/bin:$PATH"
-cd /workspace/hydrogen-rs
-echo "[pod-bench] Building Rust release bench_parity..."
+    let preamble = target.shell_preamble();
+    let remote_bench = format!(
+        r#"set -euo pipefail
+{preamble}
+mkdir -p "$WORK_DIR/hydrogen-py"
+tar -xzf - --no-same-owner --no-same-permissions -C "$WORK_DIR/hydrogen-py"
+cd "$WORK_DIR/hydrogen-rs"
+echo "[remote-bench] Building Rust release bench_parity..."
 cargo build --release --example bench_parity >/dev/null
 RUST_JSON=$(./target/release/examples/bench_parity)
-echo "[pod-bench] RUST=$RUST_JSON"
-cd /workspace/hydrogen-py
+echo "[remote-bench] RUST=$RUST_JSON"
+cd "$WORK_DIR/hydrogen-py""#
+    );
+    let remote_bench_tail = r#"
 python3 -c "import pandas" 2>/dev/null || pip install --break-system-packages -q pandas
 PY_JSON=$(python3 - <<'PY'
 import json, logging, time
@@ -735,7 +840,8 @@ for k in ("indexed_space_100k_ms", "eq_tea_10k_ms", "stack_1k_ms", "campaign_896
 PY
 "#;
 
-    let code = run_remote_script_with_stdin(ip, port, ssh_key, remote_bench, &py_tar.stdout)?;
+    let full_bench = format!("{remote_bench}\n{remote_bench_tail}");
+    let code = run_remote_script_with_stdin(target, &full_bench, &py_tar.stdout)?;
     if code != 0 {
         return Err(format!("remote bench exited with {code}"));
     }
@@ -743,86 +849,87 @@ PY
 }
 
 fn run_remote_gpu_dry_run(
-    ip: &str,
-    port: u16,
-    ssh_key: &str,
+    target: &RemoteTarget,
     repo_root: &Path,
 ) -> Result<i32, String> {
-    println!("[gpu-dry-run] Streaming hydrogen-rs snapshot to pod...");
+    println!("[gpu-dry-run] Streaming hydrogen-rs snapshot to {}...", target.user_host);
     let tar_bytes = package_repo_tarball(repo_root)?;
+    let preamble = target.shell_preamble();
     let remote_script = format!(
         r#"set -euo pipefail
+{preamble}
 {REMOTE_SETUP_WORKSPACE_AND_RUST}
 echo "=== HOST HARDWARE & CUDA ENV ==="
-echo "nproc=$(nproc)"
-nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+echo "nproc=$(nproc) CUDA_VISIBLE_DEVICES=${{CUDA_VISIBLE_DEVICES:-all}} GPU_SEL=$GPU_SEL"
+nvidia-smi -i "$GPU_SEL" --query-gpu=index,name,memory.free,memory.total,driver_version --format=csv,noheader
 nvcc --version 2>/dev/null | tail -n1 || true
 {REMOTE_SETUP_ORT_GPU_AND_FP32}
 echo "=== BUILDING RELEASE (--features mlip-ort-cuda) ==="
-cargo build --release --features mlip-ort-cuda --bin hydrogen
+$RUN_PREFIX cargo build --release --features mlip-ort-cuda --bin hydrogen
 echo "=== TESTING MLIP-ORT-CUDA UNIT TEST ==="
-cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
-export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
+$RUN_PREFIX cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
+export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
 export HYDROGEN_DFT_MAX_STRUCTURES="0"
 echo "=== PROFILING GPU PHASE 1 (100 samples/class, top_k=14) ==="
-nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used --format=csv -l 1 > /tmp/gpu_util.log &
+nvidia-smi -i "$GPU_SEL" --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw --format=csv -l 1 > /tmp/gpu_util_$$.log &
 NV_PID=$!
 T0=$(date +%s)
-./target/release/hydrogen --campaign quick --samples-per-class 100 --top-k 14 --results-dir /tmp/gpu_dry_results > /tmp/hydrogen_dry.json
+$RUN_PREFIX ./target/release/hydrogen --campaign quick --samples-per-class 100 --top-k 14 --results-dir /tmp/gpu_dry_results_$$ > /tmp/hydrogen_dry_$$.json
 T1=$(date +%s)
 echo "wall_s=$((T1-T0))"
 kill $NV_PID 2>/dev/null || true
 wait $NV_PID 2>/dev/null || true
-python3 - <<'PY'
-import json
-d = json.load(open('/tmp/hydrogen_dry.json'))
+python3 - "/tmp/hydrogen_dry_$$.json" <<'PY'
+import sys, json
+d = json.load(open(sys.argv[1]))
 p1 = d['state']['phase1']
 for k in ('elapsed_s', 'mlip_relaxed_energy_ev', 'mlip_e_act_bep_ev', 'mlip_neb_converged', 'mlip_neb_forward_barrier_ev', 'top_catalysts_count'):
     print(f"  {{k}}: {{p1.get(k)}}")
 assert p1.get('mlip_relaxed_energy_ev') is not None, "ERROR: MLIP ONNX did NOT execute!"
 PY
-awk -F',' 'NR>1 {{gsub(/[^0-9]/,"",$2); gsub(/[^0-9]/,"",$4); if($2+0>max) max=$2+0; if($4+0>vram) vram=$4+0; count++}} END {{printf "samples=%d max_gpu_util=%d%% max_vram_mib=%d\n", count, max, vram}}' /tmp/gpu_util.log
+awk -F',' 'NR>1 {{gsub(/[^0-9.]/,"",$2); gsub(/[^0-9.]/,"",$4); gsub(/[^0-9.]/,"",$5); if($2+0>max) max=$2+0; if($4+0>vram) vram=$4+0; if($5+0>pwr) pwr=$5+0; count++}} END {{printf "samples=%d max_gpu_util=%.0f%% max_vram_mib=%.0f max_power_w=%.1f\n", count, max, vram, pwr}}' /tmp/gpu_util_$$.log
+rm -rf /tmp/gpu_dry_results_$$ /tmp/gpu_util_$$.log /tmp/hydrogen_dry_$$.json
 "#
     );
-    run_remote_script_with_stdin(ip, port, ssh_key, &remote_script, &tar_bytes)
+    run_remote_script_with_stdin(target, &remote_script, &tar_bytes)
 }
 
 fn run_remote_gpu_benchmark(
-    ip: &str,
-    port: u16,
-    ssh_key: &str,
+    target: &RemoteTarget,
     repo_root: &Path,
 ) -> Result<i32, String> {
-    println!("[gpu-bench] Streaming hydrogen-rs snapshot to GPU pod...");
+    println!("[gpu-bench] Streaming hydrogen-rs snapshot to {}...", target.user_host);
     let tar_bytes = package_repo_tarball(repo_root)?;
+    let preamble = target.shell_preamble();
     let remote_script = format!(
         r#"set -euo pipefail
+{preamble}
 {REMOTE_SETUP_WORKSPACE_AND_RUST}
 echo "=== GPU HOST HARDWARE & CUDA ENV ==="
-echo "nproc=$(nproc) mem_gb=$(awk '/MemTotal/ {{printf "%.1f", $2/1048576}}' /proc/meminfo)"
+echo "nproc=$(nproc) mem_gb=$(awk '/MemTotal/ {{printf "%.1f", $2/1048576}}' /proc/meminfo) CUDA_VISIBLE_DEVICES=${{CUDA_VISIBLE_DEVICES:-all}} GPU_SEL=$GPU_SEL"
 lscpu | grep -E "Model name|Socket|Core|Thread" | head -n 5 || true
-nvidia-smi --query-gpu=name,memory.total,power.limit,clocks.max.sm,clocks.max.mem,driver_version --format=csv
+nvidia-smi -i "$GPU_SEL" --query-gpu=index,name,memory.free,memory.total,power.limit,clocks.max.sm,clocks.max.mem,driver_version --format=csv
 python3 -c "import torch; p=torch.cuda.get_device_properties(0); print(f'torch={{torch.__version__}} cuda={{torch.version.cuda}} cudnn={{torch.backends.cudnn.version()}} sm_count={{p.multi_processor_count}} cc={{p.major}}.{{p.minor}} vram_gb={{p.total_memory/1e9:.2f}}')" 2>/dev/null || true
 {REMOTE_SETUP_ORT_GPU_AND_FP32}
 echo "=== BUILDING RELEASE BINARY & BENCH_PARITY (--features mlip-ort-cuda) ==="
-cargo build --release --features mlip-ort-cuda --bin hydrogen --example bench_parity
+$RUN_PREFIX cargo build --release --features mlip-ort-cuda --bin hydrogen --example bench_parity
 echo "=== 1. PURE RUST KERNEL BENCHMARK (HOST CPU) ==="
-./target/release/examples/bench_parity
+$RUN_PREFIX ./target/release/examples/bench_parity
 echo "=== 2. eSEN CUDA UNIT TEST VERIFICATION ==="
-cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
-export HYDROGEN_ESEN_ONNX="/workspace/hydrogen-rs/models/esen_sm.onnx"
+$RUN_PREFIX cargo test --lib --features mlip-ort-cuda bundled_esen_sm_onnx_evaluates_ni_slab -- --nocapture
+export HYDROGEN_ESEN_ONNX="$WORK_DIR/hydrogen-rs/models/esen_sm.onnx"
 export HYDROGEN_DFT_MAX_STRUCTURES="0"
 
 run_stream_bench() {{
   local label="$1" streams="$2" workers="$3" samples="$4" topk="$5"
-  local log="/tmp/gpu_${{label}}.csv" out="/tmp/out_${{label}}.json"
-  rm -rf "/tmp/res_${{label}}" "$log" "$out"
-  nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw,clocks.gr --format=csv,noheader,nounits -lms 500 > "$log" &
+  local log="/tmp/gpu_${{label}}_$$.csv" out="/tmp/out_${{label}}_$$.json"
+  rm -rf "/tmp/res_${{label}}_$$" "$log" "$out"
+  nvidia-smi -i "$GPU_SEL" --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw,clocks.gr --format=csv,noheader,nounits -lms 500 > "$log" &
   local nv_pid=$!
   local t0 t1
   t0=$(python3 -c "import time; print(time.perf_counter())")
   HYDROGEN_ORT_STREAMS="$streams" HYDROGEN_PHASE1_WORKERS="$workers" \
-    ./target/release/hydrogen --campaign full_14class --samples-per-class "$samples" --top-k "$topk" --results-dir "/tmp/res_${{label}}" > "$out"
+    $RUN_PREFIX ./target/release/hydrogen --campaign full_14class --samples-per-class "$samples" --top-k "$topk" --results-dir "/tmp/res_${{label}}_$$" > "$out"
   t1=$(python3 -c "import time; print(time.perf_counter())")
   kill "$nv_pid" 2>/dev/null || true
   wait "$nv_pid" 2>/dev/null || true
@@ -855,13 +962,14 @@ print(
     f"E_rel={{p1.get('mlip_relaxed_energy_ev'):.4f}}eV E_act={{p1.get('mlip_e_act_bep_ev'):.4f}}eV"
 )
 PY
+  rm -rf "/tmp/res_${{label}}_$$" "$log" "$out"
 }}
 
-VRAM_MIB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -n1 | tr -d ' ')
-MAX_SAFE_STREAMS=$(( VRAM_MIB / 4500 ))
-echo "=== 3. GPU STREAM-SCALING SWEEP (14M strided, top_k=56, 120-step NEB; vram=${{VRAM_MIB}}MiB) ==="
+VRAM_MIB=$(nvidia-smi -i "$GPU_SEL" --query-gpu=memory.free --format=csv,noheader,nounits | head -n1 | tr -d ' ')
+MAX_SAFE_STREAMS=$(( VRAM_MIB / 5000 ))
+echo "=== 3. GPU STREAM-SCALING SWEEP (14M strided, top_k=56, 120-step NEB; free_vram=${{VRAM_MIB}}MiB) ==="
 run_stream_bench "s3_w4_baseline" 3 4 1000000 56
-for s in 8 16 24 32; do
+for s in 6 8 16 24 32; do
   if [ "$s" -le "$MAX_SAFE_STREAMS" ]; then
     run_stream_bench "s${{s}}_w${{s}}" "$s" "$s" 1000000 56
   fi
@@ -877,20 +985,21 @@ export HYDROGEN_DFT_MAX_STRUCTURES="3"
 export HYDROGEN_DFT_FAST_CI="0"
 export HYDROGEN_DFT_ADSORPTION="1"
 T0=$(python3 -c "import time; print(time.perf_counter())")
-./target/release/hydrogen --campaign full_14class --samples-per-class 1000000 --top-k 56 --results-dir /tmp/res_gpu_e2e > /tmp/out_gpu_e2e.json
+$RUN_PREFIX ./target/release/hydrogen --campaign full_14class --samples-per-class 1000000 --top-k 56 --results-dir /tmp/res_gpu_e2e_$$ > /tmp/out_gpu_e2e_$$.json
 T1=$(python3 -c "import time; print(time.perf_counter())")
-python3 - "$T0" "$T1" <<'PY'
+python3 - "$T0" "$T1" "/tmp/out_gpu_e2e_$$.json" <<'PY'
 import sys, json
 wall = float(sys.argv[2]) - float(sys.argv[1])
-st = json.load(open("/tmp/out_gpu_e2e.json"))["state"]
+st = json.load(open(sys.argv[3]))["state"]
 print(f"[GPU E2E 14M/top_k=56 + Parallel QE DFT] total_wall={{wall:.2f}}s")
 for ph in ("phase1", "phase2", "phase3", "phase4", "phase5", "phase6"):
     extra = f" n_converged={{st[ph].get('n_converged')}} n_failed={{st[ph].get('n_failed')}} dft_ads={{len(st[ph].get('dft_adsorption', []))}}" if ph == "phase3" else ""
     print(f"  {{ph}}: elapsed_s={{st[ph].get('elapsed_s', 0):.3f}}s{{extra}}")
 PY
+rm -rf /tmp/res_gpu_e2e_$$ /tmp/out_gpu_e2e_$$.json
 "#
     );
-    run_remote_script_with_stdin(ip, port, ssh_key, &remote_script, &tar_bytes)
+    run_remote_script_with_stdin(target, &remote_script, &tar_bytes)
 }
 
 fn main() {
@@ -904,6 +1013,13 @@ fn main() {
     let mut gpu_bench = false;
     let mut gpu_type: Option<String> = None;
     let mut bench_vs_python: Option<String> = None;
+    let mut ssh_host: Option<String> = None;
+    let mut ssh_port: u16 = 22;
+    let mut cuda_visible_devices: Option<String> = None;
+    let mut dft_workers: Option<usize> = None;
+    let mut rayon_threads: Option<usize> = None;
+    let mut ort_streams: Option<usize> = None;
+    let mut nice_level: Option<i32> = None;
     let mut max_cost = DEFAULT_MAX_COST_PER_HR;
     let mut ssh_key = default_ssh_key();
 
@@ -932,6 +1048,41 @@ fn main() {
                     gpu_type = Some(v);
                 }
             }
+            "--ssh-host" => {
+                if let Some(v) = args.next() {
+                    ssh_host = Some(v);
+                }
+            }
+            "--ssh-port" => {
+                if let Some(v) = args.next().and_then(|s| s.parse::<u16>().ok()) {
+                    ssh_port = v;
+                }
+            }
+            "--cuda-visible-devices" => {
+                if let Some(v) = args.next() {
+                    cuda_visible_devices = Some(v);
+                }
+            }
+            "--dft-workers" => {
+                if let Some(v) = args.next().and_then(|s| s.parse::<usize>().ok()) {
+                    dft_workers = Some(v);
+                }
+            }
+            "--rayon-threads" => {
+                if let Some(v) = args.next().and_then(|s| s.parse::<usize>().ok()) {
+                    rayon_threads = Some(v);
+                }
+            }
+            "--ort-streams" => {
+                if let Some(v) = args.next().and_then(|s| s.parse::<usize>().ok()) {
+                    ort_streams = Some(v);
+                }
+            }
+            "--nice" => {
+                if let Some(v) = args.next().and_then(|s| s.parse::<i32>().ok()) {
+                    nice_level = Some(v);
+                }
+            }
             "--bench-vs-python" => {
                 if let Some(v) = args.next() {
                     bench_vs_python = Some(v);
@@ -949,7 +1100,7 @@ fn main() {
             }
             "--help" | "-h" => {
                 println!(
-                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--production-14m] [--production-wide] [--gpu-dry-run] [--gpu-bench] [--h200-bench] [--gpu-type NAME] [--max-cost-per-hr USD] [--ssh-key PATH]"
+                    "run_pod_ci [--dry-run] [--include-cantera] [--include-cudaq] [--include-mlip] [--production-14m] [--production-wide] [--gpu-dry-run] [--gpu-bench] [--h200-bench] [--gpu-type NAME] [--ssh-host USER@HOST] [--ssh-port PORT] [--cuda-visible-devices SPEC] [--dft-workers N] [--rayon-threads N] [--ort-streams N] [--nice N] [--max-cost-per-hr USD] [--ssh-key PATH]"
                 );
                 return;
             }
@@ -972,39 +1123,88 @@ fn main() {
     }
 
     let repo_root = Path::new(".");
-    let api_key = match load_api_key(repo_root) {
-        Ok(k) => k,
-        Err(err) => {
-            eprintln!("[runpod-ci] {err}");
-            std::process::exit(1);
-        }
-    };
-
-    if dry_run {
-        println!(
-            "[runpod-ci] dry-run: API key resolved, ssh_key={ssh_key}, gpu_type={gpu_type:?}, max_cost=${max_cost:.2}/hr, features={features:?}"
-        );
-        return;
-    }
+    let (target, ephemeral_pod): (RemoteTarget, Option<(String, String)>) =
+        if let Some(host_spec) = ssh_host {
+            let user_host = if host_spec.contains('@') {
+                host_spec
+            } else {
+                format!("root@{host_spec}")
+            };
+            let is_root = user_host.starts_with("root@");
+            if dry_run {
+                println!(
+                    "[remote-ci] dry-run: ssh target={user_host}:{ssh_port}, ssh_key={ssh_key}, cuda_visible_devices={cuda_visible_devices:?}, features={features:?}"
+                );
+                return;
+            }
+            (
+                RemoteTarget {
+                    user_host,
+                    port: ssh_port,
+                    ssh_key: ssh_key.clone(),
+                    strict_host_key: true,
+                    work_dir: if is_root { "/workspace" } else { "$HOME/hydrogen-work" }.to_owned(),
+                    deps_dir: if is_root { "/opt" } else { "$HOME/hydrogen-work/deps" }.to_owned(),
+                    bin_dir: if is_root { "/usr/local/bin" } else { "$HOME/hydrogen-work/bin" }.to_owned(),
+                    allow_apt: is_root,
+                    cuda_visible_devices,
+                    dft_workers,
+                    rayon_threads,
+                    ort_streams,
+                    nice_level,
+                },
+                None,
+            )
+        } else {
+            let api_key = match load_api_key(repo_root) {
+                Ok(k) => k,
+                Err(err) => {
+                    eprintln!("[runpod-ci] {err}");
+                    std::process::exit(1);
+                }
+            };
+            if dry_run {
+                println!(
+                    "[runpod-ci] dry-run: API key resolved, ssh_key={ssh_key}, gpu_type={gpu_type:?}, max_cost=${max_cost:.2}/hr, features={features:?}"
+                );
+                return;
+            }
+            let (pod_id, ip, port) =
+                match deploy_fresh_pod(&api_key, max_cost, gpu_type.as_deref(), &ssh_key) {
+                    Ok(info) => info,
+                    Err(err) => {
+                        eprintln!("[runpod-ci] {err}");
+                        std::process::exit(1);
+                    }
+                };
+            (
+                RemoteTarget {
+                    user_host: format!("root@{ip}"),
+                    port,
+                    ssh_key: ssh_key.clone(),
+                    strict_host_key: false,
+                    work_dir: "/workspace".to_owned(),
+                    deps_dir: "/opt".to_owned(),
+                    bin_dir: "/usr/local/bin".to_owned(),
+                    allow_apt: true,
+                    cuda_visible_devices,
+                    dft_workers,
+                    rayon_threads,
+                    ort_streams,
+                    nice_level,
+                },
+                Some((api_key, pod_id)),
+            )
+        };
 
     let started = Instant::now();
-    let (pod_id, ip, port) = match deploy_fresh_pod(&api_key, max_cost, gpu_type.as_deref(), &ssh_key) {
-        Ok(info) => info,
-        Err(err) => {
-            eprintln!("[runpod-ci] {err}");
-            std::process::exit(1);
-        }
-    };
-
     let result = if gpu_bench {
-        run_remote_gpu_benchmark(&ip, port, &ssh_key, repo_root)
+        run_remote_gpu_benchmark(&target, repo_root)
     } else if gpu_dry_run {
-        run_remote_gpu_dry_run(&ip, port, &ssh_key, repo_root)
+        run_remote_gpu_dry_run(&target, repo_root)
     } else {
         run_remote_ci_and_campaign(
-            &ip,
-            port,
-            &ssh_key,
+            &target,
             repo_root,
             &features,
             production_14m,
@@ -1019,36 +1219,31 @@ fn main() {
         };
         let local_out = repo_root.join(local_name);
         let _ = std::fs::remove_dir_all(&local_out);
-        println!("[runpod-ci] Downloading {local_name} from pod...");
-        let scp_status = Command::new("scp")
-            .args([
-                "-r",
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "UserKnownHostsFile=/dev/null",
-                "-o",
-                "LogLevel=ERROR",
-                "-P",
-                &port.to_string(),
-                "-i",
-                &ssh_key,
-                &format!("root@{ip}:/workspace/hydrogen-rs/results"),
-                &local_out.display().to_string(),
-            ])
-            .status();
+        println!("[remote-ci] Downloading {local_name} from {}...", target.user_host);
+        let remote_results = if target.work_dir.starts_with("$HOME/") {
+            format!("{}/hydrogen-rs/results", target.work_dir.trim_start_matches("$HOME/"))
+        } else {
+            format!("{}/hydrogen-rs/results", target.work_dir)
+        };
+        let mut scp_args = vec!["-r".to_owned()];
+        scp_args.extend(target.ssh_opts("-P"));
+        scp_args.push(format!("{}:{remote_results}", target.user_host));
+        scp_args.push(local_out.display().to_string());
+        let scp_status = Command::new("scp").args(&scp_args).status();
         if let Err(e) = scp_status {
-            eprintln!("[runpod-ci] scp download warning: {e}");
+            eprintln!("[remote-ci] scp download warning: {e}");
         }
     }
     if matches!(result, Ok(0)) {
         if let Some(py_dir) = bench_vs_python.as_deref() {
-            if let Err(err) = run_remote_bench_vs_python(&ip, port, &ssh_key, Path::new(py_dir)) {
-                eprintln!("[runpod-bench] {err}");
+            if let Err(err) = run_remote_bench_vs_python(&target, Path::new(py_dir)) {
+                eprintln!("[remote-bench] {err}");
             }
         }
     }
-    terminate_pod(&api_key, &pod_id);
+    if let Some((api_key, pod_id)) = ephemeral_pod {
+        terminate_pod(&api_key, &pod_id);
+    }
 
     match result {
         Ok(0) => {

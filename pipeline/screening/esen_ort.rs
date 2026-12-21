@@ -80,7 +80,7 @@ pub struct AdsorptionThermochemistry {
 }
 
 /// Return the active ONNX Runtime session-pool stream count (`HYDROGEN_ORT_STREAMS` override,
-/// or GPU-VRAM auto-scaled up to 16 streams on CUDA, `1` on CPU).
+/// or free-VRAM auto-scaled up to 16 streams on the selected CUDA GPU, `1` on CPU).
 pub fn default_mlip_stream_count() -> usize {
     if let Ok(v) = std::env::var("HYDROGEN_ORT_STREAMS") {
         if let Ok(n) = v.parse::<usize>() {
@@ -92,19 +92,37 @@ pub fn default_mlip_stream_count() -> usize {
         use std::sync::OnceLock;
         static AUTO_STREAMS: OnceLock<usize> = OnceLock::new();
         *AUTO_STREAMS.get_or_init(|| {
-            let vram_mib = std::process::Command::new("nvidia-smi")
-                .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
-                .output()
+            // Respect CUDA_VISIBLE_DEVICES since nvidia-smi ignores it and lists all GPUs.
+            let gpu_sel = std::env::var("CUDA_VISIBLE_DEVICES")
                 .ok()
-                .filter(|o| o.status.success())
-                .and_then(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .lines()
-                        .next()
-                        .and_then(|line| line.trim().parse::<usize>().ok())
-                });
+                .and_then(|s| {
+                    s.split(',')
+                        .map(str::trim)
+                        .find(|t| !t.is_empty())
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| "0".to_owned());
+            let query_field = |field: &str| -> Option<usize> {
+                std::process::Command::new("nvidia-smi")
+                    .args([
+                        "-i",
+                        &gpu_sel,
+                        &format!("--query-gpu={field}"),
+                        "--format=csv,noheader,nounits",
+                    ])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| {
+                        String::from_utf8_lossy(&o.stdout)
+                            .lines()
+                            .next()
+                            .and_then(|line| line.trim().parse::<usize>().ok())
+                    })
+            };
+            let vram_mib = query_field("memory.free").or_else(|| query_field("memory.total"));
             match vram_mib {
-                Some(mib) => (mib / 5120).clamp(3, 16),
+                Some(mib) => (mib / 5120).clamp(1, 16),
                 None => 3,
             }
         })
@@ -411,7 +429,8 @@ pub fn evaluate_esen_onnx(
                                 .with_arena_extend_strategy(
                                     ort::ep::ArenaExtendStrategy::SameAsRequested,
                                 )
-                                .build(),
+                                .build()
+                                .error_on_failure(),
                         ])
                         .map_err(|e| MlipError::Inference(e.to_string()))?;
                     match builder.commit_from_file(onnx_path) {
