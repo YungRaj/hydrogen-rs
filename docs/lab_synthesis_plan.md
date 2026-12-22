@@ -12,9 +12,9 @@ Generated from the **audited `140M`-candidate** uniformly strided `full_14class`
 
 | Priority | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Lifetime (h) | Net LCOH (\$/kg) | DFT Status / Residual | Lab Confidence |
 | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: |
-| **1 (Verified)** | `SAA` | `25297024339` | **`Ru-Fe`** *(dilute Ru on Fe)* | `0.971` | `+0.852` | `−0.603` | `+2.059` | `5198` | **`$1.762`** | **30 Ry converged (`bfgs`):** `ΔE_C = +0.795` (`−0.057 eV`), `ΔE_H = −0.721` (`−0.118 eV`) *(50 Ry `2×2×1` pending)* | **`0.63`** |
-| **2 (PGM-free #1)** | `HEA` | `25059491609` | **`Fe-Co-Ni-Cu`** | **`0.831`** | `+0.233` | `−0.697` | `+1.627` | `4940` | **`$1.102`** | Clean slab converged at `50 Ry` (`−55009.22 eV`); `50 Ry` `2×2×1` adsorption pending | `0.35` |
-| **3 (Deprioritized)** | `HEA` | `25060582276` | **`Ni-Mo-W-Si`** *(silicide risk)* | `0.956` | `+1.053` | `−0.741` | **`+2.536`** | **`5413`** | `$1.629` | `50 Ry` `2×2×1` pending — **flagged as silicide former (`ΔH_mix = −29.0 kJ/mol`, see §3)** | `0.35` |
+| **1 (Verified)** | `SAA` | `25297024339` | **`Ru-Fe`** *(dilute Ru on Fe)* | `0.971` | `+0.852` | `−0.603` | `+2.059` | `5198` | **`$1.762`** | **30 Ry converged (`bfgs`):** `ΔE_C = +0.795` (`−0.057 eV`), `ΔE_H = −0.721` (`−0.118 eV`). *50 Ry `2×2×1` (`acc ≤ 9.9×10⁻⁴ Ry`, did not hit `1e-5` in 200 iters): `ΔE_H ≈ −0.504 eV`, `ΔE_C ≈ +1.253 eV`.* | **`0.63`** |
+| **2 (PGM-free #1)** | `HEA` | `25059491609` | **`Fe-Co-Ni-Cu`** | **`0.831`** | `+0.233` | `−0.697` | `+1.627` | `4940` | **`$1.102`** | Clean Γ-point slab converged at `50 Ry` (`−55009.22 eV`); 36-atom `50 Ry` `2×2×1` `nspin=2` `plain` SCF oscillated (`NOT_CONV` at 200 iters) | `0.35` |
+| **3 (Deprioritized)** | `HEA` | `25060582276` | **`Ni-Mo-W-Si`** *(silicide risk)* | `0.956` | `+1.053` | `−0.741` | **`+2.536`** | **`5413`** | `$1.629` | 36-atom `50 Ry` `2×2×1` `nspin=2` `plain` SCF oscillated (`NOT_CONV` at 200 iters) — **flagged as silicide former (`ΔH_mix = −29.0 kJ/mol`, see §3)** | `0.35` |
 
 ---
 
@@ -38,6 +38,48 @@ To eliminate single-model blind spots (and test direct-force `eSEN-MD-Direct` ag
 * **Unanimous #1 ranking:** All three independent MLIPs rank **`Fe-Co-Ni-Cu`** lowest-barrier (`0.633`, `0.750`, `0.831 eV`) with tightly consistent `ΔE_H = −0.70 ± 0.02 eV`.
 * **Conservative MLIP vs. DFT:** On `Ru-Fe`, `eSEN-sm-conserving` agrees with `QE pw.x` to **`0.039 eV`** on `ΔE_C` and **`0.064 eV`** on `ΔE_H`.
 * **Explicit `CH3*` reveals `Ni-Mo-W-Si` is slower:** Both conservative MLIPs put `Ni-Mo-W-Si` at `1.14–1.17 eV` once `CH3*` is computed explicitly.
+* **`50 Ry / 2×2×1` DFT note (`nspin = 2`):** On `Ru-Fe`, the near-converged `50 Ry` `ΔE_H ≈ −0.504 eV` (`acc = 1.5×10⁻⁴ Ry`) closely tracks `UMA-s-1p2` (`−0.496 eV`) and `eSEN-MD-Direct` (`−0.603 eV`), while `ΔE_C ≈ +1.253 eV` awaits a clean slab converged below `1×10⁻⁵ Ry` (stopped at `9.9×10⁻⁴ Ry`). The 36-atom disordered magnetic `HEA` slabs (`Fe-Co-Ni-Cu`, `Ni-Mo-W-Si`) did not reach SCF convergence with `plain` mixing in 200 iterations and should be run via a two-step `nspin = 1 → nspin = 2` restart or smaller supercells.
+
+---
+
+## 2b. Unbiased `140M` (`top_k = 1000`) Raw-Physics Discovery & 72-Slab Triangulation
+
+Run on commit `cf78b39` (`results_pod_unbiased_140m/`, `HYDROGEN_EXPLORE_FRACTION=1.0`, `HYDROGEN_SEED=101`, `OOD` penalty removed from ranking, equal round-robin across all eligible classes, Sabatier desorption-aware ranking `E_eff = max(E_act, max(0, −2 ΔG_H), max(0, −ΔG_C))`, `693.26 s` Phase 1 on RTX 5090):
+
+* **Phase 0 literature controls:** Passed (`Spearman ρ = 1.000`, active mean `1.071 eV` vs. inert mean `2.130 eV`).
+* **Phase 2 live Cantera FFI (reversible `<=>`, `R1` prefactor scaled to `5.0×10³⁸` so `A·Γ³ ≈ 10¹³ s⁻¹`):** `best_conv = 0.9822`, `H₂` selectivity **`98.4–98.7%`**, net LCOH **`$1.026–1.029/kg`**.
+
+### Top All-Metal `CONSENSUS ACTIVE` Novel Hits (3-MLIP Triangulation, Active-Site Probed)
+
+All candidates below are **zero-PGM** (most also zero-`Ni`/`Co`) and contain no substitutional `C`/`N`/`P`/`S`/`O` atoms in the FCC slab:
+
+| Rank | Class | Composition | `eSEN-Dir` (eV) | `eSEN-Cons` (eV) | `UMA-s-1p2` (eV) | `ΔE_H` (`Cons`, eV) | Spread (eV) | Est. LCOH (\$/kg) | Notes |
+| ---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `3` | `SolidCatalyst` | **`Nb-Mn-V`** | `0.54` | `0.66` | `0.59` | `−0.95` | `0.127` | `$1.060` | Zero Ni/Fe/Co/PGM; mild `H*` binding (`E_eff = 0.589`) |
+| `5` | `SolidCatalyst` | **`V-Cu-W`** | `0.63` | `0.71` | `0.38` | `−0.96` | `0.326` | `$1.058` | Zero Ni/Fe/Co/PGM |
+| `10` | `SolidCatalyst` | **`Ta-Fe-Mo`** | `0.70` | `0.64` | `0.67` | `−0.98` | **`0.061`** | `$1.084` | Zero Ni/Co/PGM; tightest 3-model agreement |
+| `11` | `HEA` | **`V-Mn-Fe-Co-Nb-Ta`** | `0.71` | `0.80` | `0.78` | `−0.83` | `0.096` | `$1.010` | Zero PGM; 6-element refractory HEA |
+| `13` | `SolidCatalyst` | `Nb-Co-Mn` | `0.71` | `0.74` | `0.59` | `−0.81` | `0.151` | `$1.080` | Zero PGM |
+| `17` | `SolidCatalyst` | `Ta-Cu-Nb` | `0.74` | `0.61` | `0.50` | `−0.97` | `0.240` | `$1.085` | Zero Ni/Fe/Co/PGM |
+| `28` | `SolidCatalyst` | `W-Co-Mn` | `0.80` | `0.75` | `0.71` | `−0.81` | `0.090` | — | Zero PGM |
+| `32` | `SolidCatalyst` | **`Fe-Cu-W`** | `0.87` | `0.60` | `0.68` | `−0.78` | `0.271` | — | Earth-abundant; zero Ni/Co/PGM |
+| `66` | `SolidCatalyst` | **`W-Cr-Fe`** | `0.89` | `0.70` | `0.63` | `−0.88` | `0.260` | — | Ferritic steel; zero Ni/Co/PGM |
+| `63` | `HEA` | `Cr-Fe-Nb-Ta-W` | `0.82` | `1.01` | `1.04` | `−0.76` | `0.213` | — | Refractory HEA; zero Ni/Co/PGM |
+
+*(Also from the earlier `28M` `seed=42` unbiased sweep: **`HEA Mn-Fe-Cu-Mo`** `0.87 / 0.62 / 0.66 eV`, `ΔE_H = −0.60 eV`, `$1.179/kg` and **`HEA Mn-Fe-Mo-W-Re`** `0.84 / 0.92 / 0.87 eV`, `$1.125/kg`, both `CONSENSUS ACTIVE`.)*
+
+### High-Upside Non-Alloy / `HIGH-DISAGREEMENT` DFT Targets
+
+| Rank | Class | Composition | `eSEN-Dir` | `eSEN-Cons` | `UMA-s-1p2` | `ΔE_H` (`Cons`) | Why Send to DFT |
+| ---: | :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| `89` | `MAXPhase` | **`Ti-Si-C`** | `0.98` | **`0.60`** | **`0.37`** | `−0.38` | Real refractory MAX phase; ideal `H*` binding, zero Ni/Fe/Co/PGM |
+| `198` | `SAC` | **`Mn`** (`Mn-N₄-C`) | `1.54` | **`0.59`** | **`0.70`** | `−0.41` | Earth-abundant single-atom `Mn`; both conservative MLIPs strongly active |
+| `285` | `DAC` | **`Cr-Re`** | `1.55` | `0.87` | **`0.56`** | `−0.28` | Clean non-overbinding `H*`; strong conservative-MLIP activity |
+| `7` | `HEA` | `Ti-Cu-Nb-Mo-Ta` | `0.64` | **`0.33`** | **`0.27`** | `−1.01` | Conservative MLIPs far more active than direct `eSEN` |
+| `52` | `SolidCatalyst` | `Cu-Mo-W` | `0.97` | **`0.35`** | **`0.27`** | `−0.71` | Zero Ni/Fe/Co/PGM; huge upside in both conservative MLIPs |
+| `55` | `MoltenMetal` | `Pb-Ru` | `1.04` | `0.92` | `0.95` | `−0.37` | `CONSENSUS ACTIVE` liquid catalyst *(note `Pb` toxicity)* |
+
+*(Note: `SolidCatalyst` entries `#1 Nb-C-Mn`, `#2 Ti-N-S`, `#4 Nb-C-Mo`, `#9 Mn-C-Ta`, `#16 Mn-N-Nb` also scored `CONSENSUS ACTIVE`, `0.48–0.73 eV`, but were modeled as substitutional non-metals on FCC slabs; treat as leads for dedicated carbide/nitride/sulfide slab DFT rather than direct FCC alloys.)*
 
 ---
 
