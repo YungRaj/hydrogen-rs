@@ -96,6 +96,26 @@ pub fn select_diverse_indices(winners: &[ScoredCandidate], max_n: usize) -> Vec<
     }
     picks
 }
+
+/// Classify structural fidelity of a candidate's atomistic slab model so pure-metal alloys
+/// are cleanly separated from `SolidCatalyst`/`HEA` entries carrying substitutional non-metals
+/// (`C`, `N`, `O`, `P`, `S`, `B`, etc.) on an FCC metal lattice.
+pub fn classify_structure_fidelity(material_class: &str, elems: &[&str]) -> &'static str {
+    const SUBSTITUTIONAL_NONMETALS: &[&str] = &[
+        "C", "N", "O", "P", "S", "B", "H", "F", "Cl", "Br", "I", "Se", "Te",
+    ];
+    let is_alloy_class = matches!(
+        material_class,
+        "SolidCatalyst" | "HEA" | "SAA" | "SupportedNanoparticle"
+    );
+    if !is_alloy_class {
+        "class_native"
+    } else if elems.iter().any(|e| SUBSTITUTIONAL_NONMETALS.contains(e)) {
+        "substitutional_nonmetal_caveat"
+    } else {
+        "all_metal"
+    }
+}
 use crate::simulation::executables::resolve_executable;
 use crate::simulation::external_runner::run_external_solver;
 use crate::simulation::moose_backend::{build_moose_command, resolve_moose_executable};
@@ -1408,10 +1428,20 @@ pub fn run_full_campaign(
             "gross_lcoh_usd_kg": gross_lcoh,
             "base_lcoh_usd_kg": base_lcoh,
             "lab_confidence": lab_conf,
+            "structure_fidelity": classify_structure_fidelity(&w.material_class, &elem_refs_row),
+            "all_metal": classify_structure_fidelity(&w.material_class, &elem_refs_row) == "all_metal",
         }));
     }
     let leaderboard_path = results_root.join("evidence").join("cross_class_leaderboard.json");
     write_atomic_json(&leaderboard_path, &leaderboard_rows)?;
+    let all_metal_rows: Vec<&serde_json::Value> = leaderboard_rows
+        .iter()
+        .filter(|r| r.get("structure_fidelity").and_then(|v| v.as_str()) == Some("all_metal"))
+        .collect();
+    let _ = write_atomic_json(
+        &results_root.join("evidence").join("all_metal_leaderboard.json"),
+        &all_metal_rows,
+    );
 
     // Build an explicit Unconventional / Novelty Frontier excluding classic Ni/Fe/Co/PGM-only metals
     // so non-traditional chemistries (MAXPhase, SAC, DAC, MoltenMetal, Spinel, MetalFreeCarbon,
@@ -1444,8 +1474,8 @@ pub fn run_full_campaign(
     write_atomic_json(&novelty_path, &novelty_rows)?;
     md_report.push_str("\n## Unconventional / Novelty Discovery Frontier (Non-Traditional Classes or Non-Ni/Fe/Co/PGM)\n\n");
     md_report.push_str(
-        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Net LCOH ($/kg) | OOD Conf |\n\
-         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Net LCOH ($/kg) | Fidelity | OOD Conf |\n\
+         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | :--- | ---: |\n",
     );
     for r in novelty_rows.iter().take(25) {
         let rank_n = r["rank"].as_u64().unwrap_or(0);
@@ -1457,12 +1487,17 @@ pub fn run_full_campaign(
         let dh = r["de_h_ev"].as_f64().map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
         let ck = r["coking_index_ev"].as_f64().unwrap_or(0.0);
         let lcoh = r["base_lcoh_usd_kg"].as_f64().map_or_else(|| "—".to_owned(), |x| format!("${x:.3}"));
+        let fid = match r["structure_fidelity"].as_str().unwrap_or("") {
+            "all_metal" => "all-metal",
+            "substitutional_nonmetal_caveat" => "sub-nonmetal*",
+            _ => "native",
+        };
         let ood = winners
             .get((rank_n as usize).saturating_sub(1))
             .map(|w| w.ood_confidence)
             .unwrap_or(0.0);
         md_report.push_str(&format!(
-            "| {rank_n} | {cls} | {gidx} | {comp} | {ea:.3} | {dc} | {dh} | {ck:.3} | {lcoh} | {ood:.2} |\n"
+            "| {rank_n} | {cls} | {gidx} | {comp} | {ea:.3} | {dc} | {dh} | {ck:.3} | {lcoh} | {fid} | {ood:.2} |\n"
         ));
     }
     std::fs::write(&report_path, md_report)?;

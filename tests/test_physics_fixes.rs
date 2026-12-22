@@ -408,7 +408,15 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
 
     // Wave 5b: Sabatier desorption-aware effective barrier exposes H*/C* overbinding traps
     // without penalizing balanced catalysts.
-    use hydrogen::stages::orchestration::{sabatier_effective_barrier_ev, select_diverse_indices};
+    use hydrogen::stages::orchestration::{
+        classify_structure_fidelity, sabatier_effective_barrier_ev, select_diverse_indices,
+    };
+    assert_eq!(classify_structure_fidelity("SolidCatalyst", &["Nb", "Mn", "V"]), "all_metal");
+    assert_eq!(
+        classify_structure_fidelity("SolidCatalyst", &["Nb", "C", "Mn"]),
+        "substitutional_nonmetal_caveat"
+    );
+    assert_eq!(classify_structure_fidelity("MAXPhase", &["Ti", "Si", "C"]), "class_native");
     assert!((sabatier_effective_barrier_ev(0.971, 0.157, 0.713) - 0.971).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.050, -1.984, -0.882) - 3.968).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.500, 0.100, -1.200) - 1.200).abs() < 1e-9);
