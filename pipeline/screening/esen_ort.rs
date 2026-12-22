@@ -65,6 +65,10 @@ pub struct AdsorptionThermochemistry {
     pub de_c_ev: f64,
     /// Hydrogen binding energy `ΔE_H = E(slab+H*) - E(slab) - 0.5*E(H2)` `[eV]`.
     pub de_h_ev: f64,
+    /// Strongest-site oxygen binding energy `ΔE_O = E(slab+O*) - E(slab) - (E(H2O) - E(H2))` `[eV]`
+    /// (diagnostic for trace-steam oxidation tolerance; `None` when `HYDROGEN_SKIP_O_PROBE=1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub de_o_ev: Option<f64>,
     /// Slab coking susceptibility index `ΔE_C - 2*ΔE_H` `[eV]`.
     pub coking_index_ev: f64,
     /// Operating temperature `[K]` used for `ΔG(T)` ZPE + entropy corrections.
@@ -150,13 +154,14 @@ pub fn evaluate_adsorption_thermochemistry_onnx(
 }
 
 #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
-fn cached_gas_references(onnx_path: &Path, model_name: &str) -> Result<(f64, f64), MlipError> {
+fn cached_gas_references(onnx_path: &Path, model_name: &str) -> Result<(f64, f64, f64), MlipError> {
     use crate::screening::structure_builders::{build_gas_molecule, build_pristine_graphene};
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::{Mutex, OnceLock};
 
-    static GAS_REF_CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64), (f64, f64)>>> = OnceLock::new();
+    static GAS_REF_CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64), (f64, f64, f64)>>> =
+        OnceLock::new();
     let cutoff = std::env::var("HYDROGEN_ESEN_CUTOFF_A")
         .ok()
         .and_then(|s| s.parse::<f64>().ok())
@@ -167,8 +172,8 @@ fn cached_gas_references(onnx_path: &Path, model_name: &str) -> Result<(f64, f64
         cutoff.to_bits(),
     );
     let cache = GAS_REF_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(pair) = cache.lock().ok().and_then(|g| g.get(&cache_key).copied()) {
-        return Ok(pair);
+    if let Some(triple) = cache.lock().ok().and_then(|g| g.get(&cache_key).copied()) {
+        return Ok(triple);
     }
     let graphene = build_pristine_graphene(4, 4, 15.0);
     if graphene.atoms.is_empty() || graphene.atoms.iter().any(|a| a.symbol != "C") {
@@ -178,22 +183,26 @@ fn cached_gas_references(onnx_path: &Path, model_name: &str) -> Result<(f64, f64
     }
     let n_c = graphene.atoms.len() as f64;
     let h2 = build_gas_molecule("H2", 15.0);
-    let evals = evaluate_esen_onnx_batch(onnx_path, &[&graphene, &h2], model_name)?;
+    let h2o = build_gas_molecule("H2O", 15.0);
+    let evals = evaluate_esen_onnx_batch(onnx_path, &[&graphene, &h2, &h2o], model_name)?;
     let e_c_graphene = evals[0].total_energy_ev / n_c;
-    let e2 = evals[1].total_energy_ev;
-    if !e_c_graphene.is_finite() || !e2.is_finite() {
+    let e_h2 = evals[1].total_energy_ev;
+    let e_h2o = evals[2].total_energy_ev;
+    if !e_c_graphene.is_finite() || !e_h2.is_finite() || !e_h2o.is_finite() {
         return Err(MlipError::Inference(
             "non-finite gas/graphene reference energy from MLIP".to_owned(),
         ));
     }
     if let Ok(mut guard) = cache.lock() {
-        guard.insert(cache_key, (e_c_graphene, e2));
+        guard.insert(cache_key, (e_c_graphene, e_h2, e_h2o));
     }
-    Ok((e_c_graphene, e2))
+    Ok((e_c_graphene, e_h2, e_h2o))
 }
 
 #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
-fn build_adsorption_probe_slabs(slab: &Structure) -> (Structure, Structure, Structure, Structure) {
+fn build_adsorption_probe_slabs(
+    slab: &Structure,
+) -> (Structure, Structure, Structure, Structure, Structure, Structure) {
     use crate::screening::structure_builders::{add_adsorbate_hollow, add_adsorbate_on_top};
     // Freeze substrate atoms during adsorbate relaxation so E(slab+ads) - E(slab)
     // measures pure adsorbate binding without substrate reconstruction drift.
@@ -247,7 +256,18 @@ fn build_adsorption_probe_slabs(slab: &Structure) -> (Structure, Structure, Stru
     ensure_clearance(&mut slab_h_top, 1.25);
     let mut slab_h_hollow = add_adsorbate_hollow(&frozen_slab, "H", 1.00);
     ensure_clearance(&mut slab_h_hollow, 1.25);
-    (slab_c_top, slab_c_hollow, slab_h_top, slab_h_hollow)
+    let mut slab_o_top = add_adsorbate_on_top(&frozen_slab, "O", 1.65);
+    ensure_clearance(&mut slab_o_top, 1.45);
+    let mut slab_o_hollow = add_adsorbate_hollow(&frozen_slab, "O", 1.15);
+    ensure_clearance(&mut slab_o_hollow, 1.45);
+    (
+        slab_c_top,
+        slab_c_hollow,
+        slab_h_top,
+        slab_h_hollow,
+        slab_o_top,
+        slab_o_hollow,
+    )
 }
 
 #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
@@ -255,6 +275,7 @@ fn assemble_adsorption_thermo(
     e_slab: f64,
     e_slab_c: f64,
     e_slab_h: f64,
+    de_o_ev: Option<f64>,
     e_c_ref: f64,
     e_h2: f64,
     material_class: &str,
@@ -282,6 +303,7 @@ fn assemble_adsorption_thermo(
         e_slab_ev: e_slab,
         de_c_ev,
         de_h_ev,
+        de_o_ev,
         coking_index_ev,
         temperature_k: t_op,
         dg_c_ev,
@@ -402,19 +424,26 @@ pub fn evaluate_adsorption_thermochemistry_onnx_batch(
         if slabs.is_empty() {
             return Ok(Vec::new());
         }
-        let (e_c_ref, e_h2) = cached_gas_references(onnx_path, model_name)?;
+        let (e_c_ref, e_h2, e_h2o) = cached_gas_references(onnx_path, model_name)?;
+        let e_o_ref = e_h2o - e_h2;
+        let probe_o = !std::env::var("HYDROGEN_SKIP_O_PROBE").is_ok_and(|v| v == "1");
+        let stride = if probe_o { 6 } else { 4 };
         let relax_ads_cfg = RelaxationConfig {
             max_steps: 10,
             fmax_ev_a: 0.08,
             ..RelaxationConfig::default()
         };
-        let mut all_probes: Vec<Structure> = Vec::with_capacity(slabs.len() * 4);
+        let mut all_probes: Vec<Structure> = Vec::with_capacity(slabs.len() * stride);
         for &(slab, _, _) in slabs {
-            let (ct, ch, ht, hh) = build_adsorption_probe_slabs(slab);
+            let (ct, ch, ht, hh, ot, oh) = build_adsorption_probe_slabs(slab);
             all_probes.push(ct);
             all_probes.push(ch);
             all_probes.push(ht);
             all_probes.push(hh);
+            if probe_o {
+                all_probes.push(ot);
+                all_probes.push(oh);
+            }
         }
         let probe_refs: Vec<&Structure> = all_probes.iter().collect();
         let cfgs = vec![relax_ads_cfg; all_probes.len()];
@@ -439,12 +468,22 @@ pub fn evaluate_adsorption_thermochemistry_onnx_batch(
                     "non-finite clean slab energy for index {idx}"
                 )));
             }
-            let e_slab_c = min_ok(&results[4 * idx], &results[4 * idx + 1], "C*")?;
-            let e_slab_h = min_ok(&results[4 * idx + 2], &results[4 * idx + 3], "H*")?;
+            let base = stride * idx;
+            let e_slab_c = min_ok(&results[base], &results[base + 1], "C*")?;
+            let e_slab_h = min_ok(&results[base + 2], &results[base + 3], "H*")?;
+            let de_o_ev = if probe_o {
+                min_ok(&results[base + 4], &results[base + 5], "O*")
+                    .ok()
+                    .map(|eo| eo - e_slab - e_o_ref)
+                    .filter(|v| v.is_finite())
+            } else {
+                None
+            };
             out.push(assemble_adsorption_thermo(
                 e_slab,
                 e_slab_c,
                 e_slab_h,
+                de_o_ev,
                 e_c_ref,
                 e_h2,
                 mat_class,
@@ -485,13 +524,15 @@ pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
             )?;
             return Ok(batch_res.remove(0));
         }
-        let (e_c_ref, e_h2) = cached_gas_references(onnx_path, model_name)?;
+        let (e_c_ref, e_h2, e_h2o) = cached_gas_references(onnx_path, model_name)?;
+        let e_o_ref = e_h2o - e_h2;
+        let probe_o = !std::env::var("HYDROGEN_SKIP_O_PROBE").is_ok_and(|v| v == "1");
         let relax_ads_cfg = RelaxationConfig {
             max_steps: 10,
             fmax_ev_a: 0.08,
             ..RelaxationConfig::default()
         };
-        let (slab_c_top, slab_c_hollow, slab_h_top, slab_h_hollow) =
+        let (slab_c_top, slab_c_hollow, slab_h_top, slab_h_hollow, slab_o_top, slab_o_hollow) =
             build_adsorption_probe_slabs(slab);
         let eval_ads_energy = |st: &Structure| -> Result<f64, MlipError> {
             relax_structure_onnx(onnx_path, st, model_name, &relax_ads_cfg)
@@ -516,10 +557,19 @@ pub fn evaluate_adsorption_thermochemistry_onnx_at_temp(
                 min_pair(eval_ads_energy(&slab_h_top), eval_ads_energy(&slab_h_hollow))?,
             )
         };
+        let de_o_ev = if probe_o {
+            min_pair(eval_ads_energy(&slab_o_top), eval_ads_energy(&slab_o_hollow))
+                .ok()
+                .map(|eo| eo - e_slab - e_o_ref)
+                .filter(|v| v.is_finite())
+        } else {
+            None
+        };
         Ok(assemble_adsorption_thermo(
             e_slab,
             e_slab_c,
             e_slab_h,
+            de_o_ev,
             e_c_ref,
             e_h2,
             material_class,

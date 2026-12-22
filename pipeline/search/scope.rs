@@ -102,8 +102,11 @@ pub const PYROLYSIS_VOLATILE_ELEMENTS: &[&str] = &[
 pub const PYROLYSIS_DEMETALLATING_SINGLE_ATOMS: &[&str] =
     &["Zn", "Cd", "Hg", "Ga", "In", "Tl", "Pb", "Bi", "Sb", "Sn", "Al", "Ag"];
 
-const SOLID_NON_METALLIC_DOPANTS: &[&str] = &[
-    "C", "N", "O", "P", "S", "B", "H", "F", "Cl", "Br", "I", "Se", "Te",
+// Non-metals that volatilize (H2S/H2O/HX) or passivate bare metallic slabs under reducing H2/CH4.
+// Interstitial carbide/nitride/phosphide/boride formers (C, N, P, B) are routed to true rocksalt
+// B1(100) slabs in orchestration::build_candidate_structure instead of being dropped.
+const SOLID_EXCLUDED_NONMETALS: &[&str] = &[
+    "O", "S", "H", "F", "Cl", "Br", "I", "Se", "Te",
 ];
 
 const SAC_DESORBING_AXIAL_LIGANDS: &[&str] = &[
@@ -418,7 +421,7 @@ pub fn phase_stable_at_application_t(
                         PYROLYSIS_VOLATILE_ELEMENTS.contains(&d.as_str())
                             || low_melting_host_k(d).is_some_and(|tm| t_solid_check > tm)
                             || PYROLYSIS_OXOPHILIC_NONREDUCIBLE_METALS.contains(&d.as_str())
-                            || SOLID_NON_METALLIC_DOPANTS.contains(&d.as_str())
+                            || SOLID_EXCLUDED_NONMETALS.contains(&d.as_str())
                     })
                     .collect();
                 if !bad.is_empty() {

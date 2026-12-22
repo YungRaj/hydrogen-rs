@@ -383,6 +383,72 @@ pub fn build_hea_slab(
     Ok(base)
 }
 
+/// Build a rocksalt B1 `(100)` `2x2x3` interstitial compound slab (`6 M + 6 X = 12` atoms) for
+/// transition-metal carbides, nitrides, phosphides, and borides (`NbC`, `TiC`, `TiN`, `VC`, etc.).
+///
+/// The lattice parameter `a = 2 * (r_M + r_X)` uses the crystal-corrected metallic radius
+/// `0.5 * d_nn(metal)` plus the standard covalent/interstitial radius of `nonmetal`.
+pub fn build_rocksalt_100_slab(
+    metal: &str,
+    nonmetal: &str,
+    metal_dopant: Option<&str>,
+    vacuum_a: f64,
+) -> Structure {
+    let r_m = lattice_constant_a(metal)
+        .map(|(a, c)| 0.5 * close_packed_spacings(a, c).0)
+        .unwrap_or(1.40);
+    let r_x = match nonmetal {
+        "C" => 0.77,
+        "N" => 0.71,
+        "B" => 0.84,
+        "P" => 1.07,
+        _ => 0.77,
+    };
+    let d_mx = r_m + r_x;
+    let a = 2.0 * d_mx;
+    let vac = if vacuum_a.is_finite() && vacuum_a > 0.0 {
+        vacuum_a
+    } else {
+        12.0
+    };
+    let mut atoms = Vec::with_capacity(12);
+    let mut top_metal_replaced = false;
+    for l in 0..3usize {
+        let z = (l as f64) * d_mx;
+        let fixed = l == 0;
+        for ix in 0..2usize {
+            for iy in 0..2usize {
+                let is_metal = (ix + iy + l) % 2 == 0;
+                let sym = if is_metal {
+                    if l == 2 && !top_metal_replaced {
+                        if let Some(dop) = metal_dopant.filter(|&d| d != metal) {
+                            top_metal_replaced = true;
+                            dop
+                        } else {
+                            metal
+                        }
+                    } else {
+                        metal
+                    }
+                } else {
+                    nonmetal
+                };
+                atoms.push(Atom {
+                    symbol: sym.to_owned(),
+                    position: [(ix as f64) * d_mx, (iy as f64) * d_mx, z],
+                    fixed,
+                    magmom: default_magmom(sym),
+                });
+            }
+        }
+    }
+    Structure {
+        atoms,
+        cell: [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, 2.0 * d_mx + vac]],
+        pbc: [true, true, false],
+    }
+}
+
 /// Build a pristine (100% pure carbon, zero heteroatoms) `nx x ny` graphene sheet.
 pub fn build_pristine_graphene(nx: usize, ny: usize, vacuum_a: f64) -> Structure {
     let a_cc = 1.42_f64;

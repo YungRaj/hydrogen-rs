@@ -37,6 +37,10 @@ pub struct QEConfig {
     pub nstep: Option<usize>,
     /// Optional force convergence threshold in `[Ry/bohr]` for `relax` (`QE_FORC_CONV_THR`).
     pub forc_conv_thr: Option<f64>,
+    /// Optional QE `disk_io` override (e.g. `"low"` when saving wavefunctions for a warmup restart).
+    pub disk_io: Option<String>,
+    /// Optional QE `startingwfc` override (e.g. `"file"` for `nspin = 1 -> 2` warmup restarts).
+    pub startingwfc: Option<String>,
 }
 
 impl Default for QEConfig {
@@ -99,6 +103,8 @@ impl Default for QEConfig {
             mixing_beta,
             nstep,
             forc_conv_thr,
+            disk_io: None,
+            startingwfc: None,
         }
     }
 }
@@ -200,7 +206,9 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "  prefix = '{}',", cfg.prefix);
     let _ = writeln!(out, "  pseudo_dir = '{}',", cfg.pseudo_dir);
     let _ = writeln!(out, "  outdir = './tmp',");
-    if cfg.calculation == "scf" {
+    if let Some(ref dio) = cfg.disk_io {
+        let _ = writeln!(out, "  disk_io = '{dio}',");
+    } else if cfg.calculation == "scf" {
         let _ = writeln!(out, "  disk_io = 'none',");
     }
     let _ = writeln!(out, "  tprnfor = .true.,");
@@ -241,17 +249,14 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     let _ = writeln!(out, "&ELECTRONS");
     let _ = writeln!(out, "  electron_maxstep = 200,");
     let _ = writeln!(out, "  conv_thr = {:.1e},", cfg.conv_thr);
-    let mixing_mode = std::env::var("QE_MIXING_MODE").unwrap_or_else(|_| {
-        if cfg.nspin == 2 {
-            "plain".to_owned()
-        } else {
-            "local-TF".to_owned()
-        }
-    });
+    let mixing_mode = std::env::var("QE_MIXING_MODE").unwrap_or_else(|_| "local-TF".to_owned());
     let _ = writeln!(out, "  mixing_mode = '{mixing_mode}',");
     let _ = writeln!(out, "  mixing_beta = {:.2},", cfg.mixing_beta);
     if cfg.nspin == 2 {
         let _ = writeln!(out, "  mixing_ndim = 12,");
+    }
+    if let Some(ref swfc) = cfg.startingwfc {
+        let _ = writeln!(out, "  startingwfc = '{swfc}',");
     }
     let _ = writeln!(out, "/");
     if cfg.calculation != "scf" {

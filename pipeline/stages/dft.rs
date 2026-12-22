@@ -53,10 +53,15 @@ pub fn run_dft_stage_with_energies(
         let mut owned_st: Option<Structure> = None;
         if cid.starts_with("ref_") {
             qe_cfg.calculation = "scf".to_owned();
-            if cid == "ref_H2" || cid == "ref_CH4" {
+            if matches!(cid, "ref_H2" | "ref_CH4" | "ref_H2O") {
                 qe_cfg.k_points = [1, 1, 1];
             }
-        } else if (cid.ends_with("__C") || cid.ends_with("__H")) && qe_cfg.calculation != "scf" {
+        } else if (cid.ends_with("__C")
+            || cid.ends_with("__H")
+            || cid.ends_with("__O")
+            || cid.ends_with("__CH3"))
+            && qe_cfg.calculation != "scf"
+        {
             let mut frozen = st.clone();
             let n = frozen.atoms.len();
             if n > 1 {
@@ -73,13 +78,36 @@ pub fn run_dft_stage_with_energies(
         }
         let target_st = owned_st.as_ref().unwrap_or(st);
         let safe_cid = cid.replace(['/', '\\'], "_");
-        match run_pw_x(pw_executable, &work_root.join(safe_cid), target_st, &qe_cfg) {
-            Ok(res)
-                if res.converged
-                    && res.job_done
-                    && res.total_energy_ev.is_some()
-                    && (qe_cfg.calculation == "scf" || res.ionic_converged) =>
-            {
+        let job_dir = work_root.join(&safe_cid);
+        let is_ok = |res: &crate::validation::qe_workflows::QEParseResult, calc: &str| {
+            res.converged
+                && res.job_done
+                && res.total_energy_ev.is_some()
+                && (calc == "scf" || res.ionic_converged)
+        };
+        let first = run_pw_x(pw_executable, &job_dir, target_st, &qe_cfg);
+        let allow_warmup = !std::env::var("QE_DISABLE_NSPIN_WARMUP").is_ok_and(|v| v == "1");
+        let final_res = match first {
+            Ok(ref res) if is_ok(res, &qe_cfg.calculation) => first,
+            Ok(ref res) if allow_warmup && qe_cfg.nspin == 2 && !res.converged => {
+                // Two-step nspin=1 -> nspin=2 SCF restart rescues oscillating magnetic HEA slabs.
+                eprintln!("[dft] {cid} nspin=2 SCF did not converge; retrying via nspin=1 warmup");
+                let mut warm_cfg = qe_cfg.clone();
+                warm_cfg.calculation = "scf".to_owned();
+                warm_cfg.nspin = 1;
+                warm_cfg.conv_thr = warm_cfg.conv_thr.max(1.0e-4);
+                warm_cfg.disk_io = Some("low".to_owned());
+                let _ = run_pw_x(pw_executable, &job_dir, target_st, &warm_cfg);
+                let mut retry_cfg = qe_cfg.clone();
+                retry_cfg.startingwfc = Some("file".to_owned());
+                retry_cfg.disk_io = Some("low".to_owned());
+                retry_cfg.mixing_beta = retry_cfg.mixing_beta.min(0.05);
+                run_pw_x(pw_executable, &job_dir, target_st, &retry_cfg)
+            }
+            other => other,
+        };
+        match final_res {
+            Ok(res) if is_ok(&res, &qe_cfg.calculation) => {
                 (true, res.total_energy_ev.map(|e| (cid.to_owned(), e)))
             }
             Ok(res) => {

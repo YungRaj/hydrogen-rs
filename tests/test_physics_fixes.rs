@@ -414,7 +414,7 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     assert_eq!(classify_structure_fidelity("SolidCatalyst", &["Nb", "Mn", "V"]), "all_metal");
     assert_eq!(
         classify_structure_fidelity("SolidCatalyst", &["Nb", "C", "Mn"]),
-        "substitutional_nonmetal_caveat"
+        "interstitial_rocksalt"
     );
     assert_eq!(classify_structure_fidelity("MAXPhase", &["Ti", "Si", "C"]), "class_native");
 
@@ -444,6 +444,24 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
         phase_stable_at_application_t(&sc_o, Some(1073.15), APPLICATION_PYROLYSIS).status,
         ScopeStatus::OutOfScope
     );
+    // Wave 7: C/N/P/B dopants are admissible and route to true rocksalt B1(100) slabs (6 M + 6 X).
+    let mut sc_c = sc_o.clone();
+    sc_c[5] = GenomeElement::List(vec![GenomeElement::Str("Cr".into()), GenomeElement::Str("C".into())]);
+    assert_eq!(
+        phase_stable_at_application_t(&sc_c, Some(1073.15), APPLICATION_PYROLYSIS).status,
+        ScopeStatus::Candidate
+    );
+    let nbc = hydrogen::screening::structure_builders::build_rocksalt_100_slab("Nb", "C", Some("Mn"), 12.0);
+    assert_eq!(nbc.atoms.len(), 12);
+    assert_eq!(nbc.atoms.iter().filter(|a| a.symbol == "C").count(), 6);
+    assert_eq!(nbc.atoms.iter().filter(|a| a.symbol == "Mn").count(), 1);
+    assert!((nbc.cell[0][0] - 4.40).abs() < 0.15, "NbC B1 a ≈ 4.40 Å, got {}", nbc.cell[0][0]);
+    // QE warmup restart overrides render cleanly.
+    let mut qcfg = hydrogen::validation::qe_workflows::QEConfig::default();
+    qcfg.disk_io = Some("low".into());
+    qcfg.startingwfc = Some("file".into());
+    let qinp = hydrogen::validation::qe_workflows::render_pw_input(&nbc, &qcfg);
+    assert!(qinp.contains("disk_io = 'low'") && qinp.contains("startingwfc = 'file'"));
     assert!((sabatier_effective_barrier_ev(0.971, 0.157, 0.713) - 0.971).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.050, -1.984, -0.882) - 3.968).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.500, 0.100, -1.200) - 1.200).abs() < 1e-9);

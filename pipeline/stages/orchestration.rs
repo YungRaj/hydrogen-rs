@@ -45,8 +45,9 @@ use crate::screening::relaxation::{
 use crate::screening::structure_builders::{
     add_adsorbate_hollow, build_ch_dissociation_endpoints, build_fcc111_slab, build_gas_molecule,
     build_hea_slab, build_max_phase_slab, build_molten_metal_slab, build_mxene_slab,
-    build_native_metal_slab, build_perovskite_001_slab, build_pristine_graphene, build_sac_graphene,
-    build_spinel_slab, default_magmom, lattice_constant_a, Structure,
+    build_native_metal_slab, build_perovskite_001_slab, build_pristine_graphene,
+    build_rocksalt_100_slab, build_sac_graphene, build_spinel_slab, default_magmom,
+    lattice_constant_a, Structure,
 };
 use crate::search::design_space::ALL_MATERIAL_CLASSES;
 use crate::search::discovery::fast_non_dominated_sort;
@@ -98,19 +99,25 @@ pub fn select_diverse_indices(winners: &[ScoredCandidate], max_n: usize) -> Vec<
 }
 
 /// Classify structural fidelity of a candidate's atomistic slab model so pure-metal alloys
-/// are cleanly separated from `SolidCatalyst`/`HEA` entries carrying substitutional non-metals
-/// (`C`, `N`, `O`, `P`, `S`, `B`, etc.) on an FCC metal lattice.
+/// are cleanly separated from interstitial rocksalt carbides/nitrides/phosphides/borides
+/// (`C`, `N`, `P`, `B` routed to `build_rocksalt_100_slab`) and class-native compounds.
 pub fn classify_structure_fidelity(material_class: &str, elems: &[&str]) -> &'static str {
-    const SUBSTITUTIONAL_NONMETALS: &[&str] = &[
-        "C", "N", "O", "P", "S", "B", "H", "F", "Cl", "Br", "I", "Se", "Te",
-    ];
+    const INTERSTITIAL_X: &[&str] = &["C", "N", "P", "B"];
+    const OTHER_NONMETALS: &[&str] = &["O", "S", "H", "F", "Cl", "Br", "I", "Se", "Te"];
     let is_alloy_class = matches!(
         material_class,
         "SolidCatalyst" | "HEA" | "SAA" | "SupportedNanoparticle"
     );
     if !is_alloy_class {
         "class_native"
-    } else if elems.iter().any(|e| SUBSTITUTIONAL_NONMETALS.contains(e)) {
+    } else if matches!(material_class, "SolidCatalyst" | "SupportedNanoparticle")
+        && elems.iter().any(|e| INTERSTITIAL_X.contains(e))
+    {
+        "interstitial_rocksalt"
+    } else if elems
+        .iter()
+        .any(|e| INTERSTITIAL_X.contains(e) || OTHER_NONMETALS.contains(e))
+    {
         "substitutional_nonmetal_caveat"
     } else {
         "all_metal"
@@ -295,18 +302,35 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
         }
         "SolidCatalyst" => {
             let active = metals.first().copied().unwrap_or("Pt");
-            let mut slab = build_native_metal_slab(active, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_native_metal_slab("Pt", 2, 2, 3, 12.0).unwrap());
-            for (idx, &dopant) in metals.iter().skip(1).take(2).enumerate() {
-                if dopant != active {
-                    let pos = slab.atoms.len().saturating_sub(1 + idx);
-                    if let Some(atom) = slab.atoms.get_mut(pos) {
-                        atom.symbol = dopant.to_owned();
-                        atom.magmom = default_magmom(dopant);
+            // Route interstitial carbide/nitride/phosphide/boride dopants (C, N, P, B) to a true
+            // rocksalt B1(100) slab instead of dropping them via lattice_constant_a.
+            let interstitial_x = decoded_genome
+                .as_ref()
+                .and_then(|g| g.get(5))
+                .and_then(|el| match el {
+                    GenomeElement::List(dops) => dops
+                        .iter()
+                        .map(GenomeElement::as_str_lossy)
+                        .find(|d| matches!(d.as_str(), "C" | "N" | "P" | "B")),
+                    _ => None,
+                });
+            if let Some(x_elem) = interstitial_x {
+                let metal_dop = metals.iter().skip(1).copied().find(|&d| d != active);
+                build_rocksalt_100_slab(active, &x_elem, metal_dop, 12.0)
+            } else {
+                let mut slab = build_native_metal_slab(active, 2, 2, 3, 12.0)
+                    .unwrap_or_else(|_| build_native_metal_slab("Pt", 2, 2, 3, 12.0).unwrap());
+                for (idx, &dopant) in metals.iter().skip(1).take(2).enumerate() {
+                    if dopant != active {
+                        let pos = slab.atoms.len().saturating_sub(1 + idx);
+                        if let Some(atom) = slab.atoms.get_mut(pos) {
+                            atom.symbol = dopant.to_owned();
+                            atom.magmom = default_magmom(dopant);
+                        }
                     }
                 }
+                slab
             }
-            slab
         }
         "SAC" => {
             let metal = metals.first().copied().unwrap_or("Fe");
@@ -1409,6 +1433,17 @@ pub fn run_full_campaign(
             fmt_usd(base_lcoh),
             lab_conf
         ));
+        let de_o = thermo.and_then(|t| t.de_o_ev);
+        let ox_tier = de_o.map(|v| {
+            if v > -0.75 {
+                "tolerant"
+            } else if v > -1.30 {
+                "dry_feed"
+            } else {
+                "uhp_only"
+            }
+        });
+        let fidelity = classify_structure_fidelity(&w.material_class, &elem_refs_row);
         leaderboard_rows.push(serde_json::json!({
             "rank": rank + 1,
             "material_class": w.material_class,
@@ -1418,6 +1453,8 @@ pub fn run_full_campaign(
             "e_act_eff_ev": e_act_eff,
             "de_c_ev": de_c,
             "de_h_ev": de_h,
+            "de_o_ev": de_o,
+            "oxidation_tier": ox_tier,
             "dg_c_ev": dg_c,
             "dg_h_ev": dg_h,
             "coking_index_ev": coking,
@@ -1428,8 +1465,8 @@ pub fn run_full_campaign(
             "gross_lcoh_usd_kg": gross_lcoh,
             "base_lcoh_usd_kg": base_lcoh,
             "lab_confidence": lab_conf,
-            "structure_fidelity": classify_structure_fidelity(&w.material_class, &elem_refs_row),
-            "all_metal": classify_structure_fidelity(&w.material_class, &elem_refs_row) == "all_metal",
+            "structure_fidelity": fidelity,
+            "all_metal": fidelity == "all_metal",
         }));
     }
     let leaderboard_path = results_root.join("evidence").join("cross_class_leaderboard.json");
@@ -1489,6 +1526,7 @@ pub fn run_full_campaign(
         let lcoh = r["base_lcoh_usd_kg"].as_f64().map_or_else(|| "—".to_owned(), |x| format!("${x:.3}"));
         let fid = match r["structure_fidelity"].as_str().unwrap_or("") {
             "all_metal" => "all-metal",
+            "interstitial_rocksalt" => "rocksalt-B1",
             "substitutional_nonmetal_caveat" => "sub-nonmetal*",
             _ => "native",
         };
