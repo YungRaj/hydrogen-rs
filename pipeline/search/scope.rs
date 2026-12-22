@@ -102,6 +102,10 @@ pub const PYROLYSIS_VOLATILE_ELEMENTS: &[&str] = &[
 pub const PYROLYSIS_DEMETALLATING_SINGLE_ATOMS: &[&str] =
     &["Zn", "Cd", "Hg", "Ga", "In", "Tl", "Pb", "Bi", "Sb", "Sn", "Al", "Ag"];
 
+const SOLID_NON_METALLIC_DOPANTS: &[&str] = &[
+    "C", "N", "O", "P", "S", "B", "H", "F", "Cl", "Br", "I", "Se", "Te",
+];
+
 const SAC_DESORBING_AXIAL_LIGANDS: &[&str] = &[
     "CO", "NO", "CN", "OH", "OOH", "O2", "SH", "NH2", "NH3", "H2O", "py", "pyridine", "imidazole",
 ];
@@ -414,6 +418,7 @@ pub fn phase_stable_at_application_t(
                         PYROLYSIS_VOLATILE_ELEMENTS.contains(&d.as_str())
                             || low_melting_host_k(d).is_some_and(|tm| t_solid_check > tm)
                             || PYROLYSIS_OXOPHILIC_NONREDUCIBLE_METALS.contains(&d.as_str())
+                            || SOLID_NON_METALLIC_DOPANTS.contains(&d.as_str())
                     })
                     .collect();
                 if !bad.is_empty() {

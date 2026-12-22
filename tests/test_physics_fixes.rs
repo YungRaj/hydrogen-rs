@@ -428,6 +428,22 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     assert!(prefers_bcc(&["W", "Cr", "Fe"]));
     assert!(prefers_bcc(&["Nb", "Mn", "V"]));
     assert!(!prefers_bcc(&["Fe", "Co", "Ni", "Cu"]));
+    // Non-metallic SolidCatalyst dopants (C/N/O/P/S/B) are excluded so they cannot drop out and
+    // collapse distinct genomes onto identical metallic slabs (e.g. Mn-C-Cr == Mn-Cr-O).
+    let sc_o = vec![
+        GenomeElement::Str("SolidCatalyst".into()),
+        GenomeElement::Str("Mn".into()),
+        GenomeElement::Str("Al2O3".into()),
+        GenomeElement::Str("111".into()),
+        GenomeElement::Float(0.0),
+        GenomeElement::List(vec![GenomeElement::Str("Cr".into()), GenomeElement::Str("O".into())]),
+        GenomeElement::Int(1),
+        GenomeElement::Int(0),
+    ];
+    assert_eq!(
+        phase_stable_at_application_t(&sc_o, Some(1073.15), APPLICATION_PYROLYSIS).status,
+        ScopeStatus::OutOfScope
+    );
     assert!((sabatier_effective_barrier_ev(0.971, 0.157, 0.713) - 0.971).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.050, -1.984, -0.882) - 3.968).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.500, 0.100, -1.200) - 1.200).abs() < 1e-9);
