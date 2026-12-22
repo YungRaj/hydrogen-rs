@@ -56,6 +56,7 @@ def build_alloy_slab(elems, phase, rng, size=(3, 3, 4), vacuum=6.0):
         rng.shuffle(syms)
     sl.set_chemical_symbols(syms)
     sl.pbc = [True, True, False]
+    sl.info.clear()
     # Fix bottom half of layers
     zs = np.sort(np.unique(np.round(sl.positions[:, 2], 1)))
     z_cut = zs[len(zs) // 2 - 1] + 0.15
@@ -65,6 +66,7 @@ def build_alloy_slab(elems, phase, rng, size=(3, 3, 4), vacuum=6.0):
 
 def relax(st, calc, steps=20, fmax=0.06):
     at = st.copy()
+    at.info.clear()
     at.calc = calc
     if steps > 0:
         BFGS(at, logfile=None).run(fmax=fmax, steps=steps)
@@ -239,7 +241,8 @@ def main():
         print(
             f"{comp:14s} | {phase:6s} | {de_bf:+6.3f} | {rec['ea_mean_ev']:5.2f}±{rec['ea_std_ev']:4.2f}  | "
             f"{rec['ea_min_ev']:6.2f} | {rec['de_c_mean_ev']:+6.2f} | {rec['de_h_mean_ev']:+6.2f} | "
-            f"{rec['de_c_sub_minus_surf_ev']:+6.2f} | {rec['de_o_vs_h2o_ev']:+6.2f} | {seg_s}"
+            f"{rec['de_c_sub_minus_surf_ev']:+6.2f} | {rec['de_o_vs_h2o_ev']:+6.2f} | {seg_s}",
+            flush=True,
         )
 
     args.out.write_text(json.dumps(results, indent=2) + "\n")

@@ -104,6 +104,25 @@ Archived in `results_pod_unbiased_140m_s202/` (`703.79 s` Phase 1; fidelity spli
 * **`#32 SolidCatalyst W-Mn-V`:** `0.87 / 0.77 / 0.71 eV` (`ΔE_H = −0.91 eV`, zero Ni/Fe/Co/PGM)
 * **`#46 SolidCatalyst Cu-Cr-Mo`** *(high-disagreement upside)*: `0.94 / 0.57 / 0.46 eV` (`ΔE_H = −0.66 eV`, zero Ni/Fe/Co/PGM)
 
+### Stage-2 Reality Stress Test (`3×3×4` Disorder, `BCC(110)` vs `FCC(111)`, Segregation, `O*` Poisoning)
+
+Run with `scripts/reality_stress_test.py` (`eSEN-sm-conserving-all-oc25`, 6 random `3×3×4` 36-atom orderings per alloy, explicit `CH₃* + H*`, `ΔE_C,sub = ΔE_C(subsurface) − ΔE_C(surface)`, `ΔE_O` for `H₂O + * → O* + H₂`):
+
+| Alloy | Pref. Phase | `ΔE(B−F)` (eV/at) | `E_act` mean ± sd (eV) | `E_act` min | `ΔE_C` | `ΔE_H` | `C_sub` (eV) | `ΔE_O` (eV) | Surface Segregation (eV) | Practical Verdict |
+| :--- | :---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
+| **`Ni`** *(ref)* | `fcc111` | `+0.130` | `0.83 ± 0.16` | `0.69` | `+1.50` | `−0.43` | `−0.87` | **`+0.07`** | — | Textbook benchmark (matches `0.85–0.89 eV` exp.) |
+| **`Fe`** *(ref)* | `fcc111`* | `+0.429` | `0.98 ± 0.20` | `0.84` | `+1.16` | `−0.47` | `−0.16` | `−0.56` | — | Textbook benchmark |
+| **`Fe-Cu-W`** | `fcc111` | `+0.115` | **`0.69 ± 0.08`** | **`0.57`** | `+0.94` | `−0.64` | `−0.31` | **`−0.35`** | `Fe −0.09, Cu +0.02, W −0.04` | **Top practical zero-Ni/Co/PGM!** Faster than `Ni`, more O-resistant than `Fe`, no segregation |
+| **`Fe-Co-Ni-Cu`** | `fcc111` | `+0.169` | **`0.82 ± 0.04`** | `0.76` | `+0.48` | `−0.57` | `−0.27` | `−0.74` | `Fe −0.06, Co −0.06, Ni −0.08, Cu −0.08` | Rock-solid uniform PGM-free anchor (tightest `±0.04 eV` spread) |
+| **`W-Cr-Fe`** | `fcc111` | `+0.026` | **`0.63 ± 0.13`** | **`0.38`** | `+0.59` | `−0.70` | `−0.38` | `−1.01` | `W −0.08, Cr −0.02, Fe +0.08` | Fastest mean & well-mixed; needs dry feed (`<1 ppm H₂O`) |
+| **`Nb-Mn-V`** | **`bcc110`** | `−0.032` | `0.72 ± 0.19` | `0.55` | `+0.59` | `−0.73` | **`+0.48`** | `−1.51` | `Nb −0.12, Mn −0.08, V +0.12` | Fast on true `BCC(110)` & resists subsurface `C`, **but needs ultra-dry feed** |
+| **`Mn-Cr-V`** | **`bcc110`** | `−0.056` | `0.65 ± 0.27` | `0.25` | `+0.15` | `−0.71` | `−1.07` | `−1.17` | `Mn −0.04, Cr +0.12, V −0.04` | Fast on `BCC(110)`; strong subsurface `C` & dry-feed requirement |
+| **`Mn-Fe-Cu-Mo`** | `fcc111` | `+0.098` | `0.64 ± 0.13` | `0.41` | `+0.49` | `−0.70` | `−0.31` | `−1.13` | **`Cu −0.60`**, `Mn −0.19, Mo −0.09` | **Watch `Cu` segregation (`−0.60 eV`)** + dry-feed requirement |
+| **`Ti-Mn-Cu-Mo`** | `fcc111` | `+0.055` | `0.79 ± 0.17` | `0.58` | `+0.88` | `−0.53` | `+6.65` | `−1.43` | `Ti −0.20, Mn −0.15, Cu −0.03` | Needs ultra-dry feed (`Ti`/`Mn` oxophilic) |
+| **`Mo-Cu-Mn`** | `fcc111` | `+0.084` | `0.72 ± 0.12` | `0.55` | `+0.66` | `−0.65` | `−0.47` | `−1.28` | `Cu −0.18, Mo −0.04, Mn +0.08` | Needs dry feed; mild `Cu` enrichment |
+
+*(\*`eSEN-sm-conserving-all-oc25` is non-spin-polarized, so it favors `γ-Fe` FCC over ferromagnetic `α-Fe` BCC; spin-polarized DFT is queued on true `BCC(110)` for `W-Cr-Fe` and `Nb-Mn-V`, and on `FCC(111)` for `Fe-Cu-W`.)*
+
 ---
 
 ## 3. Hume-Rothery / Miedema Solid-Solution Synthesizability
