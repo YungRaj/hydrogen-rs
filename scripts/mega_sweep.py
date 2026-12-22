@@ -125,8 +125,9 @@ def merge_master(out_dir: Path, seed: int, seed_dir: Path, stats: dict, warnings
         else:
             prev_eff = master[k].get("e_act_eff_ev", master[k].get("e_act_ev", 99.0))
             if is_finite(eff) and (not is_finite(prev_eff) or eff < prev_eff):
+                if is_finite(prev_eff) and (prev_eff - eff) >= 0.02:
+                    improved += 1
                 master[k] = r
-                improved += 1
 
     ranked = sorted(
         master.values(),
@@ -263,6 +264,14 @@ def main() -> int:
         env["HYDROGEN_EXPLORE_FRACTION"] = explore_frac
         env["HYDROGEN_DFT_MAX_STRUCTURES"] = "0"
         env["HYDROGEN_EXPORT_SLABS"] = str(args.export_slabs)
+        # Export already-scored canonical keys so branch_search skips exhausted classes & duplicates.
+        master_path = args.out_dir / "master_leaderboard.json"
+        seen_keys_path = args.out_dir / "seen_keys.txt"
+        if master_path.is_file():
+            rows_m = json.loads(master_path.read_text())
+            keys = sorted({f"{canon_key(r)[0]}::{canon_key(r)[1]}" for r in rows_m})
+            seen_keys_path.write_text("\n".join(keys) + "\n")
+            env["HYDROGEN_SEEN_KEYS_FILE"] = str(seen_keys_path)
 
         t0 = time.time()
         log(f"Seed {seed} ({i+1}/{args.num_chunks}): launching explore={explore_frac} ...", log_path)

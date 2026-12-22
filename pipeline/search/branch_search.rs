@@ -12,9 +12,29 @@ pub fn run_branch_search(
     samples_per_class: u64,
     top_k: usize,
 ) -> Result<Vec<ScoredCandidate>, IndexedSpaceError> {
+    // Optional cross-chunk deduplication: pre-seed `seen_compositions` with previously scored
+    // `material_class::sorted-comp` keys so multi-seed mega-sweeps never waste GPU time
+    // re-scoring exhausted classes (SAA, SAC, MoltenMetal, MetalFreeCarbon, etc.).
+    let mut preseeded_seen: HashSet<(String, Vec<String>)> = HashSet::new();
+    if let Ok(path) = std::env::var("HYDROGEN_SEEN_KEYS_FILE") {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            for line in text.lines() {
+                if let Some((cls, comp)) = line.trim().split_once("::") {
+                    let mut parts: Vec<String> = comp
+                        .split('-')
+                        .filter(|p| !p.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    parts.sort();
+                    preseeded_seen.insert((cls.to_owned(), parts));
+                }
+            }
+        }
+    }
     let mut per_class: Vec<Vec<ScoredCandidate>> = Vec::new();
     let mut offset = 0u64;
-    let per_cls_fetch = (top_k * 2).max(32);
+    let fetch_mult = if preseeded_seen.is_empty() { 2 } else { 4 };
+    let per_cls_fetch = (top_k * fetch_mult).max(32);
     for &cls in ALL_MATERIAL_CLASSES {
         let size = class_size(cls).unwrap();
         let summary =
@@ -39,9 +59,10 @@ pub fn run_branch_search(
         offset += size;
     }
 
+    let has_preseeded = !preseeded_seen.is_empty();
     let mut selected = Vec::with_capacity(top_k);
     let mut seen_indices: HashSet<u64> = HashSet::new();
-    let mut seen_compositions: HashSet<(String, Vec<String>)> = HashSet::new();
+    let mut seen_compositions: HashSet<(String, Vec<String>)> = preseeded_seen;
 
     // True equal round-robin across ALL eligible material classes so giant classes (SolidCatalyst,
     // HEA) cannot starve smaller/unconventional classes (SAC, DAC, MoltenMetal, MAXPhase, Spinel,
@@ -74,7 +95,8 @@ pub fn run_branch_search(
     }
 
     // Fallback only if fewer than top_k distinct compositions exist (e.g. tiny unit-test sweeps)
-    if selected.len() < top_k {
+    // and cross-chunk deduplication is not active (never waste GPU cycles re-scoring seen keys).
+    if selected.len() < top_k && !has_preseeded {
         for rows in &per_class {
             for c in rows {
                 if selected.len() >= top_k {

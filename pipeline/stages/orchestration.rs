@@ -820,7 +820,34 @@ pub fn run_full_campaign(
         if std::fs::create_dir_all(&slabs_dir).is_ok() {
             let ref_gr = build_pristine_graphene(4, 4, 15.0);
             let _ = ref_gr.write_xyz(&slabs_dir.join("ref_graphene.extxyz"));
+            // Reserve half of exported slabs for oxidation-tolerant candidates (ΔE_O > -0.75 eV)
+            // so downstream 3-MLIP triangulation and DFT cover both fastest-overall and
+            // moisture-tolerant hits instead of only UHP-only oxophilic alloys.
+            let tol_quota = export_slabs_n / 2;
+            let mut export_picks: Vec<usize> = Vec::with_capacity(export_slabs_n);
+            let tol_indices: Vec<usize> = (0..winners.len())
+                .filter(|&i| {
+                    winner_thermos
+                        .get(i)
+                        .and_then(|t| t.as_ref())
+                        .and_then(|t| t.de_o_ev)
+                        .is_some_and(|o| o > -0.75)
+                })
+                .collect();
+            let tol_winners: Vec<ScoredCandidate> =
+                tol_indices.iter().map(|&i| winners[i].clone()).collect();
+            for rel_i in select_diverse_indices(&tol_winners, tol_quota) {
+                export_picks.push(tol_indices[rel_i]);
+            }
             for idx in select_diverse_indices(&winners, export_slabs_n) {
+                if export_picks.len() >= export_slabs_n {
+                    break;
+                }
+                if !export_picks.contains(&idx) {
+                    export_picks.push(idx);
+                }
+            }
+            for idx in export_picks {
                 if let Some(ref st) = relaxed_slabs[idx] {
                     let w = &winners[idx];
                     let cid = format!("{}_{}", w.material_class, w.global_index);
