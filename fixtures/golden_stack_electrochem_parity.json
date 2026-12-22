@@ -40,14 +40,14 @@
     "stack_cells": 400,
     "stack_net_power_kW": 224.74,
     "stack_system_efficiency": 0.3737,
-    "well_to_hydrogen_lhv_efficiency": 0.7072,
-    "well_to_power_lhv_efficiency": 0.2642,
-    "lcoh_base_usd_kg": 1.09,
-    "lcoh_optimistic_usd_kg": 0.154,
-    "lcoe_fuel_usd_kwh_e": 0.0972,
+    "well_to_hydrogen_lhv_efficiency": 0.7076,
+    "well_to_power_lhv_efficiency": 0.2644,
+    "lcoh_base_usd_kg": 1.088,
+    "lcoh_optimistic_usd_kg": 0.153,
+    "lcoe_fuel_usd_kwh_e": 0.0971,
     "lcoe_stack_capex_usd_kwh_e": 0.001,
-    "lcoe_total_usd_kwh_e": 0.0983,
-    "lcoe_optimistic_total_usd_kwh_e": 0.0148
+    "lcoe_total_usd_kwh_e": 0.0981,
+    "lcoe_optimistic_total_usd_kwh_e": 0.0147
   },
   "ntec_default": {
     "status": "complete",

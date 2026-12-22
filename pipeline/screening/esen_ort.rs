@@ -291,6 +291,100 @@ fn assemble_adsorption_thermo(
     }
 }
 
+/// Single metal result from the Phase 0 positive/negative literature control benchmark.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiteratureControlEntry {
+    /// FCC(111) element symbol (`"Ni"`, `"Pt"`, `"Pd"`, `"Cu"`, `"Ag"`, `"Au"`).
+    pub metal: String,
+    /// Role in the benchmark (`"active"` or `"inert"`).
+    pub role: String,
+    /// Predicted `ΔE_H` relative to `0.5 H2` `[eV]`.
+    pub de_h_ev: f64,
+    /// Predicted `ΔE_C` relative to pristine `C32` graphene `[eV]`.
+    pub de_c_ev: f64,
+    /// Predicted BEP `CH4 -> CH3* + H*` activation barrier `[eV]`.
+    pub e_act_bep_ev: f64,
+}
+
+/// Summary of the Phase 0 literature control benchmark across active (`Ni, Pt, Pd`) and inert (`Cu, Ag, Au`) metals.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiteratureControlReport {
+    /// Per-metal predictions.
+    pub entries: Vec<LiteratureControlEntry>,
+    /// Spearman rank correlation of `E_act` against expected literature ordering (`Ni, Pt, Pd < Cu < Au, Ag`).
+    pub spearman_rho: f64,
+    /// Mean `E_act` over active controls (`Ni, Pt, Pd`) `[eV]`.
+    pub active_mean_ev: f64,
+    /// Mean `E_act` over inert controls (`Cu, Ag, Au`) `[eV]`.
+    pub inert_mean_ev: f64,
+    /// Whether `active_mean_ev < inert_mean_ev - 0.30` and `spearman_rho >= 0.80`.
+    pub passed: bool,
+}
+
+/// Run the fast batched Phase 0 positive/negative literature control benchmark (`Ni, Pt, Pd, Cu, Ag, Au`).
+pub fn run_literature_controls_onnx(
+    onnx_path: &Path,
+    model_name: &str,
+) -> Result<LiteratureControlReport, MlipError> {
+    use crate::screening::structure_builders::build_fcc111_slab;
+    // Reference literature ordering (1 = lowest E_act, 6 = highest E_act): Pt/Ni/Pd < Cu < Au < Ag.
+    const CONTROLS: &[(&str, &str, f64)] = &[
+        ("Ni", "active", 1.0),
+        ("Pt", "active", 2.0),
+        ("Pd", "active", 3.0),
+        ("Cu", "inert", 4.0),
+        ("Au", "inert", 5.0),
+        ("Ag", "inert", 6.0),
+    ];
+    let mut slabs = Vec::with_capacity(CONTROLS.len());
+    for &(sym, _, _) in CONTROLS {
+        let s = build_fcc111_slab(sym, 2, 2, 3, 12.0)
+            .map_err(|e| MlipError::Inference(e.to_string()))?;
+        slabs.push(s);
+    }
+    let slab_refs: Vec<&Structure> = slabs.iter().collect();
+    let evals = evaluate_esen_onnx_batch(onnx_path, &slab_refs, model_name)?;
+    let inputs: Vec<(&Structure, f64, &str)> = slabs
+        .iter()
+        .zip(evals.iter())
+        .map(|(s, e)| (s, e.total_energy_ev, "SolidCatalyst"))
+        .collect();
+    let thermos = evaluate_adsorption_thermochemistry_onnx_batch(onnx_path, &inputs, model_name, 1073.15)?;
+    let mut entries = Vec::with_capacity(CONTROLS.len());
+    for (&(sym, role, _), th) in CONTROLS.iter().zip(thermos.iter()) {
+        entries.push(LiteratureControlEntry {
+            metal: sym.to_owned(),
+            role: role.to_owned(),
+            de_h_ev: th.de_h_ev,
+            de_c_ev: th.de_c_ev,
+            e_act_bep_ev: th.e_act_bep_ev,
+        });
+    }
+    let n = entries.len() as f64;
+    let mut idx_sorted: Vec<usize> = (0..entries.len()).collect();
+    idx_sorted.sort_by(|&a, &b| entries[a].e_act_bep_ev.total_cmp(&entries[b].e_act_bep_ev));
+    let mut pred_ranks = vec![0.0_f64; entries.len()];
+    for (rank, &idx) in idx_sorted.iter().enumerate() {
+        pred_ranks[idx] = (rank + 1) as f64;
+    }
+    let d2_sum: f64 = CONTROLS
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, _, ref_r))| (pred_ranks[i] - ref_r).powi(2))
+        .sum();
+    let spearman_rho = 1.0 - (6.0 * d2_sum) / (n * (n * n - 1.0));
+    let active_mean_ev = entries[0..3].iter().map(|e| e.e_act_bep_ev).sum::<f64>() / 3.0;
+    let inert_mean_ev = entries[3..6].iter().map(|e| e.e_act_bep_ev).sum::<f64>() / 3.0;
+    let passed = spearman_rho >= 0.80 && (inert_mean_ev - active_mean_ev) >= 0.30;
+    Ok(LiteratureControlReport {
+        entries,
+        spearman_rho,
+        active_mean_ev,
+        inert_mean_ev,
+        passed,
+    })
+}
+
 /// Evaluate `ΔE_C`, `ΔE_H`, `ΔG(T)` at `temperature_k` `[K]` across multiple slabs in lock-step
 /// batched ONNX relaxations (`3 * slabs.len()` adsorbate probes).
 pub fn evaluate_adsorption_thermochemistry_onnx_batch(

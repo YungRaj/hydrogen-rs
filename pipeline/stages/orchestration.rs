@@ -32,7 +32,8 @@ use crate::reactors::mechanism_yaml::write_surface_mechanism_yaml;
 use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode};
 use crate::screening::esen_ort::{
     evaluate_adsorption_thermochemistry_onnx, evaluate_adsorption_thermochemistry_onnx_batch,
-    model_supports_batching, AdsorptionThermochemistry,
+    model_supports_batching, run_literature_controls_onnx, AdsorptionThermochemistry,
+    LiteratureControlReport,
 };
 use crate::screening::fc_cathode_screener::screen_cathode_across_membranes;
 use crate::screening::mlip_neb::{run_mlip_neb_onnx, run_mlip_neb_onnx_batch, MlipNebSummary};
@@ -409,6 +410,7 @@ pub fn run_full_campaign(
     let mut mlip_summary: Option<(f64, f64, usize)> = None;
     let mut mlip_thermo: Option<AdsorptionThermochemistry> = None;
     let mut mlip_neb: Option<MlipNebSummary> = None;
+    let mut phase0_controls: Option<LiteratureControlReport> = None;
     let mut winner_thermos: Vec<Option<AdsorptionThermochemistry>> = vec![None; winners.len()];
     let mut relaxed_slabs: Vec<Option<Structure>> = vec![None; winners.len()];
     let resort_winners = |winners: &mut Vec<ScoredCandidate>,
@@ -445,6 +447,12 @@ pub fn run_full_campaign(
         }
     };
     if let Some(p) = onnx_path {
+        // Phase 0: fast batched positive/negative literature controls (Ni, Pt, Pd vs Cu, Au, Ag)
+        if !std::env::var("HYDROGEN_SKIP_PHASE0_CONTROLS").is_ok_and(|v| v == "1") {
+            if let Ok(ctrl) = run_literature_controls_onnx(p, "eSen-MD-Direct") {
+                phase0_controls = Some(ctrl);
+            }
+        }
         if model_supports_batching(p) && !winners.is_empty() {
             // 4-wave lock-step batched GPU execution (slabs -> adsorption -> re-rank -> NEB endpoints -> NEB FIRE)
             let raw_slabs: Vec<Structure> = winners.iter().map(build_candidate_structure).collect();
@@ -1210,6 +1218,7 @@ pub fn run_full_campaign(
         })
         .collect();
     let mut dft_residual_pass_count = 0usize;
+    let mut rank1_dft_passed = false;
     for (rank, w) in winners.iter().enumerate() {
         let elems = candidate_at(w.global_index)
             .map(|g| extract_genome_elements(&g))
@@ -1269,6 +1278,9 @@ pub fn run_full_campaign(
                 match (err_c, err_h) {
                     (Some(ec), Some(eh)) if ec <= 0.50 && eh <= 0.35 => {
                         dft_residual_pass_count += 1;
+                        if rank == 0 {
+                            rank1_dft_passed = true;
+                        }
                         1.0
                     }
                     (Some(ec), Some(eh)) => {
@@ -1355,6 +1367,8 @@ pub fn run_full_campaign(
         "max_grid_pfr_conversion": pfr_max_row.map(|r| r.ch4_conversion),
         "max_grid_pfr_temperature_k": pfr_max_row.map(|r| r.temperature_k),
         "dft_residual_pass_count": dft_residual_pass_count,
+        "rank1_dft_passed": rank1_dft_passed,
+        "phase0_controls": phase0_controls,
     });
     write_atomic_json(&residuals_path, &residuals_doc)?;
     let phase6_map = BTreeMap::from([
@@ -1374,11 +1388,18 @@ pub fn run_full_campaign(
     if !champ_viable {
         h2_failures.push("Champion lacks MLIP thermochemistry or exceeds 1.80 eV barrier".to_owned());
     }
-    if run_dft_ads && dft_calibrated_ok && dft_residual_pass_count == 0 {
-        h2_failures.push(
-            "No DFT-validated candidate passed MLIP-DFT residual gate (|ΔE_C|<=0.50 eV, |ΔE_H|<=0.35 eV)"
-                .to_owned(),
-        );
+    if let Some(ref ctrl) = phase0_controls {
+        if !ctrl.passed {
+            h2_failures.push(format!(
+                "Phase 0 literature controls failed (rho={:.3}, active={:.3} eV, inert={:.3} eV)",
+                ctrl.spearman_rho, ctrl.active_mean_ev, ctrl.inert_mean_ev
+            ));
+        }
+    }
+    if run_dft_ads && dft_calibrated_ok && !rank1_dft_passed {
+        h2_failures.push(format!(
+            "Rank 1 champion did not pass MLIP-DFT residual gate (|ΔE_C|<=0.50 eV, |ΔE_H|<=0.35 eV; {dft_residual_pass_count} other top-3 candidate(s) passed)"
+        ));
     }
     if let (Some(x1100), Some(xeq)) = (pfr_1100, eq_1100_1atm_y95) {
         if x1100 > xeq + 1e-3 {
@@ -1387,9 +1408,11 @@ pub fn run_full_campaign(
             ));
         }
     }
+    let controls_ok = phase0_controls.as_ref().is_none_or(|c| c.passed);
     let validated_champions = dft_calibrated_ok
         && champ_viable
-        && (!run_dft_ads || dft_residual_pass_count > 0);
+        && controls_ok
+        && (!run_dft_ads || rank1_dft_passed);
     let six_point = assess_campaign(
         SixPointCriteriaStatus {
             complete_search: disc_state.total_evaluated > 0,

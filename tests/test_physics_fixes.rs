@@ -370,4 +370,23 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     )
     .unwrap();
     assert!(tea_nan.h2_cost_usd_kg.is_finite());
+
+    // Wave 4: C3H8O3 glycerol has n_o = 3 (nu_c = 0.0), recycle_ratio scales with r_psa,
+    // and reversible Cantera mechanism uses <=> with NASA7 adsorption enthalpy offsets.
+    let glyc = hydrogen::reactors::feedstocks::resolve_feedstock(Some("glycerol")).unwrap();
+    assert_eq!(glyc.n_o, 3);
+    assert_eq!(glyc.nu_c(), 0.0);
+    let tea_norec = estimate_hydrogen_cost(
+        0.50,
+        "base",
+        TEAOptions {
+            psa_feedstock_recovery: 0.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(tea_norec.recycle_ratio, 0.0);
+    let yaml = hydrogen::reactors::mechanism_yaml::render_surface_mechanism_yaml("Ni", 0.89, -0.52, 0.83);
+    assert!(yaml.contains("<=>"));
+    assert!(!yaml.contains(" => "));
 }

@@ -70,7 +70,18 @@ pub fn interpolate_x_eq(t_k: f64) -> Result<f64, EquilibriumError> {
         let (t0, x0) = pair[0];
         let (t1, x1) = pair[1];
         if temperature <= t1 {
-            return Ok(x0 + (x1 - x0) * (temperature - t0) / (t1 - t0));
+            if (temperature - t0).abs() <= 1e-12 {
+                return Ok(x0);
+            }
+            if (temperature - t1).abs() <= 1e-12 {
+                return Ok(x1);
+            }
+            // Van 't Hoff piecewise-linear interpolation of ln(K_p) in 1/T (exact at endpoints).
+            let kp0 = 4.0 * x0 * x0 / (1.0 - x0 * x0).max(1e-15);
+            let kp1 = 4.0 * x1 * x1 / (1.0 - x1 * x1).max(1e-15);
+            let w = (1.0 / temperature - 1.0 / t0) / (1.0 / t1 - 1.0 / t0);
+            let kp = (kp0.ln() + w * (kp1.ln() - kp0.ln())).exp();
+            return Ok((kp / (4.0 + kp)).sqrt().clamp(0.0, 1.0));
         }
     }
     Ok(TABULATED_X_CH4_1BAR[TABULATED_X_CH4_1BAR.len() - 1].1)
@@ -167,8 +178,10 @@ mod tests {
     fn tabulated_endpoints_and_interpolation() {
         assert!((interpolate_x_eq(773.15).unwrap() - 0.385).abs() < 1e-12);
         assert!((interpolate_x_eq(1400.0).unwrap() - 0.993).abs() < 1e-12);
-        // Midpoint between 900 (0.684) and 1000 (0.842) is 0.763
-        assert!((interpolate_x_eq(950.0).unwrap() - 0.763).abs() < 1e-12);
+        // Van 't Hoff ln(K_p) interpolation in 1/T between 900 (0.684) and 1000 (0.842) K
+        // is strictly above the linear midpoint (0.763) on the concave upper branch (~0.7749).
+        let x950 = interpolate_x_eq(950.0).unwrap();
+        assert!(x950 > 0.774 && x950 < 0.776, "x950={x950}");
         assert!(interpolate_x_eq(700.0).is_err());
         assert!(interpolate_x_eq(1500.0).is_err());
         assert!(interpolate_x_eq(f64::NAN).is_err());

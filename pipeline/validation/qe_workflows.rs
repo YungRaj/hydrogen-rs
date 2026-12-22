@@ -250,6 +250,9 @@ pub fn render_pw_input(structure: &Structure, cfg: &QEConfig) -> String {
     });
     let _ = writeln!(out, "  mixing_mode = '{mixing_mode}',");
     let _ = writeln!(out, "  mixing_beta = {:.2},", cfg.mixing_beta);
+    if cfg.nspin == 2 {
+        let _ = writeln!(out, "  mixing_ndim = 12,");
+    }
     let _ = writeln!(out, "/");
     if cfg.calculation != "scf" {
         let _ = writeln!(out, "&IONS\n/");

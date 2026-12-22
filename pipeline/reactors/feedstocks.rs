@@ -72,7 +72,7 @@ impl HydrocarbonFeedstockSpec {
         if self.n_o == 0 {
             self.n_c as f64
         } else {
-            ((self.n_c as f64) - (self.n_o as f64)).max(0.25 * (self.n_c as f64))
+            ((self.n_c as f64) - (self.n_o as f64)).max(0.0)
         }
     }
 
@@ -374,7 +374,7 @@ pub const HYDROCARBON_FEEDSTOCKS: &[HydrocarbonFeedstockSpec] = &[
         name: "Crude Biodiesel Glycerol Byproduct (C3H8O3)",
         n_c: 3,
         n_h: 8,
-        n_o: 2,
+        n_o: 3,
         dh_rxn_298_kj_mol_feed: 138.00,
         ds_rxn_298_j_mol_k_feed: 410.00,
         dcp_rxn_j_mol_k_feed: 28.0,

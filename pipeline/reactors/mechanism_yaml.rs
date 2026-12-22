@@ -11,6 +11,16 @@ pub fn render_surface_mechanism_yaml(
     de_c_ev: f64,
 ) -> String {
     let ea_kj = (e_act_ev * 96.4853321233).max(5.0);
+    // Convert adsorption energies (eV) into thermodynamically consistent NASA7 enthalpy offsets a6 [K]
+    // anchored at 298.15 K (K/eV = 11604.518). Graphite C(B) is anchored to H°(298) = 0, S°(298) = 5.74 J/(mol K).
+    const K_PER_EV: f64 = 11_604.518_12;
+    let dh = if de_h_ev.is_finite() { de_h_ev.clamp(-2.0, 2.0) } else { -0.25 };
+    let dc = if de_c_ev.is_finite() { de_c_ev.clamp(-2.0, 4.0) } else { 0.50 };
+    let a6_h = dh * K_PER_EV - 1.5 * 298.15;
+    let a6_c = dc * K_PER_EV - 1.5 * 298.15;
+    let h_ch3_k = (-74_850.0 / 8.314_462_618) + (0.25 * dc + 0.55) * K_PER_EV;
+    let a6_ch3 = h_ch3_k - 3.0 * 298.15;
+    let a6_cb = -1.5 * 298.15;
     let mut out = String::new();
     let _ = writeln!(out, "# Auto-generated Cantera 3.0 mechanism for {catalyst_name}");
     let _ = writeln!(out, "# dE_H={de_h_ev:.3} eV, dE_C={de_c_ev:.3} eV");
@@ -88,43 +98,43 @@ species:
     model: NASA7
     temperature-ranges: [300.0, 1000.0, 3000.0]
     data:
-    - [3.0, 0.0, 0.0, 0.0, 0.0, -8000.0, 5.0]
-    - [3.0, 0.0, 0.0, 0.0, 0.0, -8000.0, 5.0]
+    - [3.0, 0.0, 0.0, 0.0, 0.0, {a6_ch3:.2}, -13.1]
+    - [3.0, 0.0, 0.0, 0.0, 0.0, {a6_ch3:.2}, -13.1]
 - name: H(S)
   composition: {{H: 1, Pt: 1}}
   thermo:
     model: NASA7
     temperature-ranges: [300.0, 1000.0, 3000.0]
     data:
-    - [1.5, 0.0, 0.0, 0.0, 0.0, -4000.0, 2.0]
-    - [1.5, 0.0, 0.0, 0.0, 0.0, -4000.0, 2.0]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, {a6_h:.2}, -6.55]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, {a6_h:.2}, -6.55]
 - name: C(S)
   composition: {{C: 1, Pt: 1}}
   thermo:
     model: NASA7
     temperature-ranges: [300.0, 1000.0, 3000.0]
     data:
-    - [1.5, 0.0, 0.0, 0.0, 0.0, -2000.0, 1.0]
-    - [1.5, 0.0, 0.0, 0.0, 0.0, -2000.0, 1.0]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, {a6_c:.2}, -7.55]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, {a6_c:.2}, -7.55]
 - name: C(B)
   composition: {{C: 1}}
   thermo:
     model: NASA7
     temperature-ranges: [300.0, 1000.0, 3000.0]
     data:
-    - [1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7]
-    - [1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, {a6_cb:.2}, -7.86]
+    - [1.5, 0.0, 0.0, 0.0, 0.0, {a6_cb:.2}, -7.86]
 
 surface-reactions:
-- equation: CH4 + 2 PT(S) => CH3(S) + H(S)
+- equation: CH4 + 2 PT(S) <=> CH3(S) + H(S)
   sticking-coefficient: {{A: 0.15, b: 0.0, Ea: {ea_kj:.3}}}
-- equation: CH3(S) + 3 PT(S) => C(S) + 3 H(S)
+- equation: CH3(S) + 3 PT(S) <=> C(S) + 3 H(S)
   rate-constant: {{A: 1.0e+24, b: 0.0, Ea: 45.0}}
-- equation: 2 CH3(S) => C2H4 + H2 + 2 PT(S)
+- equation: 2 CH3(S) <=> C2H4 + H2 + 2 PT(S)
   rate-constant: {{A: 2.0e+20, b: 0.0, Ea: 68.0}}
-- equation: 2 H(S) => H2 + 2 PT(S)
+- equation: 2 H(S) <=> H2 + 2 PT(S)
   rate-constant: {{A: 1.0e+21, b: 0.0, Ea: 60.0}}
-- equation: C(S) => C(B) + PT(S)
+- equation: C(S) <=> C(B) + PT(S)
   rate-constant: {{A: 1.0e+13, b: 0.0, Ea: 55.0}}
 "#
     );

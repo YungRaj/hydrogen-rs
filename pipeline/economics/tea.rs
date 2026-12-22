@@ -320,7 +320,7 @@ pub fn estimate_hydrogen_cost(
     let s_c = finite_or(opts.solid_c_selectivity, 1.0).clamp(0.0, 1.0);
     let s_h2 = finite_or(opts.h2_selectivity, 1.0).clamp(0.05, 1.0);
     let h2_yield_scale = 1.0 / s_h2;
-    let recycle_ratio = (1.0 - conversion) / conversion;
+    let recycle_ratio = r_psa * (1.0 - conversion) / conversion;
     let net_feedstock_utilization = conversion / (1.0 - r_psa * (1.0 - conversion)).max(1e-6);
 
     let dh_min_kwh_kg_h2 = (spec.dh_rxn_298_kj_mol_h2() / 2.016e-3 / 3600.0).max(0.0);
