@@ -21,6 +21,9 @@ pub fn render_surface_mechanism_yaml(
     let h_ch3_k = (-74_850.0 / 8.314_462_618) + (0.25 * dc + 0.55) * K_PER_EV;
     let a6_ch3 = h_ch3_k - 3.0 * 298.15;
     let a6_cb = -1.5 * 298.15;
+    // Ensure reverse barriers remain non-negative (endothermic desorption >= |ΔH_des| + 20 kJ/mol).
+    let ea_des_h2_kj = (-2.0 * dh * 96.4853321233 + 20.0).max(60.0);
+    let ea_des_c_kj = (-dc * 96.4853321233 + 20.0).max(55.0);
     let mut out = String::new();
     let _ = writeln!(out, "# Auto-generated Cantera 3.0 mechanism for {catalyst_name}");
     let _ = writeln!(out, "# dE_H={de_h_ev:.3} eV, dE_C={de_c_ev:.3} eV");
@@ -129,13 +132,14 @@ surface-reactions:
 - equation: CH4 + 2 PT(S) <=> CH3(S) + H(S)
   sticking-coefficient: {{A: 0.15, b: 0.0, Ea: {ea_kj:.3}}}
 - equation: CH3(S) + 3 PT(S) <=> C(S) + 3 H(S)
-  rate-constant: {{A: 1.0e+24, b: 0.0, Ea: 45.0}}
+  # 4-body lumped step: scale A by 1/Gamma^3 (Gamma = 2.72e-9 mol/cm^2) so A*Gamma^3 ~ 1e13 s^-1.
+  rate-constant: {{A: 5.0e+38, b: 0.0, Ea: 45.0}}
 - equation: 2 CH3(S) <=> C2H4 + H2 + 2 PT(S)
   rate-constant: {{A: 2.0e+20, b: 0.0, Ea: 68.0}}
 - equation: 2 H(S) <=> H2 + 2 PT(S)
-  rate-constant: {{A: 1.0e+21, b: 0.0, Ea: 60.0}}
+  rate-constant: {{A: 1.0e+21, b: 0.0, Ea: {ea_des_h2_kj:.2}}}
 - equation: C(S) <=> C(B) + PT(S)
-  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: 55.0}}
+  rate-constant: {{A: 1.0e+13, b: 0.0, Ea: {ea_des_c_kj:.2}}}
 "#
     );
     out

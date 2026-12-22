@@ -59,6 +59,43 @@ use crate::search::scope::{
 use crate::simulation::case_preparation::{
     prepare_moose_ntec_case, prepare_openfoam_fluidized_case,
 };
+
+/// Compute the desorption-aware Sabatier effective turnover barrier (eV) at operating
+/// temperature: `max(E_act, max(0, -2 ΔG_H), max(0, -ΔG_C))`.
+///
+/// Surfaces that strongly overbind `H*` (e.g. `O-H` traps on oxides) or `C*` are rate-limited
+/// by product desorption (`2 H* -> H2` or `C* -> C(s)`) rather than `C-H` bond cleavage.
+/// This keeps ranking purely thermodynamic without element- or class-specific bias.
+pub fn sabatier_effective_barrier_ev(e_act_ev: f64, dg_h_ev: f64, dg_c_ev: f64) -> f64 {
+    let dg_des_h2 = (-2.0 * dg_h_ev).max(0.0);
+    let dg_des_c = (-dg_c_ev).max(0.0);
+    e_act_ev.max(dg_des_h2).max(dg_des_c)
+}
+
+/// Select up to `max_n` candidate indices with material-class diversity first (top-1 from each
+/// distinct class in ranked order, always starting with index 0), then filling remaining slots
+/// in ranked order.
+pub fn select_diverse_indices(winners: &[ScoredCandidate], max_n: usize) -> Vec<usize> {
+    let mut picks: Vec<usize> = Vec::with_capacity(max_n.min(winners.len()));
+    let mut seen_classes: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (idx, w) in winners.iter().enumerate() {
+        if picks.len() >= max_n {
+            break;
+        }
+        if seen_classes.insert(w.material_class.as_str()) {
+            picks.push(idx);
+        }
+    }
+    for idx in 0..winners.len() {
+        if picks.len() >= max_n {
+            break;
+        }
+        if !picks.contains(&idx) {
+            picks.push(idx);
+        }
+    }
+    picks
+}
 use crate::simulation::executables::resolve_executable;
 use crate::simulation::external_runner::run_external_solver;
 use crate::simulation::moose_backend::{build_moose_command, resolve_moose_executable};
@@ -419,11 +456,20 @@ pub fn run_full_campaign(
         if winners.is_empty() {
             return;
         }
-        // Rank purely on raw MLIP physics [E_act, -coking_index, desorption_overbinding]
-        // (excluding OOD and cost penalties from objectives[3] so novel/exotic materials compete fairly).
+        // Rank purely on desorption-aware raw MLIP physics [E_act_eff, -coking_index, overbinding]
+        // (excluding OOD and cost penalties from objectives[3] so novel/exotic materials compete fairly,
+        // while keeping raw E_act_bep in objectives[0] to avoid double-counting in Cantera).
+        let eff_barrier = |idx: usize| -> f64 {
+            let ea = winners[idx].objectives[0];
+            match thermos[idx].as_ref() {
+                Some(th) => sabatier_effective_barrier_ev(ea, th.dg_h_ev, th.dg_c_ev),
+                None => ea,
+            }
+        };
         let obj_vecs: Vec<Vec<f64>> = winners
             .iter()
-            .map(|w| w.objectives[..3].to_vec())
+            .enumerate()
+            .map(|(i, w)| vec![eff_barrier(i), w.objectives[1], w.objectives[2]])
             .collect();
         let fronts = fast_non_dominated_sort(&obj_vecs);
         let mut order: Vec<(usize, usize)> = Vec::with_capacity(winners.len());
@@ -433,7 +479,7 @@ pub fn run_full_campaign(
                 let has_b = thermos[b].is_some();
                 has_b
                     .cmp(&has_a)
-                    .then_with(|| winners[a].objectives[0].total_cmp(&winners[b].objectives[0]))
+                    .then_with(|| eff_barrier(a).total_cmp(&eff_barrier(b)))
                     .then_with(|| winners[a].objectives[1].total_cmp(&winners[b].objectives[1]))
             });
             for idx in front {
@@ -546,25 +592,19 @@ pub fn run_full_campaign(
                 let ep_cfgs = vec![end_cfg; ep_refs.len()];
                 let ep_relaxed =
                     relax_structures_onnx_batch(p, &ep_refs, "eSen-MD-Direct", &ep_cfgs);
-                let mut valid_neb_indices = Vec::with_capacity(neb_indices.len());
                 let mut pairs = Vec::with_capacity(neb_indices.len());
-                for (j, &w_idx) in neb_indices.iter().enumerate() {
+                for j in 0..neb_indices.len() {
                     if let (Ok(r0), Ok(r1)) = (&ep_relaxed[2 * j], &ep_relaxed[2 * j + 1]) {
-                        valid_neb_indices.push(w_idx);
                         pairs.push((r0.structure.clone(), r1.structure.clone()));
                     }
                 }
                 if !pairs.is_empty() {
                     let neb_results =
                         run_mlip_neb_onnx_batch(p, &pairs, 5, 1.0, 120, 0.35, "eSen-MD-Direct");
-                    for (idx, res) in valid_neb_indices.into_iter().zip(neb_results.into_iter()) {
+                    for res in neb_results {
                         if let Ok(neb) = res {
-                            if neb.converged
-                                && neb.forward_barrier_ev > 0.05
-                                && neb.forward_barrier_ev < 4.5
-                            {
-                                winners[idx].objectives[0] = neb.forward_barrier_ev.clamp(0.05, 4.5);
-                            }
+                            // Record coarse 5-image NEB without overwriting the 4-probe BEP
+                            // objective[0], keeping ranking apples-to-apples across all winners.
                             if mlip_neb.is_none()
                                 || (neb.converged
                                     && !mlip_neb.as_ref().is_some_and(|m| m.converged))
@@ -653,12 +693,6 @@ pub fn run_full_campaign(
                             0.35,
                             "eSen-MD-Direct",
                         ) {
-                            if neb.converged
-                                && neb.forward_barrier_ev > 0.05
-                                && neb.forward_barrier_ev < 4.5
-                            {
-                                w.objectives[0] = neb.forward_barrier_ev.clamp(0.05, 4.5);
-                            }
                             local_neb = Some(neb);
                         }
                     }
@@ -702,6 +736,26 @@ pub fn run_full_campaign(
         &results_root.join("screening").join("top_candidates.json"),
         &winners,
     )?;
+    // Export class-diverse relaxed slabs (extended XYZ) so downstream cross-model triangulation
+    // or manual DFT runs work even when HYDROGEN_DFT_MAX_STRUCTURES=0.
+    let export_slabs_n = std::env::var("HYDROGEN_EXPORT_SLABS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(24);
+    if export_slabs_n > 0 && relaxed_slabs.iter().any(Option::is_some) {
+        let slabs_dir = results_root.join("screening").join("slabs");
+        if std::fs::create_dir_all(&slabs_dir).is_ok() {
+            let ref_gr = build_pristine_graphene(4, 4, 15.0);
+            let _ = ref_gr.write_xyz(&slabs_dir.join("ref_graphene.extxyz"));
+            for idx in select_diverse_indices(&winners, export_slabs_n) {
+                if let Some(ref st) = relaxed_slabs[idx] {
+                    let w = &winners[idx];
+                    let cid = format!("{}_{}", w.material_class, w.global_index);
+                    let _ = st.write_xyz(&slabs_dir.join(format!("{cid}.extxyz")));
+                }
+            }
+        }
+    }
     let mut phase1_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&disc_state)?)?;
     if let Some((e_ev, fmax, steps)) = mlip_summary {
@@ -842,24 +896,7 @@ pub fn run_full_campaign(
     // Select up to max_dft candidates with class diversity first (top-1 from each distinct
     // material class, always starting with Rank 1) so DFT validates the full discovery frontier
     // rather than multiple near-identical candidates from a single class.
-    let mut dft_pick_indices: Vec<usize> = Vec::with_capacity(max_dft);
-    let mut seen_dft_classes: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for (idx, w) in winners.iter().enumerate() {
-        if dft_pick_indices.len() >= max_dft {
-            break;
-        }
-        if seen_dft_classes.insert(w.material_class.as_str()) {
-            dft_pick_indices.push(idx);
-        }
-    }
-    for idx in 0..winners.len() {
-        if dft_pick_indices.len() >= max_dft {
-            break;
-        }
-        if !dft_pick_indices.contains(&idx) {
-            dft_pick_indices.push(idx);
-        }
-    }
+    let dft_pick_indices = select_diverse_indices(&winners, max_dft);
     let mut built_slabs = Vec::new();
     for &idx in &dft_pick_indices {
         let w = &winners[idx];
@@ -1260,6 +1297,11 @@ pub fn run_full_campaign(
         let thermo = winner_thermos.get(rank).and_then(|t| t.as_ref());
         let de_c = thermo.map(|t| t.de_c_ev);
         let de_h = thermo.map(|t| t.de_h_ev);
+        let dg_c = thermo.map(|t| t.dg_c_ev);
+        let dg_h = thermo.map(|t| t.dg_h_ev);
+        let e_act_eff = thermo
+            .map(|t| sabatier_effective_barrier_ev(w.objectives[0], t.dg_h_ev, t.dg_c_ev))
+            .unwrap_or(w.objectives[0]);
         let coking = thermo.map(|t| t.coking_index_ev).unwrap_or(-w.objectives[1]);
         let host_melt = host_melting_for(&w.material_class, &elems);
         let life_h = estimate_catalyst_lifetime_hours(&w.material_class, coking, 1073.15, host_melt);
@@ -1269,9 +1311,10 @@ pub fn run_full_campaign(
         } else {
             "PFR"
         };
-        // Arrhenius first-order conversion at 1073.15 K (matching analytical reactor prefactor A*tau = 1e4),
-        // strictly bounded by [0, eq_conv_ref] (2nd Law of Thermodynamics).
-        let k_rel = crate::utils::arrhenius_rate(1.0e4, w.objectives[0], 1073.15);
+        // Arrhenius first-order conversion at 1073.15 K using the desorption-aware Sabatier
+        // effective barrier (matching analytical reactor prefactor A*tau = 1e4), strictly bounded
+        // by [0, eq_conv_ref] (2nd Law of Thermodynamics).
+        let k_rel = crate::utils::arrhenius_rate(1.0e4, e_act_eff, 1073.15);
         let conv_est = (eq_conv_ref * (1.0 - (-k_rel).exp())).clamp(0.0, eq_conv_ref);
         let tea_row = if conv_est >= 0.005 {
             estimate_scenario_range(
@@ -1352,8 +1395,11 @@ pub fn run_full_campaign(
             "global_index": w.global_index,
             "composition": comp,
             "e_act_ev": w.objectives[0],
+            "e_act_eff_ev": e_act_eff,
             "de_c_ev": de_c,
             "de_h_ev": de_h,
+            "dg_c_ev": dg_c,
+            "dg_h_ev": dg_h,
             "coking_index_ev": coking,
             "conv_est_1073k": conv_est,
             "lifetime_h": life_h,
@@ -1382,8 +1428,16 @@ pub fn run_full_campaign(
         })
         .collect();
     novelty_rows.sort_by(|a, b| {
-        let ea = a.get("e_act_ev").and_then(|v| v.as_f64()).unwrap_or(f64::INFINITY);
-        let eb = b.get("e_act_ev").and_then(|v| v.as_f64()).unwrap_or(f64::INFINITY);
+        let ea = a
+            .get("e_act_eff_ev")
+            .or_else(|| a.get("e_act_ev"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(f64::INFINITY);
+        let eb = b
+            .get("e_act_eff_ev")
+            .or_else(|| b.get("e_act_ev"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(f64::INFINITY);
         ea.total_cmp(&eb)
     });
     let novelty_path = results_root.join("evidence").join("novelty_frontier.json");

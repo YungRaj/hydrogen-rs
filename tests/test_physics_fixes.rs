@@ -389,6 +389,9 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     let yaml = hydrogen::reactors::mechanism_yaml::render_surface_mechanism_yaml("Ni", 0.89, -0.52, 0.83);
     assert!(yaml.contains("<=>"));
     assert!(!yaml.contains(" => "));
+    assert!(yaml.contains("5.0e+38"), "4-body R1 prefactor must scale by 1/Gamma^3");
+    let yaml_strong_h = hydrogen::reactors::mechanism_yaml::render_surface_mechanism_yaml("W-Pd-V", 0.69, -0.81, 0.08);
+    assert!(yaml_strong_h.contains("Ea: 176.31"), "H2 desorption barrier must exceed |dH_des| + 20 kJ/mol");
 
     // Wave 5: refractory Zr/Hf/Sc MAX phases are admissible; round-robin branch_search gives equal class spread
     for m in ["Ti", "Zr", "Hf", "Sc"] {
@@ -402,4 +405,16 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     let distinct_classes: std::collections::HashSet<&str> =
         rr.iter().map(|c| c.material_class.as_str()).collect();
     assert!(distinct_classes.len() >= 5, "expected diverse round-robin classes, got {distinct_classes:?}");
+
+    // Wave 5b: Sabatier desorption-aware effective barrier exposes H*/C* overbinding traps
+    // without penalizing balanced catalysts.
+    use hydrogen::stages::orchestration::{sabatier_effective_barrier_ev, select_diverse_indices};
+    assert!((sabatier_effective_barrier_ev(0.971, 0.157, 0.713) - 0.971).abs() < 1e-9);
+    assert!((sabatier_effective_barrier_ev(0.050, -1.984, -0.882) - 3.968).abs() < 1e-9);
+    assert!((sabatier_effective_barrier_ev(0.500, 0.100, -1.200) - 1.200).abs() < 1e-9);
+    let picks = select_diverse_indices(&rr, distinct_classes.len());
+    assert_eq!(picks[0], 0);
+    let picked_classes: std::collections::HashSet<&str> =
+        picks.iter().map(|&i| rr[i].material_class.as_str()).collect();
+    assert_eq!(picked_classes.len(), distinct_classes.len());
 }
