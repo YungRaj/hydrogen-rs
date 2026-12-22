@@ -417,6 +417,17 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
         "substitutional_nonmetal_caveat"
     );
     assert_eq!(classify_structure_fidelity("MAXPhase", &["Ti", "Si", "C"]), "class_native");
+
+    // Wave 6: true BCC(110) geometry and Guo et al. VEC crystal routing
+    use hydrogen::screening::structure_builders::{build_bcc110_slab, prefers_bcc};
+    let w_bcc = build_bcc110_slab("W", 2, 2, 3, 12.0).unwrap();
+    assert_eq!(w_bcc.atoms.len(), 12);
+    let a_w = hydrogen::screening::structure_builders::lattice_constant_a("W").unwrap().0;
+    assert!((w_bcc.cell[0][0] - 2.0 * a_w).abs() < 1e-6);
+    assert!((w_bcc.cell[2][2] - (2.0 * a_w / 2.0_f64.sqrt() + 12.0)).abs() < 1e-6);
+    assert!(prefers_bcc(&["W", "Cr", "Fe"]));
+    assert!(prefers_bcc(&["Nb", "Mn", "V"]));
+    assert!(!prefers_bcc(&["Fe", "Co", "Ni", "Cu"]));
     assert!((sabatier_effective_barrier_ev(0.971, 0.157, 0.713) - 0.971).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.050, -1.984, -0.882) - 3.968).abs() < 1e-9);
     assert!((sabatier_effective_barrier_ev(0.500, 0.100, -1.200) - 1.200).abs() < 1e-9);

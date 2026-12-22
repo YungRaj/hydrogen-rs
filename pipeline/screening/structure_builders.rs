@@ -202,7 +202,129 @@ pub fn build_fcc111_slab(
     })
 }
 
-/// Build an equiatomic HEA FCC(111) slab cycling over `elements`.
+/// Standard valence electron concentration (VEC) for alloy phase prediction (Guo et al. 2011).
+pub fn valence_electron_count(symbol: &str) -> Option<f64> {
+    Some(match symbol {
+        "Li" | "Na" | "K" | "Rb" | "Cs" => 1.0,
+        "Mg" | "Ca" | "Sr" | "Ba" => 2.0,
+        "Sc" | "Y" | "La" | "Ce" | "Al" | "Ga" | "In" | "Tl" | "B" => 3.0,
+        "Ti" | "Zr" | "Hf" | "Si" | "Ge" | "Sn" | "Pb" | "C" => 4.0,
+        "V" | "Nb" | "Ta" | "N" | "P" | "As" | "Sb" | "Bi" => 5.0,
+        "Cr" | "Mo" | "W" => 6.0,
+        "Mn" | "Re" => 7.0,
+        "Fe" | "Ru" | "Os" => 8.0,
+        "Co" | "Rh" | "Ir" => 9.0,
+        "Ni" | "Pd" | "Pt" => 10.0,
+        "Cu" | "Ag" | "Au" => 11.0,
+        "Zn" | "Cd" | "Hg" => 12.0,
+        _ => return None,
+    })
+}
+
+/// Build a primitive BCC(110) surface slab (`nx x ny` rhombic cells, `layers` ABAB layers,
+/// `vacuum_a` Angstrom vacuum along `z`) with exact nearest-neighbor distance `d_nn = a*sqrt(3)/2`
+/// and interlayer spacing `d_layer = a/sqrt(2)`.
+pub fn build_bcc110_slab(
+    symbol: &str,
+    nx: usize,
+    ny: usize,
+    layers: usize,
+    vacuum_a: f64,
+) -> Result<Structure, StructureError> {
+    if nx == 0 || ny == 0 || layers == 0 || !vacuum_a.is_finite() || vacuum_a <= 0.0 {
+        return Err(StructureError::InvalidDimensions { nx, ny, layers });
+    }
+    let (a, crystal) = lattice_constant_a(symbol)
+        .ok_or_else(|| StructureError::UnknownElement(symbol.to_owned()))?;
+    let a_bcc = if crystal == "bcc" {
+        a
+    } else {
+        2.0 * close_packed_spacings(a, crystal).0 / 3.0_f64.sqrt()
+    };
+    let d_layer = a_bcc / 2.0_f64.sqrt();
+    let v1 = [a_bcc, 0.0, 0.0];
+    let v2 = [0.5 * a_bcc, d_layer, 0.0];
+    let mut atoms = Vec::with_capacity(nx * ny * layers);
+    let mag = default_magmom(symbol);
+    let fix_layers = layers / 2;
+
+    for l in 0..layers {
+        let shift_x = if l % 2 == 1 { 0.5 * a_bcc } else { 0.0 };
+        let z = (l as f64) * d_layer;
+        for ix in 0..nx {
+            for iy in 0..ny {
+                let x = (ix as f64) * v1[0] + (iy as f64) * v2[0] + shift_x;
+                let y = (iy as f64) * v2[1];
+                atoms.push(Atom {
+                    symbol: symbol.to_owned(),
+                    position: [x, y, z],
+                    fixed: l < fix_layers,
+                    magmom: mag,
+                });
+            }
+        }
+    }
+
+    let total_z = ((layers.saturating_sub(1)) as f64) * d_layer + vacuum_a;
+    Ok(Structure {
+        atoms,
+        cell: [
+            [(nx as f64) * v1[0], 0.0, 0.0],
+            [(ny as f64) * v2[0], (ny as f64) * v2[1], 0.0],
+            [0.0, 0.0, total_z],
+        ],
+        pbc: [true, true, false],
+    })
+}
+
+/// Build the ground-state close-packed surface slab for `symbol`: `BCC(110)` for BCC elements,
+/// `FCC(111)` (with crystal-corrected nearest-neighbor spacing) for FCC/HCP elements.
+pub fn build_native_metal_slab(
+    symbol: &str,
+    nx: usize,
+    ny: usize,
+    layers: usize,
+    vacuum_a: f64,
+) -> Result<Structure, StructureError> {
+    if let Some((_, "bcc")) = lattice_constant_a(symbol) {
+        build_bcc110_slab(symbol, nx, ny, layers, vacuum_a)
+    } else {
+        build_fcc111_slab(symbol, nx, ny, layers, vacuum_a)
+    }
+}
+
+/// Predict whether an alloy composition prefers `BCC(110)` over `FCC(111)` using Guo et al.
+/// valence electron concentration (`VEC < 6.87` => BCC; `6.87 <= VEC < 8.0` => majority BCC).
+pub fn prefers_bcc(elements: &[&str]) -> bool {
+    let (vec_sum, vec_n) = elements.iter().fold((0.0_f64, 0usize), |(s, c), &el| {
+        if let Some(v) = valence_electron_count(el) {
+            (s + v, c + 1)
+        } else {
+            (s, c)
+        }
+    });
+    if vec_n == 0 {
+        return false;
+    }
+    let avg_vec = vec_sum / (vec_n as f64);
+    if avg_vec < 6.87 {
+        return true;
+    }
+    if avg_vec >= 8.0 {
+        return false;
+    }
+    let (n_bcc, n_other) = elements.iter().fold((0usize, 0usize), |(b, o), &el| {
+        match lattice_constant_a(el).map(|(_, c)| c) {
+            Some("bcc") => (b + 1, o),
+            Some(_) => (b, o + 1),
+            None => (b, o),
+        }
+    });
+    n_bcc > n_other
+}
+
+/// Build an equiatomic HEA slab cycling over `elements`, routed to `BCC(110)` or `FCC(111)`
+/// via Guo et al. `VEC` (`prefers_bcc`).
 ///
 /// Vegard's-law scaling averages crystal-corrected nearest-neighbor distances `d_nn`
 /// over matched elements only, keeping `vacuum_a` unscaled along `z`.
@@ -227,9 +349,19 @@ pub fn build_hea_slab(
         return Err(StructureError::UnknownElement(elements.join("-")));
     }
     let d_nn_avg = dnn_sum / (matched as f64);
-    let d_nn_ni = 3.524 / 2.0_f64.sqrt();
-    let mut base = build_fcc111_slab("Ni", nx, ny, layers, vacuum_a)?;
-    let scale = d_nn_avg / d_nn_ni;
+    let (mut base, d_nn_ref) = if prefers_bcc(elements) {
+        let (a_fe, _) = lattice_constant_a("Fe").unwrap_or((2.866, "bcc"));
+        (
+            build_bcc110_slab("Fe", nx, ny, layers, vacuum_a)?,
+            a_fe * 3.0_f64.sqrt() / 2.0,
+        )
+    } else {
+        (
+            build_fcc111_slab("Ni", nx, ny, layers, vacuum_a)?,
+            3.524 / 2.0_f64.sqrt(),
+        )
+    };
+    let scale = d_nn_avg / d_nn_ref;
     let mut max_z = 0.0_f64;
     for (idx, atom) in base.atoms.iter_mut().enumerate() {
         let sym = elements[idx % elements.len()];

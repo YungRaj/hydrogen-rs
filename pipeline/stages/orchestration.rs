@@ -45,8 +45,8 @@ use crate::screening::relaxation::{
 use crate::screening::structure_builders::{
     add_adsorbate_hollow, build_ch_dissociation_endpoints, build_fcc111_slab, build_gas_molecule,
     build_hea_slab, build_max_phase_slab, build_molten_metal_slab, build_mxene_slab,
-    build_perovskite_001_slab, build_pristine_graphene, build_sac_graphene, build_spinel_slab, default_magmom,
-    lattice_constant_a, Structure,
+    build_native_metal_slab, build_perovskite_001_slab, build_pristine_graphene, build_sac_graphene,
+    build_spinel_slab, default_magmom, lattice_constant_a, Structure,
 };
 use crate::search::design_space::ALL_MATERIAL_CLASSES;
 use crate::search::discovery::fast_non_dominated_sort;
@@ -277,12 +277,12 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
     let build_multi_or_single = |syms: &[&str], default_sym: &str| -> Structure {
         if syms.len() >= 2 {
             build_hea_slab(syms, 2, 2, 3, 12.0)
-                .or_else(|_| build_fcc111_slab(syms[0], 2, 2, 3, 12.0))
-                .unwrap_or_else(|_| build_fcc111_slab(default_sym, 2, 2, 3, 12.0).unwrap())
+                .or_else(|_| build_native_metal_slab(syms[0], 2, 2, 3, 12.0))
+                .unwrap_or_else(|_| build_native_metal_slab(default_sym, 2, 2, 3, 12.0).unwrap())
         } else {
             let sym = syms.first().copied().unwrap_or(default_sym);
-            build_fcc111_slab(sym, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab(default_sym, 2, 2, 3, 12.0).unwrap())
+            build_native_metal_slab(sym, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_native_metal_slab(default_sym, 2, 2, 3, 12.0).unwrap())
         }
     };
 
@@ -295,8 +295,8 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
         }
         "SolidCatalyst" => {
             let active = metals.first().copied().unwrap_or("Pt");
-            let mut slab = build_fcc111_slab(active, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab("Pt", 2, 2, 3, 12.0).unwrap());
+            let mut slab = build_native_metal_slab(active, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_native_metal_slab("Pt", 2, 2, 3, 12.0).unwrap());
             for (idx, &dopant) in metals.iter().skip(1).take(2).enumerate() {
                 if dopant != active {
                     let pos = slab.atoms.len().saturating_sub(1 + idx);
@@ -411,8 +411,8 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
         "SAA" => {
             // SAA genome order: [class, trace_metal, host_metal, facet, loading_ppm]
             let host = metals.get(1).copied().or_else(|| metals.first().copied()).unwrap_or("Cu");
-            let mut slab = build_fcc111_slab(host, 2, 2, 3, 12.0)
-                .unwrap_or_else(|_| build_fcc111_slab("Cu", 2, 2, 3, 12.0).unwrap());
+            let mut slab = build_native_metal_slab(host, 2, 2, 3, 12.0)
+                .unwrap_or_else(|_| build_native_metal_slab("Cu", 2, 2, 3, 12.0).unwrap());
             if let Some(&trace) = metals.first() {
                 if trace != host {
                     if let Some(last) = slab.atoms.last_mut() {
