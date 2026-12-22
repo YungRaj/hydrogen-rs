@@ -2,7 +2,7 @@
 
 use crate::screening::esen_ort::atomic_number;
 use crate::screening::objectives::element_descriptors;
-use crate::screening::ood::{compute_model_confidence, confidence_penalty};
+use crate::screening::ood::compute_model_confidence;
 use crate::search::discovery::fast_non_dominated_sort;
 use crate::search::indexed_space::{candidate_at, total_size, IndexedSpaceError};
 use crate::search::scope::{
@@ -111,10 +111,10 @@ fn score_candidate(global_index: u64) -> Option<(u64, String, f64, [f64; 4])> {
     }
 
     let conf = compute_model_confidence(&material_class, &elem_refs);
-    let penalty = confidence_penalty(conf);
 
     // Compute d-band center (mean & dispersion) and electronegativity proxy from element descriptors.
-    // Penalizing d_std prevents average-gaming (e.g. mixing early + post-transition metals to mimic Ni).
+    // Note: ood_confidence is kept strictly informational (never added as a search penalty)
+    // so unfamiliar/novel classes and elements are not suppressed in favor of Ni/Fe/Co baselines.
     let mut d_vals: Vec<f64> = Vec::with_capacity(elem_refs.len());
     let mut en_sum = 0.0_f64;
     let mut count = 0usize;
@@ -133,19 +133,17 @@ fn score_candidate(global_index: u64) -> Option<(u64, String, f64, [f64; 4])> {
         (-1.5, 0.0, 1.9)
     };
 
-    // 4-objective minimization vector matching TURQUOISE_OBJECTIVES (Ruban/Hammer-Norskov: Ni ≈ -1.29 eV, Pt ≈ -2.25 eV).
+    // 4-objective minimization vector matching TURQUOISE_OBJECTIVES (Ruban/Hammer-Norskov).
     // Coking susceptibility: lower EN (more electropositive) binds C MORE strongly -> HIGHER susceptibility.
-    let e_act_proxy =
-        (0.78 + 0.18 * (d_avg + 1.55).abs() + 0.12 * d_std + 0.5 * penalty).clamp(0.30, 2.5);
+    let e_act_proxy = (0.78 + 0.18 * (d_avg + 1.55).abs() + 0.12 * d_std).clamp(0.30, 2.5);
     let coking_susceptibility =
-        (0.10 - 0.35 * (en_avg - 1.95) + 0.10 * (d_avg + 1.80).max(0.0) + 0.4 * penalty)
-            .clamp(-1.5, 2.5);
+        (0.10 - 0.35 * (en_avg - 1.95) + 0.10 * (d_avg + 1.80).max(0.0)).clamp(-1.5, 2.5);
     let desorption_penalty = ((d_avg + 1.85).abs() * 0.22 + 0.08 * d_std).clamp(0.0, 1.5);
-    let cost_ref = crate::economics::tea::estimate_catalyst_replacement_ref_usd_kg_h2(
+    let abundance_penalty = crate::economics::tea::estimate_catalyst_replacement_ref_usd_kg_h2(
         &material_class,
         &elem_refs,
-    );
-    let abundance_penalty = (cost_ref + 0.5 * penalty).clamp(0.0, 2.0);
+    )
+    .clamp(0.0, 2.0);
 
     Some((
         global_index,
@@ -255,59 +253,115 @@ pub fn sweep_strided_parallel(
     };
 
     let admissible = admissible_rows.len() as u64;
-    let pool: Vec<(u64, String, f64, [f64; 4])> = if admissible_rows.len() > 2048 {
-        let mut by_eact: Vec<usize> = (0..admissible_rows.len()).collect();
-        by_eact.select_nth_unstable_by(1024, |&a, &b| {
-            admissible_rows[a].3[0].total_cmp(&admissible_rows[b].3[0])
-        });
-        let mut by_coke: Vec<usize> = (0..admissible_rows.len()).collect();
-        by_coke.select_nth_unstable_by(512, |&a, &b| {
-            admissible_rows[a].3[1].total_cmp(&admissible_rows[b].3[1])
-        });
-        let mut by_comp: Vec<usize> = (0..admissible_rows.len()).collect();
-        let composite = |r: &(u64, String, f64, [f64; 4])| {
-            r.3[0] + 0.5 * r.3[1] + 0.5 * r.3[2] + 0.5 * r.3[3]
-        };
-        by_comp.select_nth_unstable_by(512, |&a, &b| {
-            composite(&admissible_rows[a]).total_cmp(&composite(&admissible_rows[b]))
-        });
-        let mut keep = std::collections::HashSet::with_capacity(2048);
-        let mut out = Vec::with_capacity(2048);
-        for idx in by_eact
-            .into_iter()
-            .take(1024)
-            .chain(by_coke.into_iter().take(512))
-            .chain(by_comp.into_iter().take(512))
-        {
-            if keep.insert(idx) {
-                out.push(admissible_rows[idx].clone());
-            }
-        }
-        out
-    } else {
-        admissible_rows
+    // Unbiased exploration fraction: defaults to 0.50 (50% surrogate-guided, 50% uniform random
+    // across the entire admissible class via deterministic splitmix64). Set HYDROGEN_EXPLORE_FRACTION=1.0
+    // for 100% raw unbiased discovery with zero d-band shortcut steering, and HYDROGEN_SEED to sweep
+    // fresh regions of the 25.3B space.
+    let explore_frac = std::env::var("HYDROGEN_EXPLORE_FRACTION")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|f| f.is_finite())
+        .unwrap_or(0.50)
+        .clamp(0.0, 1.0);
+    let seed = std::env::var("HYDROGEN_SEED")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0x517c_c1b7_2722_0a95);
+    let splitmix64 = |mut x: u64| -> u64 {
+        x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
     };
 
-    let obj_vecs: Vec<Vec<f64>> = pool.iter().map(|row| row.3.to_vec()).collect();
-    let fronts = fast_non_dominated_sort(&obj_vecs);
+    let n_explore_target = ((top_k as f64) * explore_frac).round() as usize;
+    let n_exploit_target = top_k.saturating_sub(n_explore_target);
 
-    let mut ranked = Vec::new();
-    for (rank, front) in fronts.into_iter().enumerate() {
-        for idx in front {
-            let (global_index, material_class, ood_confidence, objectives) = pool[idx].clone();
-            ranked.push(ScoredCandidate {
-                global_index,
-                material_class,
-                ood_confidence,
-                objectives,
-                pareto_rank: rank,
+    let mut ranked = Vec::with_capacity(top_k);
+    let mut picked = std::collections::HashSet::with_capacity(top_k * 2);
+
+    if n_exploit_target > 0 && !admissible_rows.is_empty() {
+        let pool: Vec<usize> = if admissible_rows.len() > 2048 {
+            let mut by_eact: Vec<usize> = (0..admissible_rows.len()).collect();
+            by_eact.select_nth_unstable_by(1024, |&a, &b| {
+                admissible_rows[a].3[0].total_cmp(&admissible_rows[b].3[0])
             });
-            if ranked.len() >= top_k {
+            let mut by_coke: Vec<usize> = (0..admissible_rows.len()).collect();
+            by_coke.select_nth_unstable_by(512, |&a, &b| {
+                admissible_rows[a].3[1].total_cmp(&admissible_rows[b].3[1])
+            });
+            let mut by_comp: Vec<usize> = (0..admissible_rows.len()).collect();
+            let composite = |r: &(u64, String, f64, [f64; 4])| {
+                r.3[0] + 0.5 * r.3[1] + 0.5 * r.3[2]
+            };
+            by_comp.select_nth_unstable_by(512, |&a, &b| {
+                composite(&admissible_rows[a]).total_cmp(&composite(&admissible_rows[b]))
+            });
+            let mut keep = std::collections::HashSet::with_capacity(2048);
+            by_eact
+                .into_iter()
+                .take(1024)
+                .chain(by_coke.into_iter().take(512))
+                .chain(by_comp.into_iter().take(512))
+                .filter(|&i| keep.insert(i))
+                .collect()
+        } else {
+            (0..admissible_rows.len()).collect()
+        };
+
+        let obj_vecs: Vec<Vec<f64>> = pool
+            .iter()
+            .map(|&i| admissible_rows[i].3[..3].to_vec())
+            .collect();
+        let fronts = fast_non_dominated_sort(&obj_vecs);
+        for (rank, front) in fronts.into_iter().enumerate() {
+            for local_i in front {
+                let idx = pool[local_i];
+                if picked.insert(idx) {
+                    let (global_index, material_class, ood_confidence, objectives) =
+                        admissible_rows[idx].clone();
+                    ranked.push(ScoredCandidate {
+                        global_index,
+                        material_class,
+                        ood_confidence,
+                        objectives,
+                        pareto_rank: rank,
+                    });
+                    if ranked.len() >= n_exploit_target {
+                        break;
+                    }
+                }
+            }
+            if ranked.len() >= n_exploit_target {
                 break;
             }
         }
-        if ranked.len() >= top_k {
-            break;
+    }
+
+    // Fill remaining slots (up to top_k) with completely unbiased, deterministic uniform-hash draws.
+    if ranked.len() < top_k && !admissible_rows.is_empty() {
+        let mut order: Vec<(u64, usize)> = (0..admissible_rows.len())
+            .filter(|i| !picked.contains(i))
+            .map(|i| (splitmix64(admissible_rows[i].0 ^ seed), i))
+            .collect();
+        let need = (top_k - ranked.len()).min(order.len());
+        if need > 0 {
+            if need < order.len() {
+                order.select_nth_unstable_by_key(need - 1, |&(h, _)| h);
+                order.truncate(need);
+            }
+            order.sort_by_key(|&(h, _)| h);
+            for (_, idx) in order {
+                let (global_index, material_class, ood_confidence, objectives) =
+                    admissible_rows[idx].clone();
+                ranked.push(ScoredCandidate {
+                    global_index,
+                    material_class,
+                    ood_confidence,
+                    objectives,
+                    pareto_rank: 0,
+                });
+            }
         }
     }
 

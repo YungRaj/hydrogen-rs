@@ -389,4 +389,17 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     let yaml = hydrogen::reactors::mechanism_yaml::render_surface_mechanism_yaml("Ni", 0.89, -0.52, 0.83);
     assert!(yaml.contains("<=>"));
     assert!(!yaml.contains(" => "));
+
+    // Wave 5: refractory Zr/Hf/Sc MAX phases are admissible; round-robin branch_search gives equal class spread
+    for m in ["Ti", "Zr", "Hf", "Sc"] {
+        assert_eq!(
+            phase_stable_at_application_t(&g(&["MAXPhase", m, "Al", "C"]), Some(1073.15), APPLICATION_PYROLYSIS).status,
+            ScopeStatus::Candidate,
+            "{m}2AlC MAX phase should be admissible"
+        );
+    }
+    let rr = hydrogen::search::branch_search::run_branch_search(128, 36).unwrap();
+    let distinct_classes: std::collections::HashSet<&str> =
+        rr.iter().map(|c| c.material_class.as_str()).collect();
+    assert!(distinct_classes.len() >= 5, "expected diverse round-robin classes, got {distinct_classes:?}");
 }

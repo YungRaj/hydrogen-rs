@@ -557,7 +557,11 @@ pub fn phase_stable_at_application_t(
                 "MAXPhase A-element {a_elem} volatilizes (e.g. H2S/PH3) or is toxic/low-melting under pyrolysis at {effective_t_k:.0} K"
             ));
         }
-        if PYROLYSIS_OXOPHILIC_NONREDUCIBLE_METALS.contains(&m_elem.as_str()) {
+        // Refractory M-site MAX phases (Ti2AlC, Zr2AlC, Hf2SnC, Sc2AlC) are covalently/metallically
+        // bonded carbides/nitrides and remain stable at 1073 K (unlike bare metallic Zr/Hf/Y).
+        if !matches!(m_elem.as_str(), "Ti" | "Zr" | "Hf" | "Sc")
+            && PYROLYSIS_OXOPHILIC_NONREDUCIBLE_METALS.contains(&m_elem.as_str())
+        {
             return ScopeResult::out_of_scope(format!(
                 "MAXPhase M-element {m_elem} is strongly oxophilic/non-reducible under H2/CH4"
             ));

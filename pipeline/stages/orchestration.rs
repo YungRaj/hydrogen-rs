@@ -419,7 +419,12 @@ pub fn run_full_campaign(
         if winners.is_empty() {
             return;
         }
-        let obj_vecs: Vec<Vec<f64>> = winners.iter().map(|w| w.objectives.to_vec()).collect();
+        // Rank purely on raw MLIP physics [E_act, -coking_index, desorption_overbinding]
+        // (excluding OOD and cost penalties from objectives[3] so novel/exotic materials compete fairly).
+        let obj_vecs: Vec<Vec<f64>> = winners
+            .iter()
+            .map(|w| w.objectives[..3].to_vec())
+            .collect();
         let fronts = fast_non_dominated_sort(&obj_vecs);
         let mut order: Vec<(usize, usize)> = Vec::with_capacity(winners.len());
         for (rank, mut front) in fronts.into_iter().enumerate() {
@@ -834,8 +839,30 @@ pub fn run_full_campaign(
         .unwrap_or(3);
     let fast_ci_cell = std::env::var("HYDROGEN_DFT_FAST_CI").is_ok_and(|v| v == "1");
     let run_dft_ads = std::env::var("HYDROGEN_DFT_ADSORPTION").is_ok_and(|v| v == "1");
+    // Select up to max_dft candidates with class diversity first (top-1 from each distinct
+    // material class, always starting with Rank 1) so DFT validates the full discovery frontier
+    // rather than multiple near-identical candidates from a single class.
+    let mut dft_pick_indices: Vec<usize> = Vec::with_capacity(max_dft);
+    let mut seen_dft_classes: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (idx, w) in winners.iter().enumerate() {
+        if dft_pick_indices.len() >= max_dft {
+            break;
+        }
+        if seen_dft_classes.insert(w.material_class.as_str()) {
+            dft_pick_indices.push(idx);
+        }
+    }
+    for idx in 0..winners.len() {
+        if dft_pick_indices.len() >= max_dft {
+            break;
+        }
+        if !dft_pick_indices.contains(&idx) {
+            dft_pick_indices.push(idx);
+        }
+    }
     let mut built_slabs = Vec::new();
-    for (idx, w) in winners.iter().take(max_dft).enumerate() {
+    for &idx in &dft_pick_indices {
+        let w = &winners[idx];
         let cid = format!("{}_{}", w.material_class, w.global_index);
         let slab = if fast_ci_cell {
             build_fcc111_slab("Cu", 1, 1, 1, 8.0).unwrap()
@@ -894,7 +921,7 @@ pub fn run_full_campaign(
                 .map(|(_, s)| s.atoms.len().max(1) as f64)
                 .unwrap_or(32.0);
             let e_c_ref = e_map.get("ref_graphene").copied().map(|e| e / n_graphene);
-            for (idx, (cid, _)) in built_slabs.iter().take(3).enumerate() {
+            for (slot, (cid, _)) in built_slabs.iter().take(3).enumerate() {
                 if let Some(&e_slab) = e_map.get(cid) {
                     let de_c = e_map
                         .get(&format!("{cid}__C"))
@@ -905,7 +932,8 @@ pub fn run_full_campaign(
                         .zip(e_h2)
                         .map(|(&eh, eh2)| eh - e_slab - 0.5 * eh2);
                     let coking = de_c.zip(de_h).map(|(c, h)| c - 2.0 * h);
-                    let mlip_th = winner_thermos.get(idx).and_then(|t| t.as_ref());
+                    let w_idx = dft_pick_indices.get(slot).copied().unwrap_or(slot);
+                    let mlip_th = winner_thermos.get(w_idx).and_then(|t| t.as_ref());
                     let res_c = de_c.zip(mlip_th.map(|t| t.de_c_ev)).map(|(d, m)| d - m);
                     let res_h = de_h.zip(mlip_th.map(|t| t.de_h_ev)).map(|(d, m)| d - m);
                     ads_records.push(serde_json::json!({
@@ -1338,6 +1366,51 @@ pub fn run_full_campaign(
     }
     let leaderboard_path = results_root.join("evidence").join("cross_class_leaderboard.json");
     write_atomic_json(&leaderboard_path, &leaderboard_rows)?;
+
+    // Build an explicit Unconventional / Novelty Frontier excluding classic Ni/Fe/Co/PGM-only metals
+    // so non-traditional chemistries (MAXPhase, SAC, DAC, MoltenMetal, Spinel, MetalFreeCarbon,
+    // early/refractory/main-group alloys) are surfaced transparently ranked by raw MLIP E_act.
+    const CONVENTIONAL_METALS: &[&str] = &["Ni", "Fe", "Co", "Pt", "Pd", "Rh", "Ir", "Ru"];
+    let mut novelty_rows: Vec<&serde_json::Value> = leaderboard_rows
+        .iter()
+        .filter(|r| {
+            let cls = r.get("material_class").and_then(|v| v.as_str()).unwrap_or("");
+            let comp = r.get("composition").and_then(|v| v.as_str()).unwrap_or("");
+            let non_trad_class = !matches!(cls, "SolidCatalyst" | "HEA" | "SAA");
+            let has_no_conv = !comp.split('-').any(|e| CONVENTIONAL_METALS.contains(&e));
+            non_trad_class || has_no_conv
+        })
+        .collect();
+    novelty_rows.sort_by(|a, b| {
+        let ea = a.get("e_act_ev").and_then(|v| v.as_f64()).unwrap_or(f64::INFINITY);
+        let eb = b.get("e_act_ev").and_then(|v| v.as_f64()).unwrap_or(f64::INFINITY);
+        ea.total_cmp(&eb)
+    });
+    let novelty_path = results_root.join("evidence").join("novelty_frontier.json");
+    write_atomic_json(&novelty_path, &novelty_rows)?;
+    md_report.push_str("\n## Unconventional / Novelty Discovery Frontier (Non-Traditional Classes or Non-Ni/Fe/Co/PGM)\n\n");
+    md_report.push_str(
+        "| Rank | Class | Index | Composition | E_act (eV) | ΔE_C (eV) | ΔE_H (eV) | Coking Index (eV) | Net LCOH ($/kg) | OOD Conf |\n\
+         | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+    );
+    for r in novelty_rows.iter().take(25) {
+        let rank_n = r["rank"].as_u64().unwrap_or(0);
+        let cls = r["material_class"].as_str().unwrap_or("");
+        let gidx = r["global_index"].as_u64().unwrap_or(0);
+        let comp = r["composition"].as_str().unwrap_or("");
+        let ea = r["e_act_ev"].as_f64().unwrap_or(0.0);
+        let dc = r["de_c_ev"].as_f64().map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
+        let dh = r["de_h_ev"].as_f64().map_or_else(|| "—".to_owned(), |x| format!("{x:.3}"));
+        let ck = r["coking_index_ev"].as_f64().unwrap_or(0.0);
+        let lcoh = r["base_lcoh_usd_kg"].as_f64().map_or_else(|| "—".to_owned(), |x| format!("${x:.3}"));
+        let ood = winners
+            .get((rank_n as usize).saturating_sub(1))
+            .map(|w| w.ood_confidence)
+            .unwrap_or(0.0);
+        md_report.push_str(&format!(
+            "| {rank_n} | {cls} | {gidx} | {comp} | {ea:.3} | {dc} | {dh} | {ck:.3} | {lcoh} | {ood:.2} |\n"
+        ));
+    }
     std::fs::write(&report_path, md_report)?;
     let eq_1073_1atm_y95 = equilibrium_ch4_conversion_tp(1073.15, 101_325.0, 0.95).ok();
     let eq_1073_1bar_pure = equilibrium_ch4_conversion_tp(1073.15, 100_000.0, 1.0).ok();
