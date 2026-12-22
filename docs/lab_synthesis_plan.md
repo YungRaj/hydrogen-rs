@@ -81,6 +81,29 @@ All candidates below are **zero-PGM** (most also zero-`Ni`/`Co`) and contain no 
 
 *(Note: `SolidCatalyst` entries `#1 Nb-C-Mn`, `#2 Ti-N-S`, `#4 Nb-C-Mo`, `#9 Mn-C-Ta`, `#16 Mn-N-Nb` also scored `CONSENSUS ACTIVE`, `0.48–0.73 eV`, but were modeled as substitutional non-metals on FCC slabs; treat as leads for dedicated carbide/nitride/sulfide slab DFT rather than direct FCC alloys.)*
 
+### `50 Ry / 2×2×1` Frontier DFT Verification (`~/hydrogen-work/dft_frontier_50ry`)
+
+Single-point `QE pw.x` `scf` (`50 Ry / 400 Ry`, `2×2×1` k-points, `local-TF` mixing, `eSEN-sm-conserving`-relaxed `C*`/`H*` coordinates, reusing converged `50 Ry` `ref_H2` and `ref_graphene`):
+
+| Candidate | Atoms / Spin | `SCF` Status | `ΔE_C` DFT (eV) | Residual vs `eSEN-Cons` | `ΔE_H` DFT (eV) | Residual vs `eSEN-Cons` | DFT-BEP `E_act` (eV) | Verdict |
+| :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`W-Cr-Fe`** (`SolidCatalyst`) | `12` / `nspin=2` | `acc ≤ 1.2×10⁻⁴ Ry` | **`−0.003`** | **`+0.032`** | **`−0.795`** | **`+0.088`** | **`0.686`** | **Confirmed active & near-neutral carbon** *(zero Ni/Co/PGM ferritic steel)* |
+| **`Nb-Mn-V`** (`SolidCatalyst`) | `12` / `nspin=2` | `acc ≤ 8.4×10⁻⁵ Ry` | **`+0.035`** | `+0.555` | **`−0.808`** | **`+0.143`** | **`0.683`** | **Confirmed active & coke-neutral** *(zero Ni/Fe/Co/PGM; DFT better than MLIP on `C*`)* |
+| **`Ti-Si-C`** (`MAXPhase`) | `16` / `nspin=1` | **3/3 `CONV` (`<1e-5`)** | `−0.684` | `−1.000` | `−0.631` | `−0.249` | `0.681` | **Active, but coking risk** *(DFT `C*` is `1.0 eV` stronger than `eSEN-Cons`)* |
+| **`Mn-N₄-C`** (`SAC`) | `31` / `nspin=2` | `+H` `CONV`; `≤1.1×10⁻⁴` | `+3.405` | `+1.487` | `+0.224` | `+0.632` | `2.089` | **Too inert** *(DFT refutes `Cons`/`UMA` `0.59–0.70 eV` prediction)* |
+
+### Second `140M` Sweep (`seed = 202`, `50/50` explore/exploit, commit `9354526`)
+
+Archived in `results_pod_unbiased_140m_s202/` (`703.79 s` Phase 1; fidelity split: `286` `all_metal`, `655` `class_native`, `59` `substitutional_nonmetal_caveat`; Phase 2 Cantera `conv = 0.9822`, `H₂` selectivity `98.4–98.7%`, `$1.026–1.029/kg`). Additional zero-PGM all-metal `CONSENSUS ACTIVE` hits (3-MLIP):
+
+* **`#9 HEA Ti-Mn-Cu-Mo`:** `0.72 / 0.60 / 0.58 eV` (`ΔE_H = −0.91 eV`, spread `0.142 eV`, `$1.004/kg`, zero Ni/Fe/Co/PGM)
+* **`#8 SolidCatalyst Mn-Cr-V`:** `0.72 / 0.64 / 0.81 eV` (`ΔE_H = −0.95 eV`, spread `0.172 eV`, `$1.076/kg`, zero Ni/Fe/Co/PGM)
+* **`#15 HEA Ti-V-Fe-Nb-Ta`:** `0.76 / 0.57 / 0.51 eV` (`ΔE_H = −0.85 eV`, `$1.022/kg`, zero Ni/Co/PGM)
+* **`#20 SolidCatalyst Cr-Nb-V`:** `0.80 / 1.01 / 0.88 eV` (`ΔE_H = −0.67 eV`, `$1.113/kg`, zero Ni/Fe/Co/PGM)
+* **`#29 SolidCatalyst Mo-Cu-Mn`:** `0.85 / 0.96 / 0.91 eV` (`ΔE_H = −0.78 eV`, zero Ni/Fe/Co/PGM)
+* **`#32 SolidCatalyst W-Mn-V`:** `0.87 / 0.77 / 0.71 eV` (`ΔE_H = −0.91 eV`, zero Ni/Fe/Co/PGM)
+* **`#46 SolidCatalyst Cu-Cr-Mo`** *(high-disagreement upside)*: `0.94 / 0.57 / 0.46 eV` (`ΔE_H = −0.66 eV`, zero Ni/Fe/Co/PGM)
+
 ---
 
 ## 3. Hume-Rothery / Miedema Solid-Solution Synthesizability
