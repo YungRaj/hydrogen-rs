@@ -129,9 +129,37 @@ Directly evaluates `CH₄(g) + 2* → CH₃* + H*` (no `C*`-to-`CH₃*` linear s
 
 | Candidate / Facet | `SCF` Accuracy | `ΔE_C` DFT (eV) | `ΔE_H` DFT (eV) | `ΔE_rxn(CH₃+H)` DFT | `E_act` DFT (eV) | `E_act` `eSEN-Cons` | `ΔG_des,H2(1073 K)` | Verdict |
 | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| **`Nb-Mn-V` `BCC(110)`** | `≤1.3×10⁻³ Ry` | **`+0.574`** | **`−0.951`** *(6 meV vs MLIP!)* | **`−0.465`** | **`0.521`** | `0.326` | `~+0.38` | **True `BCC(110)` breakthrough!** Fastest, coke-resistant, `C` stays on surface; **requires ultra-dry `CH₄` (`ΔE_O = −1.51 eV`)** |
-| **`Fe-Cu-W` `FCC(111)`** | `≤2.1×10⁻⁵ Ry` | **`+0.901`** | **`−0.667`** | `+0.257` | **`1.063`** | `0.633` | `~0.00` | **Best practical / moisture-tolerant zero-Ni/Co/PGM!** High anti-coking (`+0.90 eV`), `ΔE_O = −0.35 eV`, zero segregation |
-| **`W-Cr-Fe` `BCC(110)`** | `≤1.3×10⁻³ Ry` | `+0.486` | `−0.635` | `+0.373` | `1.150` | `0.828` | `~0.00` | **Confirms `BCC(110)` caution:** less reactive than strained `FCC(111)` (`0.686 eV`), though still active & coke-resistant |
+| **`Nb-Mn-V` `BCC(110)`** | **`[C/R/C/C]`** *(3/3 rxn `<1e-5`)* | **`+0.572`** | **`−0.924`** | **`−0.403`** | **`0.568`** | `0.326` | `~+0.33` | **True `BCC(110)` breakthrough!** Fastest, coke-resistant, `C` stays on surface; **requires ultra-dry `CH₄` (`ΔE_O = −1.51 eV`)** |
+| **`Fe-Cu-W` `FCC(111)`** | **`[C/C/C/C]`** *(4/4 `<1e-5`)* | **`+0.895`** | **`−0.666`** | `+0.260` | **`1.065`** | `0.633` | `~0.00` | **Best practical / moisture-tolerant zero-Ni/Co/PGM!** High anti-coking (`+0.90 eV`), `ΔE_O = −0.35 eV`, zero segregation |
+| **`W-Cr-Fe` `BCC(110)`** | `[R/R/R/R]` | `+0.521` | `−0.642` | `+0.443` | `1.202` | `0.828` | `~0.00` | **Confirms `BCC(110)` caution:** less reactive than strained `FCC(111)` (`0.686 eV`), though still active & coke-resistant |
+
+### Oxygen-Tuning Variants (`Nb-Mn-V-X` & `Fe-Cu-W-X`, `3×3×4` Stress Test)
+
+Archived in `results_pod_bcc_140m_s303/evidence/results_nbmnv_variants_stress.json` (`eSEN-sm-conserving-all-oc25`, 6 random orderings each):
+
+| Alloy | Phase | `ΔE(B−F)` | `E_act` mean ± sd | `ΔE_C` | `ΔE_H` | `C_sub` | `ΔE_O` (`H₂O`) | Surface Segregation (eV) |
+| :--- | :---: | ---: | :---: | ---: | ---: | ---: | ---: | :--- |
+| `Nb-Mn-V` *(base)* | `bcc110` | `−0.032` | `0.72 ± 0.19` | `+0.59` | `−0.73` | `+0.48` | `−1.51` | `Nb −0.12, Mn −0.08, V +0.12` |
+| **`Nb-Mn-V-Fe`** | **`bcc110`** | `−0.020` | **`0.65 ± 0.05`** | **`+0.04`** | **`−0.79`** | `−1.41` | **`−0.69`** | **`Fe −0.18`**, `Mn −0.05, Nb +0.06, V +0.06` |
+| `Nb-Mn-V-Ni` | `bcc110` | `−0.053` | `0.48 ± 0.26` | `+0.52` | `−0.75` | `−1.27` | `−1.92` | `Mn −0.24, V 0.00, Ni +0.12, Nb +0.19` |
+| `Nb-Mn-V-W` | `bcc110` | `−0.096` | `0.56 ± 0.21` | `−0.09` | `−0.82` | `−0.17` | `−1.98` | `Nb −0.03, V −0.03, W +0.02, Mn +0.08` |
+| `Nb-Mn-V-Mo` | `bcc110` | `−0.109` | `0.65 ± 0.10` | `+0.18` | `−0.81` | `−0.53` | `−2.39` | `Nb −0.01, V 0.00, Mo +0.06` |
+| `Nb-Mn-V-Cu` | `bcc110` | `−0.005` | `0.68 ± 0.39` | `+0.42` | `−0.71` | `+6.74` | `−2.21` | `V −0.16, Nb −0.04, Cu +0.30, Mn +0.67` |
+| `Nb-Mn-V-Co` | `fcc111` | `+0.032` | `0.52 ± 0.25` | `+0.70` | `−0.77` | `−0.60` | `−2.36` | `Co −0.18, Nb −0.12, V −0.02` |
+| **`Fe-Cu-W`** *(base)* | `fcc111` | `+0.115` | **`0.69 ± 0.08`** | `+0.94` | `−0.64` | `−0.31` | **`−0.35`** | `Fe −0.09, W −0.04, Cu +0.02` |
+| `Fe-Cu-W-Co` | `fcc111` | `+0.175` | `0.66 ± 0.13` | `+0.80` | `−0.69` | `−0.20` | `−0.97` | `W −0.06, Cu −0.02, Fe 0.00, Co +0.01` |
+| `Fe-Cu-W-Mo` | `fcc111` | `+0.065` | `0.77 ± 0.21` | `+0.96` | `−0.63` | `−0.24` | `−0.68` | `Mo −0.01, W 0.00, Cu +0.11, Fe +0.18` |
+| `Fe-Cu-W-Ni` | `fcc111` | `+0.134` | `0.77 ± 0.15` | `+0.99` | `−0.55` | `−0.15` | `−0.83` | `Cu −0.02, Ni +0.34, W +0.49, Fe +0.52` |
+
+* **Breakthrough hit — `Nb-Mn-V-Fe`:** Adding `Fe` (still **zero Ni/Co/PGM**) keeps `BCC(110)`, tightens and lowers `E_act` to **`0.65 ± 0.05 eV`**, and improves oxygen tolerance by **`+0.82 eV`** (`ΔE_O = −1.51 → −0.69 eV`, slightly better than `Fe-Co-Ni-Cu` `−0.74 eV`) via mild protective `Fe` surface enrichment (`−0.18 eV`). Pure **`Fe-Cu-W`** stays the best of its own family.
+
+### Native `BCC(110)`/`VEC` `140M` Sweep #3 (`seed = 303`, `50/50`, `448M` cumulative)
+
+Archived in `results_pod_bcc_140m_s303/` (`724.66 s` Phase 1; Phase 0 `ρ = 1.000`; Phase 2 Cantera `conv = 0.9821`, `H₂` selectivity **`98.85%`**, **`$1.024/kg`**):
+
+* **Top 5 overall are all pure-metal, zero-Ni/Co/PGM `CONSENSUS ACTIVE`:** `#1 Ta-Ti-V` (`0.49 / 0.55 / 0.51`, spread `0.056`), `#2 Nb-Cr-V` (`0.53 / 0.75 / 0.63`), `#3 Ta-Fe-Ti` (`0.57 / 0.71 / 0.63`), `#4 W-Fe-Ti` (`0.59 / 0.53 / 0.46`), `#5 W-Fe-Ta` (`0.65 / 0.62 / 0.55`).
+* **First `CONSENSUS ACTIVE` MAX phase:** **`#76 Zr-Si-C`** (`0.87 / 0.90 / 0.59 eV`, `ΔE_H = +0.27 eV`, spread `0.305 eV`).
+* **First non-toxic `CONSENSUS ACTIVE` molten metal:** **`#66 Al-W`** (`1.04 / 0.94 / 1.00 eV`, spread `0.099 eV`, `ΔE_H = −0.43 eV`).
 
 ---
 
