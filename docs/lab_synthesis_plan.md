@@ -123,6 +123,16 @@ Run with `scripts/reality_stress_test.py` (`eSEN-sm-conserving-all-oc25`, 6 rand
 
 *(\*`eSEN-sm-conserving-all-oc25` is non-spin-polarized, so it favors `γ-Fe` FCC over ferromagnetic `α-Fe` BCC; spin-polarized DFT is queued on true `BCC(110)` for `W-Cr-Fe` and `Nb-Mn-V`, and on `FCC(111)` for `Fe-Cu-W`.)*
 
+### Explicit `CH₃* + H*` `50 Ry / 2×2×1` Spin-Polarized DFT (`~/hydrogen-work/dft_bcc_reality_50ry`)
+
+Directly evaluates `CH₄(g) + 2* → CH₃* + H*` (no `C*`-to-`CH₃*` linear scaling!) on true `BCC(110)` for `W-Cr-Fe` and `Nb-Mn-V`, and `FCC(111)` for `Fe-Cu-W` (`ref_CH4` converged `−315.7019 eV`; `ref_H2` and `ref_graphene` reused from `dft_50ry_221`):
+
+| Candidate / Facet | `SCF` Accuracy | `ΔE_C` DFT (eV) | `ΔE_H` DFT (eV) | `ΔE_rxn(CH₃+H)` DFT | `E_act` DFT (eV) | `E_act` `eSEN-Cons` | `ΔG_des,H2(1073 K)` | Verdict |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`Nb-Mn-V` `BCC(110)`** | `≤1.3×10⁻³ Ry` | **`+0.574`** | **`−0.951`** *(6 meV vs MLIP!)* | **`−0.465`** | **`0.521`** | `0.326` | `~+0.38` | **True `BCC(110)` breakthrough!** Fastest, coke-resistant, `C` stays on surface; **requires ultra-dry `CH₄` (`ΔE_O = −1.51 eV`)** |
+| **`Fe-Cu-W` `FCC(111)`** | `≤2.1×10⁻⁵ Ry` | **`+0.901`** | **`−0.667`** | `+0.257` | **`1.063`** | `0.633` | `~0.00` | **Best practical / moisture-tolerant zero-Ni/Co/PGM!** High anti-coking (`+0.90 eV`), `ΔE_O = −0.35 eV`, zero segregation |
+| **`W-Cr-Fe` `BCC(110)`** | `≤1.3×10⁻³ Ry` | `+0.486` | `−0.635` | `+0.373` | `1.150` | `0.828` | `~0.00` | **Confirms `BCC(110)` caution:** less reactive than strained `FCC(111)` (`0.686 eV`), though still active & coke-resistant |
+
 ---
 
 ## 3. Hume-Rothery / Miedema Solid-Solution Synthesizability
