@@ -80,6 +80,10 @@ pub fn run_branch_search(
                 let mut sorted_elems = candidate_at(c.global_index)
                     .map(|g| extract_genome_elements(&g))
                     .unwrap_or_default();
+                if sorted_elems.is_empty() && c.material_class == "MetalFreeCarbon" {
+                    // Match orchestration.rs fallback label "C-N" so MetalFreeCarbon deduplicates cleanly.
+                    sorted_elems = vec!["C".to_owned(), "N".to_owned()];
+                }
                 sorted_elems.sort();
                 let comp_key = (c.material_class.clone(), sorted_elems);
                 if seen_compositions.insert(comp_key) && seen_indices.insert(c.global_index) {

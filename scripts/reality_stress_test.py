@@ -176,7 +176,7 @@ def main():
     eo_ref = eh2o - eh2  # H2O(g) + * -> O* + H2(g)
 
     results = {}
-    hdr = f"{'Alloy':14s} | {'Phase':6s} | {'dE_B-F':>6s} | {'Ea_mean±sd':>11s} | {'Ea_min':>6s} | {'dEC':>6s} | {'dEH':>6s} | {'C_sub':>6s} | {'dEO':>6s} | {'Seg (eV)':24s}"
+    hdr = f"{'Alloy':18s} | {'Phase':6s} | {'dE_B-F':>6s} | {'Ea_mean±sd':>11s} | {'Ea_min':>6s} | {'dEC':>6s} | {'dEH':>6s} | {'C_sub':>6s} | {'dEO_min/avg':>11s} | {'Seg (eV)':24s}"
     print(hdr)
     print("-" * len(hdr))
     for comp in args.compositions:
@@ -217,11 +217,31 @@ def main():
         # 3. Surface segregation on preferred phase
         seg = surface_segregation(best_sl, elems, calc, rng, n_swaps=3)
 
-        # 4. Subsurface C vs surface C & trace-H2O O* poisoning
+        # 4. Subsurface C vs surface C & multi-site trace-H2O O* poisoning (up to 4 distinct sites)
         _, ec_sub_tot = relax(add_subsurface_c(best_sl, best_anchor), calc, steps=25, fmax=0.08)
         dc_sub_diff = (ec_sub_tot - best_es - ec_ref) - best_dc
-        _, eo_tot = relax(add_ads_hollow(best_sl, "O", 1.15, best_anchor), calc, steps=20)
-        deo = eo_tot - best_es - eo_ref
+        zmax_b = best_sl.positions[:, 2].max()
+        top_b = [i for i, p in enumerate(best_sl.positions) if p[2] > zmax_b - 0.6]
+        # Prefer one site per distinct surface element first so we capture the most oxophilic site.
+        o_sites = [best_anchor]
+        seen_o_els = {best_sl.symbols[best_anchor]}
+        for i in top_b:
+            if len(o_sites) >= 4:
+                break
+            if best_sl.symbols[i] not in seen_o_els and i not in o_sites:
+                o_sites.append(i)
+                seen_o_els.add(best_sl.symbols[i])
+        for i in top_b:
+            if len(o_sites) >= 4:
+                break
+            if i not in o_sites:
+                o_sites.append(i)
+        deos = []
+        for oi in o_sites:
+            _, eo_tot = relax(add_ads_hollow(best_sl, "O", 1.15, oi), calc, steps=18)
+            deos.append(eo_tot - best_es - eo_ref)
+        deo_min = float(np.min(deos))
+        deo_avg = float(np.mean(deos))
 
         rec = {
             "composition": comp,
@@ -233,15 +253,17 @@ def main():
             "de_c_mean_ev": round(float(np.mean(decs)), 3),
             "de_h_mean_ev": round(float(np.mean(dehs)), 3),
             "de_c_sub_minus_surf_ev": round(float(dc_sub_diff), 3),
-            "de_o_vs_h2o_ev": round(float(deo), 3),
+            "de_o_vs_h2o_ev": round(deo_min, 3),
+            "de_o_mean_ev": round(deo_avg, 3),
+            "de_o_sites_ev": [round(float(x), 3) for x in deos],
             "segregation_ev": seg,
         }
         results[comp] = rec
         seg_s = " ".join(f"{k}:{v:+.2f}" for k, v in seg.items() if v is not None)
         print(
-            f"{comp:14s} | {phase:6s} | {de_bf:+6.3f} | {rec['ea_mean_ev']:5.2f}±{rec['ea_std_ev']:4.2f}  | "
+            f"{comp:18s} | {phase:6s} | {de_bf:+6.3f} | {rec['ea_mean_ev']:5.2f}±{rec['ea_std_ev']:4.2f}  | "
             f"{rec['ea_min_ev']:6.2f} | {rec['de_c_mean_ev']:+6.2f} | {rec['de_h_mean_ev']:+6.2f} | "
-            f"{rec['de_c_sub_minus_surf_ev']:+6.2f} | {rec['de_o_vs_h2o_ev']:+6.2f} | {seg_s}",
+            f"{rec['de_c_sub_minus_surf_ev']:+6.2f} | {deo_min:+5.2f}/{deo_avg:+5.2f} | {seg_s}",
             flush=True,
         )
 
