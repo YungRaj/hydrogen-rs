@@ -315,8 +315,37 @@ pub fn build_candidate_structure(w: &ScoredCandidate) -> Structure {
                     _ => None,
                 });
             if let Some(x_elem) = interstitial_x {
-                let metal_dop = metals.iter().skip(1).copied().find(|&d| d != active);
-                build_rocksalt_100_slab(active, &x_elem, metal_dop, 12.0)
+                let metal_dop = metals
+                    .iter()
+                    .skip(1)
+                    .copied()
+                    .find(|&d| d != active && !matches!(d, "C" | "N" | "P" | "B"));
+                let second_x = decoded_genome
+                    .as_ref()
+                    .and_then(|g| g.get(5))
+                    .and_then(|el| match el {
+                        GenomeElement::List(dops) => dops
+                            .iter()
+                            .map(GenomeElement::as_str_lossy)
+                            .find(|d| {
+                                matches!(d.as_str(), "C" | "N" | "P" | "B") && d.as_str() != x_elem
+                            }),
+                        _ => None,
+                    });
+                let mut slab = build_rocksalt_100_slab(active, &x_elem, metal_dop, 12.0);
+                if let Some(x2) = second_x {
+                    // Substitute one top-layer X site so mixed carbonitrides (e.g. Ti-C-N)
+                    // and borophosphides (Co-B-P) stay distinct from binary rocksalt slabs.
+                    if let Some(top_x) = slab
+                        .atoms
+                        .iter_mut()
+                        .rev()
+                        .find(|a| a.symbol == x_elem && !a.fixed)
+                    {
+                        top_x.symbol = x2;
+                    }
+                }
+                slab
             } else {
                 let mut slab = build_native_metal_slab(active, 2, 2, 3, 12.0)
                     .unwrap_or_else(|_| build_native_metal_slab("Pt", 2, 2, 3, 12.0).unwrap());

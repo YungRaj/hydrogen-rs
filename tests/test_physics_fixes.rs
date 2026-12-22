@@ -456,6 +456,11 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     assert_eq!(nbc.atoms.iter().filter(|a| a.symbol == "C").count(), 6);
     assert_eq!(nbc.atoms.iter().filter(|a| a.symbol == "Mn").count(), 1);
     assert!((nbc.cell[0][0] - 4.40).abs() < 0.15, "NbC B1 a ≈ 4.40 Å, got {}", nbc.cell[0][0]);
+    // Ensure B/C/N/P cannot shadow a metal dopant (regression for Ta-B-Ir == Ta-B-W collision).
+    let tab_ir = hydrogen::screening::structure_builders::build_rocksalt_100_slab("Ta", "B", Some("Ir"), 12.0);
+    let tab_w = hydrogen::screening::structure_builders::build_rocksalt_100_slab("Ta", "B", Some("W"), 12.0);
+    assert_eq!(tab_ir.atoms.iter().filter(|a| a.symbol == "Ir").count(), 1);
+    assert_eq!(tab_w.atoms.iter().filter(|a| a.symbol == "W").count(), 1);
     // QE warmup restart overrides render cleanly.
     let mut qcfg = hydrogen::validation::qe_workflows::QEConfig::default();
     qcfg.disk_io = Some("low".into());
