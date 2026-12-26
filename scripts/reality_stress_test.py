@@ -133,15 +133,32 @@ def add_ch3_top(sl, anchor_i):
     return at
 
 
+def _cluster_z_layers(positions, gap=0.9):
+    """Cluster atom z-coordinates into discrete slab layers (ascending median z).
+
+    Prevents a buckled single atom (e.g. +0.3 A above its layer) from being
+    treated as a separate atomic layer when placing subsurface C* or swapping
+    surface/subsurface atoms for segregation.
+    """
+    zs = np.sort(positions[:, 2])
+    layers = [[float(zs[0])]]
+    for z in zs[1:]:
+        if z - layers[-1][-1] > gap:
+            layers.append([float(z)])
+        else:
+            layers[-1].append(float(z))
+    return [float(np.median(layer)) for layer in layers]
+
+
 def add_subsurface_c(sl, anchor_i):
     at = sl.copy()
-    zs = np.sort(np.unique(np.round(at.positions[:, 2], 1)))
-    z_top = float(zs[-1])
-    z_sub = float(zs[-2]) if len(zs) >= 2 else z_top - 2.0
-    c, _ = _hollow_centroid(at, anchor_i, z_ref=z_top)
+    layers = _cluster_z_layers(at.positions)
+    z_top = layers[-1]
+    z_sub = layers[-2] if len(layers) >= 2 else z_top - 2.0
+    c, _ = _hollow_centroid(at, anchor_i, z_ref=float(at.positions[:, 2].max()))
     at.append(Atom("C", position=[c[0], c[1], 0.5 * (z_top + z_sub)]))
-    # Allow C and top layer to relax; fix bottom layers
-    z_cut = zs[max(0, len(zs) // 2 - 1)] + 0.15
+    # Allow C and top half of layers to relax; fix bottom half
+    z_cut = layers[max(0, len(layers) // 2 - 1)] + 0.35
     at.set_constraint(FixAtoms(indices=[i for i, a in enumerate(at) if a.position[2] <= z_cut]))
     return at
 
@@ -149,12 +166,14 @@ def add_subsurface_c(sl, anchor_i):
 def surface_segregation(sl, elems, calc, rng, n_swaps=3):
     if len(elems) <= 1:
         return {}
-    zs = np.sort(np.unique(np.round(sl.positions[:, 2], 1)))
-    if len(zs) < 2:
+    layers = _cluster_z_layers(sl.positions)
+    if len(layers) < 2:
         return {}
-    z_top, z_sub = zs[-1], zs[-2]
-    top_idx = [i for i, p in enumerate(sl.positions) if p[2] > z_top - 0.6]
-    sub_idx = [i for i, p in enumerate(sl.positions) if abs(p[2] - z_sub) < 0.6]
+    z_top, z_sub = layers[-1], layers[-2]
+    z_mid = 0.5 * (z_top + z_sub)
+    z_sub_lo = 0.5 * (z_sub + layers[-3]) if len(layers) >= 3 else z_sub - 1.0
+    top_idx = [i for i, p in enumerate(sl.positions) if p[2] >= z_mid]
+    sub_idx = [i for i, p in enumerate(sl.positions) if z_sub_lo <= p[2] < z_mid]
     syms = np.array(sl.get_chemical_symbols())
     _, e0 = relax(sl, calc, steps=0)
     out = {}
@@ -187,7 +206,15 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", type=Path, default=Path("reality_stress_test.json"))
     ap.add_argument("--resume", action="store_true", help="Skip compositions already completed in --out")
+    ap.add_argument("--omp-threads", type=int, default=4, help="Cap PyTorch intra-op CPU threads")
     args = ap.parse_args()
+
+    try:
+        import torch
+        if args.omp_threads > 0:
+            torch.set_num_threads(args.omp_threads)
+    except Exception:
+        pass
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     results = {}
