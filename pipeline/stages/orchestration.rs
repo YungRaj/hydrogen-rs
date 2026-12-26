@@ -32,10 +32,12 @@ use crate::reactors::mechanism_yaml::write_surface_mechanism_yaml;
 use crate::reactors::modes::{reactor_temperatures_for_mode, resolve_pathway_mode};
 use crate::screening::esen_ort::{
     evaluate_adsorption_thermochemistry_onnx, evaluate_adsorption_thermochemistry_onnx_batch,
-    model_supports_batching, run_literature_controls_onnx, AdsorptionThermochemistry,
-    LiteratureControlReport,
+    evaluate_orr_che_onnx_batch, model_supports_batching, run_literature_controls_onnx,
+    AdsorptionThermochemistry, LiteratureControlReport, OrrCheThermochemistry,
 };
-use crate::screening::fc_cathode_screener::screen_cathode_across_membranes;
+use crate::screening::fc_cathode_screener::{
+    evaluate_orr_pourbaix_stability, screen_cathode_across_membranes,
+};
 use crate::screening::mlip_neb::{run_mlip_neb_onnx, run_mlip_neb_onnx_batch, MlipNebSummary};
 use crate::screening::objectives::element_descriptors;
 use crate::screening::ood::{compute_model_confidence, confidence_penalty};
@@ -1237,25 +1239,38 @@ pub fn run_full_campaign(
     );
     phase4_map.insert("elapsed_s".to_owned(), serde_json::json!(t4.elapsed().as_secs_f64()));
 
-    // Phase 5: Dedicated PEMFC ORR Cathode Discovery & Multi-Membrane 400-Cell Stack Screening
+    // Phase 5: Dedicated PEMFC ORR Cathode Discovery (Pourbaix acid-stability gating +
+    // live ONNX MLIP 4e- CHE O*/OH*/OOH* when available, falling back to d-band volcano)
     let t5 = Instant::now();
     let mut best_fc_cathode = "Pt_C_baseline".to_owned();
     let mut best_fc_comp = "Pt".to_owned();
     let mut best_fc_class: &'static str = "SolidCatalyst";
     let mut best_fc_eta = 0.2583_f64;
     let mut best_fc_membrane = "Nafion_211".to_owned();
+    let mut best_fc_pourbaix_tier = "noble_acid_stable".to_owned();
+    let mut best_fc_che: Option<OrrCheThermochemistry> = None;
+    let mut orr_method = "d_band_heuristic_pourbaix";
     let mut best_pemfc_res: Option<crate::fuel_cell::pemfc::PEMFCResult> = None;
     let mut n_cathodes_screened = 0usize;
     let mut n_pemfc_sims = 0usize;
 
-    // Dedicated ORR search across all PEMFC-admissible material classes using Hammer-Norskov d-band volcano
-    let mut orr_candidates: Vec<(u64, &'static str, String, f64)> = Vec::new();
+    // Pre-select acid-stable candidates across all PEMFC-admissible classes via Pourbaix + d-band,
+    // plus the canonical Pt(111) benchmark slab so live MLIP CHE always has a calibrated anchor.
+    let mut orr_candidates: Vec<(Option<u64>, String, &'static str, String, f64, String)> =
+        vec![(
+            None,
+            "Pt_fcc111_benchmark".to_owned(),
+            "SolidCatalyst",
+            "Pt".to_owned(),
+            0.35,
+            "noble_acid_stable".to_owned(),
+        )];
     let mut cls_offset = 0_u64;
     let orr_scan_per_class = samples_per_class.clamp(16, 256);
     for &cls in ALL_MATERIAL_CLASSES {
         let size = class_size(cls).unwrap_or(0);
         let limit = size.min(orr_scan_per_class);
-        let mut best_for_cls: Option<(u64, &'static str, String, f64)> = None;
+        let mut best_for_cls: Option<(Option<u64>, String, &'static str, String, f64, String)> = None;
         for step in 0..limit {
             let local = if limit == size || limit == 0 {
                 step
@@ -1268,6 +1283,11 @@ pub fn run_full_campaign(
                     continue;
                 }
                 let elems = extract_genome_elements(&g);
+                let elem_refs: Vec<&str> = elems.iter().map(String::as_str).collect();
+                let pb = evaluate_orr_pourbaix_stability(cls, &elem_refs);
+                if !pb.acid_stable {
+                    continue;
+                }
                 let mut d_sum = 0.0_f64;
                 let mut d_cnt = 0usize;
                 for sym in &elems {
@@ -1277,11 +1297,18 @@ pub fn run_full_campaign(
                     }
                 }
                 let d_avg = if d_cnt > 0 { d_sum / (d_cnt as f64) } else { -2.0 };
-                // Optimal ORR d-band center near Pt (-2.25 eV) -> lowest overpotential
+                // Optimal ORR d-band center near Pt (-2.25 eV) -> lowest pre-MLIP heuristic overpotential
                 let eta_orr = (0.20 + 0.14 * (d_avg + 2.25).abs()).clamp(0.20, 0.55);
                 let comp = if elems.is_empty() { "C-N".to_owned() } else { elems.join("-") };
-                if best_for_cls.as_ref().is_none_or(|b| eta_orr < b.3) {
-                    best_for_cls = Some((gidx, cls, comp, eta_orr));
+                if best_for_cls.as_ref().is_none_or(|b| eta_orr < b.4) {
+                    best_for_cls = Some((
+                        Some(gidx),
+                        format!("{cls}_{gidx}"),
+                        cls,
+                        comp,
+                        eta_orr,
+                        pb.stability_tier,
+                    ));
                 }
             }
         }
@@ -1291,21 +1318,79 @@ pub fn run_full_campaign(
         cls_offset += size;
     }
 
-    for (gidx, cls, comp, eta) in orr_candidates {
-        let cid = format!("{cls}_{gidx}");
+    // Upgrade shortlisted ORR candidates with live ONNX MLIP 4e- CHE (O*, OH*, OOH*) when available
+    let mut orr_che_results: Vec<Option<OrrCheThermochemistry>> = vec![None; orr_candidates.len()];
+    if let Some(p) = onnx_path {
+        if model_supports_batching(p) && !orr_candidates.is_empty() {
+            let orr_raw_slabs: Vec<Structure> = orr_candidates
+                .iter()
+                .map(|(gidx_opt, _, cls, _, eta, _)| {
+                    if let Some(gidx) = gidx_opt {
+                        let dummy = ScoredCandidate {
+                            global_index: *gidx,
+                            material_class: (*cls).to_owned(),
+                            ood_confidence: 1.0,
+                            objectives: [*eta, 0.0, 0.0, 0.0],
+                            pareto_rank: 0,
+                        };
+                        build_candidate_structure(&dummy)
+                    } else {
+                        build_fcc111_slab("Pt", 2, 2, 3, 12.0).expect("Pt(111) benchmark slab")
+                    }
+                })
+                .collect();
+            let orr_cfgs = vec![
+                RelaxationConfig {
+                    max_steps: 8,
+                    fmax_ev_a: 0.10,
+                    ..RelaxationConfig::default()
+                };
+                orr_raw_slabs.len()
+            ];
+            let orr_refs: Vec<&Structure> = orr_raw_slabs.iter().collect();
+            let relaxed = relax_structures_onnx_batch(p, &orr_refs, "eSen-MD-Direct", &orr_cfgs);
+            let mut che_indices = Vec::new();
+            let mut che_owned: Vec<(Structure, f64)> = Vec::new();
+            for (idx, res) in relaxed.into_iter().enumerate() {
+                if let Ok(rel) = res {
+                    che_indices.push(idx);
+                    che_owned.push((rel.structure, rel.final_energy_ev));
+                }
+            }
+            if !che_owned.is_empty() {
+                let che_refs: Vec<(&Structure, f64)> =
+                    che_owned.iter().map(|(s, e)| (s, *e)).collect();
+                if let Ok(che_list) = evaluate_orr_che_onnx_batch(p, &che_refs, "eSen-MD-Direct") {
+                    orr_method = "mlip_che_pourbaix";
+                    for (idx, che) in che_indices.into_iter().zip(che_list.into_iter()) {
+                        if che.overpotential_v.is_finite() {
+                            orr_candidates[idx].4 = che.overpotential_v;
+                            orr_che_results[idx] = Some(che);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (idx, (_gidx_opt, cid, cls, comp, eta, pb_tier)) in orr_candidates.into_iter().enumerate() {
         if let Ok(mem_runs) = screen_cathode_across_membranes(&cid, eta, cls) {
             n_cathodes_screened += 1;
             n_pemfc_sims += mem_runs.len();
             for res in mem_runs {
-                let is_better = best_pemfc_res
-                    .as_ref()
-                    .is_none_or(|cur| res.peak_power_w_cm2 > cur.peak_power_w_cm2);
+                let is_better = best_pemfc_res.as_ref().is_none_or(|cur| {
+                    res.peak_power_w_cm2 > cur.peak_power_w_cm2 + 1e-9
+                        || ((res.peak_power_w_cm2 - cur.peak_power_w_cm2).abs() <= 1e-9
+                            && eta < best_fc_eta)
+                });
                 if is_better {
                     best_fc_cathode = cid.clone();
                     best_fc_comp = comp.clone();
                     best_fc_class = cls;
                     best_fc_eta = eta;
                     best_fc_membrane = res.membrane.clone();
+                    best_fc_pourbaix_tier = pb_tier.clone();
+                    best_fc_che = orr_che_results[idx].clone();
                     best_pemfc_res = Some(res);
                 }
             }
@@ -1329,13 +1414,23 @@ pub fn run_full_campaign(
     let mut phase5_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&fc_state)?)?;
     phase5_map.insert("pemfc_orr_discovery".to_owned(), serde_json::json!(true));
-    phase5_map.insert(
-        "orr_screening_method".to_owned(),
-        serde_json::json!("d_band_heuristic"),
-    );
+    phase5_map.insert("orr_screening_method".to_owned(), serde_json::json!(orr_method));
     phase5_map.insert("best_cathode".to_owned(), serde_json::json!(fc_cathode));
     phase5_map.insert("best_cathode_composition".to_owned(), serde_json::json!(best_fc_comp));
     phase5_map.insert("best_membrane".to_owned(), serde_json::json!(best_fc_membrane));
+    phase5_map.insert(
+        "best_cathode_pourbaix_tier".to_owned(),
+        serde_json::json!(best_fc_pourbaix_tier),
+    );
+    if let Some(ref che) = best_fc_che {
+        phase5_map.insert("best_cathode_dg_oh_ev".to_owned(), serde_json::json!(che.dg_oh_ev));
+        phase5_map.insert("best_cathode_dg_o_ev".to_owned(), serde_json::json!(che.dg_o_ev));
+        phase5_map.insert("best_cathode_dg_ooh_ev".to_owned(), serde_json::json!(che.dg_ooh_ev));
+        phase5_map.insert(
+            "best_cathode_u_l_v".to_owned(),
+            serde_json::json!(che.limiting_potential_v),
+        );
+    }
     phase5_map.insert("elapsed_s".to_owned(), serde_json::json!(t5.elapsed().as_secs_f64()));
 
     // Coupled Multipathway Scorecard (with post-DFT TEA calibration when `pw.x` converged)

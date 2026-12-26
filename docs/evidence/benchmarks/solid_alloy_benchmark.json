@@ -1,0 +1,243 @@
+{
+  "model": "esen-sm-conserving-all-oc25",
+  "n_systems": 16,
+  "n_active": 10,
+  "n_inert": 6,
+  "roc_auc": 1.0,
+  "spearman_rho": 0.6529,
+  "active_mean_ea_ev": 0.7101,
+  "inert_mean_ea_ev": 1.8575,
+  "separation_ev": 1.1474,
+  "rows": [
+    {
+      "system": "Ru_hcp0001",
+      "elements": [
+        "Ru"
+      ],
+      "phase": "hcp0001",
+      "active": true,
+      "lit_ea_ev": 0.85,
+      "pred_ea_ev": 0.9297,
+      "de_c_ev": 0.56,
+      "de_h_ev": -0.4669,
+      "de_o_ev": -0.0439,
+      "reference": "Wei & Iglesia (J. Catal. 2004)"
+    },
+    {
+      "system": "Rh_fcc111",
+      "elements": [
+        "Rh"
+      ],
+      "phase": "fcc111",
+      "active": true,
+      "lit_ea_ev": 0.82,
+      "pred_ea_ev": 0.7749,
+      "de_c_ev": 0.6531,
+      "de_h_ev": -0.458,
+      "de_o_ev": 0.6572,
+      "reference": "Wei & Iglesia (J. Catal. 2004)"
+    },
+    {
+      "system": "Ni_fcc111",
+      "elements": [
+        "Ni"
+      ],
+      "phase": "fcc111",
+      "active": true,
+      "lit_ea_ev": 0.88,
+      "pred_ea_ev": 0.6301,
+      "de_c_ev": 0.7055,
+      "de_h_ev": -0.6216,
+      "de_o_ev": 0.0615,
+      "reference": "Bengaard et al. (2002) / Alves et al. (2021)"
+    },
+    {
+      "system": "Co_fcc111",
+      "elements": [
+        "Co"
+      ],
+      "phase": "fcc111",
+      "active": true,
+      "lit_ea_ev": 0.9,
+      "pred_ea_ev": 0.6919,
+      "de_c_ev": 0.332,
+      "de_h_ev": -0.552,
+      "de_o_ev": -0.4478,
+      "reference": "Takenaka et al. (2004) / Li & Smith (2008)"
+    },
+    {
+      "system": "Ni-Cu_fcc111",
+      "elements": [
+        "Ni",
+        "Cu"
+      ],
+      "phase": "fcc111",
+      "active": true,
+      "lit_ea_ev": 0.92,
+      "pred_ea_ev": 0.6673,
+      "de_c_ev": 0.7606,
+      "de_h_ev": -0.6635,
+      "de_o_ev": 0.0988,
+      "reference": "Saraswat & Pant (2013) / Chen et al. (2005)"
+    },
+    {
+      "system": "Ni-Fe_fcc111",
+      "elements": [
+        "Ni",
+        "Fe"
+      ],
+      "phase": "fcc111",
+      "active": true,
+      "lit_ea_ev": 0.86,
+      "pred_ea_ev": 0.8167,
+      "de_c_ev": 1.1842,
+      "de_h_ev": -0.5008,
+      "de_o_ev": 0.3878,
+      "reference": "Chesnokov & Chichkan (2009)"
+    },
+    {
+      "system": "Fe-Co_bcc110",
+      "elements": [
+        "Fe",
+        "Co"
+      ],
+      "phase": "bcc110",
+      "active": true,
+      "lit_ea_ev": 0.9,
+      "pred_ea_ev": 0.6005,
+      "de_c_ev": 0.1616,
+      "de_h_ev": -0.6482,
+      "de_o_ev": -0.5004,
+      "reference": "Avdeeva et al. (2002)"
+    },
+    {
+      "system": "Fe_bcc110",
+      "elements": [
+        "Fe"
+      ],
+      "phase": "bcc110",
+      "active": true,
+      "lit_ea_ev": 0.98,
+      "pred_ea_ev": 0.5126,
+      "de_c_ev": -0.0931,
+      "de_h_ev": -0.7396,
+      "de_o_ev": -0.9936,
+      "reference": "Ermakova & Ermakov (2002)"
+    },
+    {
+      "system": "Pt_fcc111",
+      "elements": [
+        "Pt"
+      ],
+      "phase": "fcc111",
+      "active": true,
+      "lit_ea_ev": 1.05,
+      "pred_ea_ev": 0.6475,
+      "de_c_ev": 0.883,
+      "de_h_ev": -0.3585,
+      "de_o_ev": 1.7793,
+      "reference": "Wei & Iglesia (J. Catal. 2004)"
+    },
+    {
+      "system": "Pd_fcc111",
+      "elements": [
+        "Pd"
+      ],
+      "phase": "fcc111",
+      "active": true,
+      "lit_ea_ev": 1.15,
+      "pred_ea_ev": 0.8293,
+      "de_c_ev": 0.9883,
+      "de_h_ev": -0.4631,
+      "de_o_ev": 1.4232,
+      "reference": "Abild-Pedersen et al. (2005)"
+    },
+    {
+      "system": "Cu_fcc111",
+      "elements": [
+        "Cu"
+      ],
+      "phase": "fcc111",
+      "active": false,
+      "lit_ea_ev": 1.75,
+      "pred_ea_ev": 1.3741,
+      "de_c_ev": 2.8899,
+      "de_h_ev": -0.1746,
+      "de_o_ev": 0.9592,
+      "reference": "Abild-Pedersen et al. (2005) / Norskov scaling"
+    },
+    {
+      "system": "Cu-Au_fcc111",
+      "elements": [
+        "Cu",
+        "Au"
+      ],
+      "phase": "fcc111",
+      "active": false,
+      "lit_ea_ev": 1.95,
+      "pred_ea_ev": 2.0357,
+      "de_c_ev": 3.8797,
+      "de_h_ev": 0.283,
+      "de_o_ev": 2.5234,
+      "reference": "Coinage inert control"
+    },
+    {
+      "system": "Cu-Ag_fcc111",
+      "elements": [
+        "Cu",
+        "Ag"
+      ],
+      "phase": "fcc111",
+      "active": false,
+      "lit_ea_ev": 2.05,
+      "pred_ea_ev": 1.9059,
+      "de_c_ev": 3.9235,
+      "de_h_ev": 0.1216,
+      "de_o_ev": 2.6751,
+      "reference": "Coinage inert control"
+    },
+    {
+      "system": "Au_fcc111",
+      "elements": [
+        "Au"
+      ],
+      "phase": "fcc111",
+      "active": false,
+      "lit_ea_ev": 2.2,
+      "pred_ea_ev": 1.8079,
+      "de_c_ev": 3.7617,
+      "de_h_ev": 0.2568,
+      "de_o_ev": 2.9836,
+      "reference": "Abild-Pedersen et al. (2005)"
+    },
+    {
+      "system": "Ag-Au_fcc111",
+      "elements": [
+        "Ag",
+        "Au"
+      ],
+      "phase": "fcc111",
+      "active": false,
+      "lit_ea_ev": 2.3,
+      "pred_ea_ev": 1.9773,
+      "de_c_ev": 3.7857,
+      "de_h_ev": 0.3594,
+      "de_o_ev": 2.8945,
+      "reference": "Coinage inert control"
+    },
+    {
+      "system": "Ag_fcc111",
+      "elements": [
+        "Ag"
+      ],
+      "phase": "fcc111",
+      "active": false,
+      "lit_ea_ev": 2.35,
+      "pred_ea_ev": 2.0439,
+      "de_c_ev": 4.4092,
+      "de_h_ev": 0.2765,
+      "de_o_ev": 2.1657,
+      "reference": "Abild-Pedersen et al. (2005)"
+    }
+  ]
+}

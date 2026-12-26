@@ -1,0 +1,98 @@
+[
+  {
+    "name": "Pt-Co-Ni_skin",
+    "scf_status": "CCCC",
+    "all_converged": true,
+    "clean": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -112634.88854,
+      "total_mag_bohr": 6.0,
+      "scf_acc_ry": 7.79e-06
+    },
+    "oh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -113217.13467,
+      "total_mag_bohr": 5.81,
+      "scf_acc_ry": 9.45e-06
+    },
+    "o": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -113200.15319,
+      "total_mag_bohr": 5.51,
+      "scf_acc_ry": 8.24e-06
+    },
+    "ooh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -113781.51088,
+      "total_mag_bohr": 5.7,
+      "scf_acc_ry": 9.63e-06
+    },
+    "dft_50ry": {
+      "dg_oh_ev": 1.3986,
+      "dg_o_ev": 2.2086,
+      "dg_ooh_ev": 4.4956,
+      "u_l_v": 0.4244,
+      "eta_orr_v": 0.8056,
+      "pds": "O2->OOH*",
+      "u_l_solv_v": 0.7244,
+      "eta_orr_solv_v": 0.5056,
+      "pds_solv": "O2->OOH*"
+    }
+  },
+  {
+    "name": "Pt_fcc111",
+    "scf_status": "CCCC",
+    "all_converged": true,
+    "clean": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -122005.0204,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 6.15e-06
+    },
+    "oh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -122587.35599,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 2.47e-06
+    },
+    "o": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -122570.8995,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 2.12e-06
+    },
+    "ooh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -123151.71692,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 7.01e-06
+    },
+    "dft_50ry": {
+      "dg_oh_ev": 1.3092,
+      "dg_o_ev": 1.5941,
+      "dg_ooh_ev": 4.4214,
+      "u_l_v": 0.2849,
+      "eta_orr_v": 0.9451,
+      "pds": "O*->OH*",
+      "u_l_solv_v": 0.5849,
+      "eta_orr_solv_v": 0.6451,
+      "pds_solv": "O*->OH*"
+    }
+  }
+]

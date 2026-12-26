@@ -1,0 +1,502 @@
+[
+  {
+    "name": "Pt-Co-Ni_skin",
+    "kind": "pt_skin_multi",
+    "elements": [
+      "Pt",
+      "Co",
+      "Ni"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.3547,
+    "eta_spread_v": 0.111,
+    "esen_conserving": {
+      "dg_oh_ev": 1.0469,
+      "dg_o_ev": 2.0759,
+      "dg_ooh_ev": 3.9892,
+      "u_l_v": 0.9308,
+      "eta_orr_v": 0.2992,
+      "pds": "O2->OOH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.1069,
+      "dg_o_ev": 1.9539,
+      "dg_ooh_ev": 4.1002,
+      "u_l_v": 0.8198,
+      "eta_orr_v": 0.4102,
+      "pds": "O2->OOH*"
+    }
+  },
+  {
+    "name": "Pt3Co_skin",
+    "kind": "pt_skin",
+    "elements": [
+      "Pt",
+      "Co"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.3675,
+    "eta_spread_v": 0.177,
+    "esen_conserving": {
+      "dg_oh_ev": 1.0275,
+      "dg_o_ev": 2.0523,
+      "dg_ooh_ev": 3.969,
+      "u_l_v": 0.951,
+      "eta_orr_v": 0.279,
+      "pds": "O2->OOH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.1313,
+      "dg_o_ev": 1.9813,
+      "dg_ooh_ev": 4.146,
+      "u_l_v": 0.774,
+      "eta_orr_v": 0.456,
+      "pds": "O2->OOH*"
+    }
+  },
+  {
+    "name": "Pt3Fe_skin",
+    "kind": "pt_skin",
+    "elements": [
+      "Pt",
+      "Fe"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.375,
+    "eta_spread_v": 0.1691,
+    "esen_conserving": {
+      "dg_oh_ev": 1.0258,
+      "dg_o_ev": 2.0873,
+      "dg_ooh_ev": 3.9805,
+      "u_l_v": 0.9395,
+      "eta_orr_v": 0.2905,
+      "pds": "O2->OOH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.133,
+      "dg_o_ev": 2.0777,
+      "dg_ooh_ev": 4.1496,
+      "u_l_v": 0.7704,
+      "eta_orr_v": 0.4596,
+      "pds": "O2->OOH*"
+    }
+  },
+  {
+    "name": "Pt3Ni_skin",
+    "kind": "pt_skin",
+    "elements": [
+      "Pt",
+      "Ni"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.3864,
+    "eta_spread_v": 0.1578,
+    "esen_conserving": {
+      "dg_oh_ev": 1.0523,
+      "dg_o_ev": 1.9748,
+      "dg_ooh_ev": 3.9815,
+      "u_l_v": 0.9225,
+      "eta_orr_v": 0.3075,
+      "pds": "O*->OH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.0784,
+      "dg_o_ev": 1.8431,
+      "dg_ooh_ev": 4.0501,
+      "u_l_v": 0.7647,
+      "eta_orr_v": 0.4653,
+      "pds": "O*->OH*"
+    }
+  },
+  {
+    "name": "Pt3Cu_skin",
+    "kind": "pt_skin",
+    "elements": [
+      "Pt",
+      "Cu"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.5161,
+    "eta_spread_v": 0.0389,
+    "esen_conserving": {
+      "dg_oh_ev": 1.183,
+      "dg_o_ev": 1.9162,
+      "dg_ooh_ev": 4.0843,
+      "u_l_v": 0.7333,
+      "eta_orr_v": 0.4967,
+      "pds": "O*->OH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.0328,
+      "dg_o_ev": 1.7272,
+      "dg_ooh_ev": 3.9741,
+      "u_l_v": 0.6944,
+      "eta_orr_v": 0.5356,
+      "pds": "O*->OH*"
+    }
+  },
+  {
+    "name": "SAC_Fe-N4-C",
+    "kind": "sac",
+    "elements": [
+      "Fe"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 0.5277,
+    "eta_spread_v": 0.0091,
+    "esen_conserving": {
+      "dg_oh_ev": 0.6977,
+      "dg_o_ev": 1.9943,
+      "dg_ooh_ev": 3.6675,
+      "u_l_v": 0.6977,
+      "eta_orr_v": 0.5323,
+      "pds": "OH*->H2O"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 0.7068,
+      "dg_o_ev": 2.24,
+      "dg_ooh_ev": 3.7442,
+      "u_l_v": 0.7068,
+      "eta_orr_v": 0.5232,
+      "pds": "OH*->H2O"
+    }
+  },
+  {
+    "name": "SAC_Co-N4-C",
+    "kind": "sac",
+    "elements": [
+      "Co"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 0.6255,
+    "eta_spread_v": 0.063,
+    "esen_conserving": {
+      "dg_oh_ev": 1.3842,
+      "dg_o_ev": 3.1875,
+      "dg_ooh_ev": 4.284,
+      "u_l_v": 0.636,
+      "eta_orr_v": 0.594,
+      "pds": "O2->OOH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.3675,
+      "dg_o_ev": 3.3914,
+      "dg_ooh_ev": 4.347,
+      "u_l_v": 0.573,
+      "eta_orr_v": 0.657,
+      "pds": "O2->OOH*"
+    }
+  },
+  {
+    "name": "Pt_fcc111",
+    "kind": "alloy",
+    "elements": [
+      "Pt"
+    ],
+    "pourbaix_tier": "noble_acid_stable",
+    "pgm_free": false,
+    "eta_mean_v": 0.6411,
+    "eta_spread_v": 0.1806,
+    "esen_conserving": {
+      "dg_oh_ev": 1.0444,
+      "dg_o_ev": 1.5429,
+      "dg_ooh_ev": 3.9973,
+      "u_l_v": 0.4986,
+      "eta_orr_v": 0.7314,
+      "pds": "O*->OH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.0915,
+      "dg_o_ev": 1.7707,
+      "dg_ooh_ev": 4.0758,
+      "u_l_v": 0.6792,
+      "eta_orr_v": 0.5508,
+      "pds": "O*->OH*"
+    }
+  },
+  {
+    "name": "Pd3Co_skin",
+    "kind": "pd_skin",
+    "elements": [
+      "Pd",
+      "Co"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.6699,
+    "eta_spread_v": 0.0382,
+    "esen_conserving": {
+      "dg_oh_ev": 1.0779,
+      "dg_o_ev": 1.6571,
+      "dg_ooh_ev": 3.9933,
+      "u_l_v": 0.5792,
+      "eta_orr_v": 0.6508,
+      "pds": "O*->OH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.2473,
+      "dg_o_ev": 1.7883,
+      "dg_ooh_ev": 4.2284,
+      "u_l_v": 0.541,
+      "eta_orr_v": 0.689,
+      "pds": "O*->OH*"
+    }
+  },
+  {
+    "name": "Pt-Fe-Co-Ni_skin",
+    "kind": "pt_skin_multi",
+    "elements": [
+      "Pt",
+      "Fe",
+      "Co",
+      "Ni"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.7981,
+    "eta_spread_v": 0.1127,
+    "esen_conserving": {
+      "dg_oh_ev": 1.0898,
+      "dg_o_ev": 1.5781,
+      "dg_ooh_ev": 4.0448,
+      "u_l_v": 0.4883,
+      "eta_orr_v": 0.7417,
+      "pds": "O*->OH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 1.193,
+      "dg_o_ev": 1.5686,
+      "dg_ooh_ev": 4.1923,
+      "u_l_v": 0.3756,
+      "eta_orr_v": 0.8544,
+      "pds": "O*->OH*"
+    }
+  },
+  {
+    "name": "Ir3Co_skin",
+    "kind": "ir_skin",
+    "elements": [
+      "Ir",
+      "Co"
+    ],
+    "pourbaix_tier": "pt_skin_protected_alloy",
+    "pgm_free": false,
+    "eta_mean_v": 0.8527,
+    "eta_spread_v": 0.1396,
+    "esen_conserving": {
+      "dg_oh_ev": 0.7897,
+      "dg_o_ev": 1.2368,
+      "dg_ooh_ev": 3.7848,
+      "u_l_v": 0.4471,
+      "eta_orr_v": 0.7829,
+      "pds": "O*->OH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 0.8729,
+      "dg_o_ev": 1.1804,
+      "dg_ooh_ev": 3.9589,
+      "u_l_v": 0.3075,
+      "eta_orr_v": 0.9225,
+      "pds": "O*->OH*"
+    }
+  },
+  {
+    "name": "SAC_Mn-N4-C",
+    "kind": "sac",
+    "elements": [
+      "Mn"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 0.9015,
+    "eta_spread_v": 0.0513,
+    "esen_conserving": {
+      "dg_oh_ev": 0.3542,
+      "dg_o_ev": 1.0774,
+      "dg_ooh_ev": 3.4143,
+      "u_l_v": 0.3542,
+      "eta_orr_v": 0.8758,
+      "pds": "OH*->H2O"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 0.3029,
+      "dg_o_ev": 1.1944,
+      "dg_ooh_ev": 3.3948,
+      "u_l_v": 0.3029,
+      "eta_orr_v": 0.9271,
+      "pds": "OH*->H2O"
+    }
+  },
+  {
+    "name": "DAC_Fe-Ni-N6-C",
+    "kind": "dac",
+    "elements": [
+      "Fe",
+      "Ni"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 1.033,
+    "eta_spread_v": 0.0102,
+    "esen_conserving": {
+      "dg_oh_ev": 0.2021,
+      "dg_o_ev": 0.8437,
+      "dg_ooh_ev": 1.6992,
+      "u_l_v": 0.2021,
+      "eta_orr_v": 1.0279,
+      "pds": "OH*->H2O"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 0.1919,
+      "dg_o_ev": 0.9645,
+      "dg_ooh_ev": 2.1686,
+      "u_l_v": 0.1919,
+      "eta_orr_v": 1.0381,
+      "pds": "OH*->H2O"
+    }
+  },
+  {
+    "name": "DAC_Fe-Co-N6-C",
+    "kind": "dac",
+    "elements": [
+      "Fe",
+      "Co"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 1.118,
+    "eta_spread_v": 0.5375,
+    "esen_conserving": {
+      "dg_oh_ev": -0.1568,
+      "dg_o_ev": 0.9432,
+      "dg_ooh_ev": 1.8627,
+      "u_l_v": -0.1568,
+      "eta_orr_v": 1.3868,
+      "pds": "OH*->H2O"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 0.3807,
+      "dg_o_ev": 1.0497,
+      "dg_ooh_ev": 3.2032,
+      "u_l_v": 0.3807,
+      "eta_orr_v": 0.8493,
+      "pds": "OH*->H2O"
+    }
+  },
+  {
+    "name": "SAC_Cr-N4-C",
+    "kind": "sac",
+    "elements": [
+      "Cr"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 1.1483,
+    "eta_spread_v": 0.0144,
+    "esen_conserving": {
+      "dg_oh_ev": 0.0889,
+      "dg_o_ev": 0.4283,
+      "dg_ooh_ev": 3.203,
+      "u_l_v": 0.0889,
+      "eta_orr_v": 1.1411,
+      "pds": "OH*->H2O"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 0.0745,
+      "dg_o_ev": 0.461,
+      "dg_ooh_ev": 3.2067,
+      "u_l_v": 0.0745,
+      "eta_orr_v": 1.1555,
+      "pds": "OH*->H2O"
+    }
+  },
+  {
+    "name": "SAC_Cu-N4-C",
+    "kind": "sac",
+    "elements": [
+      "Cu"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 1.3631,
+    "eta_spread_v": 0.2696,
+    "esen_conserving": {
+      "dg_oh_ev": 2.0826,
+      "dg_o_ev": 4.9052,
+      "dg_ooh_ev": 4.9183,
+      "u_l_v": 0.0017,
+      "eta_orr_v": 1.2283,
+      "pds": "O2->OOH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 2.2809,
+      "dg_o_ev": 5.0664,
+      "dg_ooh_ev": 5.1879,
+      "u_l_v": -0.2679,
+      "eta_orr_v": 1.4979,
+      "pds": "O2->OOH*"
+    }
+  },
+  {
+    "name": "SAC_Ni-N4-C",
+    "kind": "sac",
+    "elements": [
+      "Ni"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 1.3766,
+    "eta_spread_v": 0.0864,
+    "esen_conserving": {
+      "dg_oh_ev": 2.2106,
+      "dg_o_ev": 4.5629,
+      "dg_ooh_ev": 5.0234,
+      "u_l_v": -0.1034,
+      "eta_orr_v": 1.3334,
+      "pds": "O2->OOH*"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": 2.245,
+      "dg_o_ev": 4.618,
+      "dg_ooh_ev": 5.1098,
+      "u_l_v": -0.1898,
+      "eta_orr_v": 1.4198,
+      "pds": "O2->OOH*"
+    }
+  },
+  {
+    "name": "DAC_Fe-Mn-N6-C",
+    "kind": "dac",
+    "elements": [
+      "Fe",
+      "Mn"
+    ],
+    "pourbaix_tier": "m_nx_carbon_stabilized",
+    "pgm_free": true,
+    "eta_mean_v": 1.9438,
+    "eta_spread_v": 0.2187,
+    "esen_conserving": {
+      "dg_oh_ev": -0.8231,
+      "dg_o_ev": 1.0175,
+      "dg_ooh_ev": 1.5767,
+      "u_l_v": -0.8231,
+      "eta_orr_v": 2.0531,
+      "pds": "OH*->H2O"
+    },
+    "uma_s_1p2": {
+      "dg_oh_ev": -0.6044,
+      "dg_o_ev": 0.928,
+      "dg_ooh_ev": 2.6441,
+      "u_l_v": -0.6044,
+      "eta_orr_v": 1.8344,
+      "pds": "OH*->H2O"
+    }
+  }
+]

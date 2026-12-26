@@ -1,0 +1,194 @@
+[
+  {
+    "name": "SAC_Fe-N4-C",
+    "scf_status": "CCCC",
+    "all_converged": true,
+    "clean": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -12537.4866,
+      "total_mag_bohr": 2.01,
+      "scf_acc_ry": 7.21e-06
+    },
+    "oh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -13119.96856,
+      "total_mag_bohr": 1.13,
+      "scf_acc_ry": 8.71e-06
+    },
+    "o": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -13102.92862,
+      "total_mag_bohr": 2.11,
+      "scf_acc_ry": 4.61e-06
+    },
+    "ooh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -13684.24292,
+      "total_mag_bohr": 1.05,
+      "scf_acc_ry": 9.57e-06
+    },
+    "dft_50ry": {
+      "dg_oh_ev": 1.1628,
+      "dg_o_ev": 2.0312,
+      "dg_ooh_ev": 4.3616,
+      "u_l_v": 0.5584,
+      "eta_orr_v": 0.6716,
+      "pds": "O2->OOH*",
+      "u_l_solv_v": 0.8584,
+      "eta_orr_solv_v": 0.3716,
+      "pds_solv": "O2->OOH*"
+    }
+  },
+  {
+    "name": "SAC_Co-N4-C",
+    "scf_status": "CCCC",
+    "all_converged": true,
+    "clean": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -13183.24161,
+      "total_mag_bohr": 0.93,
+      "scf_acc_ry": 9.7e-06
+    },
+    "oh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -13765.52819,
+      "total_mag_bohr": 0.04,
+      "scf_acc_ry": 7.38e-06
+    },
+    "o": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -13747.67753,
+      "total_mag_bohr": 1.16,
+      "scf_acc_ry": 3.99e-06
+    },
+    "ooh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -14329.91152,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 3.85e-06
+    },
+    "dft_50ry": {
+      "dg_oh_ev": 1.3582,
+      "dg_o_ev": 3.0373,
+      "dg_ooh_ev": 4.448,
+      "u_l_v": 0.472,
+      "eta_orr_v": 0.758,
+      "pds": "O2->OOH*",
+      "u_l_solv_v": 0.772,
+      "eta_orr_solv_v": 0.458,
+      "pds_solv": "O2->OOH*"
+    }
+  },
+  {
+    "name": "Pt_fcc111",
+    "scf_status": "CCCC",
+    "all_converged": true,
+    "clean": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -122007.58648,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 4.11e-06
+    },
+    "oh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -122589.74661,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 8.19e-06
+    },
+    "o": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -122572.88849,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 8.4e-07
+    },
+    "ooh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -123154.11473,
+      "total_mag_bohr": 0.0,
+      "scf_acc_ry": 5.83e-06
+    },
+    "dft_50ry": {
+      "dg_oh_ev": 1.4846,
+      "dg_o_ev": 2.1712,
+      "dg_ooh_ev": 4.5897,
+      "u_l_v": 0.3303,
+      "eta_orr_v": 0.8997,
+      "pds": "O2->OOH*",
+      "u_l_solv_v": 0.6303,
+      "eta_orr_solv_v": 0.5997,
+      "pds_solv": "O2->OOH*"
+    }
+  },
+  {
+    "name": "Pt-Co-Ni_skin",
+    "scf_status": "CCCC",
+    "all_converged": true,
+    "clean": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -112637.00984,
+      "total_mag_bohr": 5.09,
+      "scf_acc_ry": 8.9e-06
+    },
+    "oh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -113219.12897,
+      "total_mag_bohr": 4.86,
+      "scf_acc_ry": 9.31e-06
+    },
+    "o": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -113201.72357,
+      "total_mag_bohr": 4.84,
+      "scf_acc_ry": 5.6e-06
+    },
+    "ooh": {
+      "exists": true,
+      "converged": true,
+      "job_done": true,
+      "energy_ev": -113783.47192,
+      "total_mag_bohr": 4.77,
+      "scf_acc_ry": 8.77e-06
+    },
+    "dft_50ry": {
+      "dg_oh_ev": 1.5256,
+      "dg_o_ev": 2.7595,
+      "dg_ooh_ev": 4.6559,
+      "u_l_v": 0.2641,
+      "eta_orr_v": 0.9659,
+      "pds": "O2->OOH*",
+      "u_l_solv_v": 0.5641,
+      "eta_orr_solv_v": 0.6659,
+      "pds_solv": "O2->OOH*"
+    }
+  }
+]

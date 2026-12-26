@@ -1,0 +1,1275 @@
+[
+  {
+    "name": "Fe-Co-Ni-Mo",
+    "material_class": "HEA",
+    "elements": [
+      "Fe",
+      "Co",
+      "Ni",
+      "Mo"
+    ],
+    "ea_ts_dft_ev": 0.941,
+    "de_c_dft_ev": 1.33,
+    "de_h_dft_ev": -0.477,
+    "de_o_dft_ev": -0.436,
+    "t50_k": 817.9168475062496,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 5331.74539414976,
+    "gross_lcoh_1073k_usd_kg": 1.852,
+    "net_lcoh_1073k_usd_kg": 1.052,
+    "solid_solution_verdict": "single_phase_solid_solution",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.38895317044530764,
+        "h2_selectivity": 0.1270071916466747,
+        "solid_c_selectivity": 0.9999999999979202,
+        "net_lcoh_usd_kg": 9.578
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.45082630248333166,
+        "h2_selectivity": 0.19096360146955116,
+        "solid_c_selectivity": 0.9999999999973402,
+        "net_lcoh_usd_kg": 6.072
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.5130184369411925,
+        "h2_selectivity": 0.2654366220849626,
+        "solid_c_selectivity": 0.9999999999966958,
+        "net_lcoh_usd_kg": 4.214
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.5736109116939275,
+        "h2_selectivity": 0.34428690951251634,
+        "solid_c_selectivity": 0.9999999999960024,
+        "net_lcoh_usd_kg": 3.164
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.41891540244321274,
+        "solid_c_selectivity": 0.9999999999952549,
+        "net_lcoh_usd_kg": 2.551
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.4821590229742344,
+        "solid_c_selectivity": 0.9999999999943944,
+        "net_lcoh_usd_kg": 2.187
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.5309297998404429,
+        "solid_c_selectivity": 0.9999999999933112,
+        "net_lcoh_usd_kg": 1.968
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.5692765737348471,
+        "solid_c_selectivity": 0.9999999999919298,
+        "net_lcoh_usd_kg": 1.824
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.6030290019376517,
+        "solid_c_selectivity": 0.9999999999902568,
+        "net_lcoh_usd_kg": 1.717
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.633712426776735,
+        "solid_c_selectivity": 0.9999999999882914,
+        "net_lcoh_usd_kg": 1.633
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.6614765662863864,
+        "solid_c_selectivity": 0.9999999999860086,
+        "net_lcoh_usd_kg": 1.565
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.6866321051887184,
+        "solid_c_selectivity": 0.9999999999833832,
+        "net_lcoh_usd_kg": 1.511
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.7094907611363764,
+        "solid_c_selectivity": 0.9999999999803941,
+        "net_lcoh_usd_kg": 1.467
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.730296150554204,
+        "solid_c_selectivity": 0.9999999999770269,
+        "net_lcoh_usd_kg": 1.431
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.7492630421558368,
+        "solid_c_selectivity": 0.9999999999732725,
+        "net_lcoh_usd_kg": 1.401
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.7665843473604361,
+        "solid_c_selectivity": 0.999999999969126,
+        "net_lcoh_usd_kg": 1.376
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.7824330631382347,
+        "solid_c_selectivity": 0.9999999999645873,
+        "net_lcoh_usd_kg": 1.356
+      }
+    ]
+  },
+  {
+    "name": "Co-Cr-Fe",
+    "material_class": "SolidCatalyst",
+    "elements": [
+      "Co",
+      "Cr",
+      "Fe"
+    ],
+    "ea_ts_dft_ev": 0.926,
+    "de_c_dft_ev": 0.893,
+    "de_h_dft_ev": -0.578,
+    "de_o_dft_ev": -0.439,
+    "t50_k": 817.9168475062496,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 1935.8792928147307,
+    "gross_lcoh_1073k_usd_kg": 1.915,
+    "net_lcoh_1073k_usd_kg": 1.115,
+    "solid_solution_verdict": "single_phase_solid_solution",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.38895317044530764,
+        "h2_selectivity": 0.029257977332612036,
+        "solid_c_selectivity": 0.9999999999778874,
+        "net_lcoh_usd_kg": 24.334
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.45082630248333166,
+        "h2_selectivity": 0.049552981498244185,
+        "solid_c_selectivity": 0.9999999999720727,
+        "net_lcoh_usd_kg": 23.148
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.5130184369411925,
+        "h2_selectivity": 0.07817513540361179,
+        "solid_c_selectivity": 0.9999999999656751,
+        "net_lcoh_usd_kg": 14.28
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.5736109116939275,
+        "h2_selectivity": 0.11590111638406732,
+        "solid_c_selectivity": 0.9999999999589975,
+        "net_lcoh_usd_kg": 9.387
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.16275627502938392,
+        "solid_c_selectivity": 0.9999999999525275,
+        "net_lcoh_usd_kg": 6.57
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.21676664534845572,
+        "solid_c_selectivity": 0.9999999999468495,
+        "net_lcoh_usd_kg": 4.882
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.27250479774238956,
+        "solid_c_selectivity": 0.9999999999423334,
+        "net_lcoh_usd_kg": 3.861
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.32199579744924794,
+        "solid_c_selectivity": 0.9999999999386341,
+        "net_lcoh_usd_kg": 3.259
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.3587716811606351,
+        "solid_c_selectivity": 0.9999999999345758,
+        "net_lcoh_usd_kg": 2.923
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.3858134700687062,
+        "solid_c_selectivity": 0.9999999999293333,
+        "net_lcoh_usd_kg": 2.721
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.4118197857626091,
+        "solid_c_selectivity": 0.9999999999231202,
+        "net_lcoh_usd_kg": 2.554
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.4386012050915655,
+        "solid_c_selectivity": 0.9999999999160534,
+        "net_lcoh_usd_kg": 2.407
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.46568912550078145,
+        "solid_c_selectivity": 0.9999999999080699,
+        "net_lcoh_usd_kg": 2.278
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.4927557704694896,
+        "solid_c_selectivity": 0.9999999998991257,
+        "net_lcoh_usd_kg": 2.165
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.5195678591381216,
+        "solid_c_selectivity": 0.999999999889212,
+        "net_lcoh_usd_kg": 2.067
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.545913773931425,
+        "solid_c_selectivity": 0.9999999998783539,
+        "net_lcoh_usd_kg": 1.98
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.5716102190166074,
+        "solid_c_selectivity": 0.9999999998666081,
+        "net_lcoh_usd_kg": 1.905
+      }
+    ]
+  },
+  {
+    "name": "Re-Co-Fe",
+    "material_class": "SolidCatalyst",
+    "elements": [
+      "Re",
+      "Co",
+      "Fe"
+    ],
+    "ea_ts_dft_ev": 0.96,
+    "de_c_dft_ev": 1.122,
+    "de_h_dft_ev": -0.476,
+    "de_o_dft_ev": -0.045,
+    "t50_k": 817.9168475062496,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 1966.6499999999999,
+    "gross_lcoh_1073k_usd_kg": 1.934,
+    "net_lcoh_1073k_usd_kg": 1.134,
+    "solid_solution_verdict": "single_phase_solid_solution",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.38895317044530764,
+        "h2_selectivity": 0.1612115635501225,
+        "solid_c_selectivity": 0.9999999999967706,
+        "net_lcoh_usd_kg": 7.636
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.45082630248333166,
+        "h2_selectivity": 0.23096671027364216,
+        "solid_c_selectivity": 0.9999999999958699,
+        "net_lcoh_usd_kg": 5.11
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.5130184369411925,
+        "h2_selectivity": 0.30695158836350217,
+        "solid_c_selectivity": 0.9999999999948715,
+        "net_lcoh_usd_kg": 3.732
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.5736109116939275,
+        "h2_selectivity": 0.3810646777748672,
+        "solid_c_selectivity": 0.9999999999937731,
+        "net_lcoh_usd_kg": 2.945
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.44487764507209243,
+        "solid_c_selectivity": 0.9999999999925041,
+        "net_lcoh_usd_kg": 2.487
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.4951611165563631,
+        "solid_c_selectivity": 0.9999999999909186,
+        "net_lcoh_usd_kg": 2.213
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.5357311947916175,
+        "solid_c_selectivity": 0.9999999999889033,
+        "net_lcoh_usd_kg": 2.033
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.5722826992782593,
+        "solid_c_selectivity": 0.9999999999864394,
+        "net_lcoh_usd_kg": 1.897
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.6056663481757101,
+        "solid_c_selectivity": 0.9999999999835085,
+        "net_lcoh_usd_kg": 1.792
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.6360040559113906,
+        "solid_c_selectivity": 0.9999999999800747,
+        "net_lcoh_usd_kg": 1.71
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.6635208700295369,
+        "solid_c_selectivity": 0.99999999997611,
+        "net_lcoh_usd_kg": 1.643
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.6884877481972459,
+        "solid_c_selectivity": 0.999999999971601,
+        "net_lcoh_usd_kg": 1.589
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.7111574166815343,
+        "solid_c_selectivity": 0.9999999999665486,
+        "net_lcoh_usd_kg": 1.546
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.7317676064975371,
+        "solid_c_selectivity": 0.9999999999609642,
+        "net_lcoh_usd_kg": 1.511
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.7505351738034776,
+        "solid_c_selectivity": 0.9999999999548683,
+        "net_lcoh_usd_kg": 1.481
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.7676562098524073,
+        "solid_c_selectivity": 0.9999999999482877,
+        "net_lcoh_usd_kg": 1.457
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.7833052417927774,
+        "solid_c_selectivity": 0.9999999999412539,
+        "net_lcoh_usd_kg": 1.437
+      }
+    ]
+  },
+  {
+    "name": "W-Co-Re",
+    "material_class": "SolidCatalyst",
+    "elements": [
+      "W",
+      "Co",
+      "Re"
+    ],
+    "ea_ts_dft_ev": 1.02,
+    "de_c_dft_ev": 1.228,
+    "de_h_dft_ev": -0.528,
+    "de_o_dft_ev": -0.308,
+    "t50_k": 817.9168475062496,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 2013.9,
+    "gross_lcoh_1073k_usd_kg": 1.932,
+    "net_lcoh_1073k_usd_kg": 1.132,
+    "solid_solution_verdict": "single_phase_solid_solution",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.38895317044530764,
+        "h2_selectivity": 0.051992035657940285,
+        "solid_c_selectivity": 0.9999999999968499,
+        "net_lcoh_usd_kg": 23.423
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.45082630248333166,
+        "h2_selectivity": 0.08633868669859293,
+        "solid_c_selectivity": 0.9999999999957797,
+        "net_lcoh_usd_kg": 13.465
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.5130184369411925,
+        "h2_selectivity": 0.13218244249537717,
+        "solid_c_selectivity": 0.9999999999945438,
+        "net_lcoh_usd_kg": 8.504
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.5736109116939275,
+        "h2_selectivity": 0.1890614549521894,
+        "solid_c_selectivity": 0.9999999999931961,
+        "net_lcoh_usd_kg": 5.811
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.25433772929286164,
+        "solid_c_selectivity": 0.9999999999918231,
+        "net_lcoh_usd_kg": 4.258
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.3223421536415318,
+        "solid_c_selectivity": 0.9999999999905071,
+        "net_lcoh_usd_kg": 3.333
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.3847234482425212,
+        "solid_c_selectivity": 0.9999999999892454,
+        "net_lcoh_usd_kg": 2.781
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.43472050828483294,
+        "solid_c_selectivity": 0.9999999999878773,
+        "net_lcoh_usd_kg": 2.458
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.47164072929656764,
+        "solid_c_selectivity": 0.9999999999861834,
+        "net_lcoh_usd_kg": 2.265
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.5027337845014344,
+        "solid_c_selectivity": 0.9999999999841179,
+        "net_lcoh_usd_kg": 2.129
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.5324001513848795,
+        "solid_c_selectivity": 0.999999999981723,
+        "net_lcoh_usd_kg": 2.016
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.5608127676887857,
+        "solid_c_selectivity": 0.9999999999789833,
+        "net_lcoh_usd_kg": 1.922
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.5877871841422447,
+        "solid_c_selectivity": 0.9999999999758706,
+        "net_lcoh_usd_kg": 1.843
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.6132945432166632,
+        "solid_c_selectivity": 0.9999999999723647,
+        "net_lcoh_usd_kg": 1.777
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.6373315167883359,
+        "solid_c_selectivity": 0.9999999999684538,
+        "net_lcoh_usd_kg": 1.721
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.6599118390853314,
+        "solid_c_selectivity": 0.9999999999641339,
+        "net_lcoh_usd_kg": 1.673
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.6810680637239256,
+        "solid_c_selectivity": 0.9999999999594079,
+        "net_lcoh_usd_kg": 1.632
+      }
+    ]
+  },
+  {
+    "name": "Ru(0001)",
+    "material_class": "SolidCatalyst",
+    "elements": [
+      "Ru"
+    ],
+    "ea_ts_dft_ev": 0.852,
+    "de_c_dft_ev": 1.087,
+    "de_h_dft_ev": -0.479,
+    "de_o_dft_ev": 0.124,
+    "t50_k": 817.9168475062496,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 1960.1250000000002,
+    "gross_lcoh_1073k_usd_kg": 2.681,
+    "net_lcoh_1073k_usd_kg": 1.881,
+    "solid_solution_verdict": "pure_element",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.38895317044530764,
+        "h2_selectivity": 0.16054517767681722,
+        "solid_c_selectivity": 0.9999999999943822,
+        "net_lcoh_usd_kg": 8.414
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.45082630248333166,
+        "h2_selectivity": 0.2295669292583547,
+        "solid_c_selectivity": 0.9999999999930741,
+        "net_lcoh_usd_kg": 5.887
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.5130184369411925,
+        "h2_selectivity": 0.30420753097896225,
+        "solid_c_selectivity": 0.9999999999916646,
+        "net_lcoh_usd_kg": 4.511
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.5736109116939275,
+        "h2_selectivity": 0.3772370991601379,
+        "solid_c_selectivity": 0.999999999990129,
+        "net_lcoh_usd_kg": 3.72
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.43981991937342624,
+        "solid_c_selectivity": 0.9999999999883383,
+        "net_lcoh_usd_kg": 3.261
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.48897423971653636,
+        "solid_c_selectivity": 0.9999999999860737,
+        "net_lcoh_usd_kg": 2.987
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.5295879010521642,
+        "solid_c_selectivity": 0.9999999999832099,
+        "net_lcoh_usd_kg": 2.802
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.5665310488679732,
+        "solid_c_selectivity": 0.9999999999797606,
+        "net_lcoh_usd_kg": 2.662
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.6004993669457522,
+        "solid_c_selectivity": 0.9999999999757077,
+        "net_lcoh_usd_kg": 2.553
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.6315749375835253,
+        "solid_c_selectivity": 0.9999999999710059,
+        "net_lcoh_usd_kg": 2.468
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.659925669885793,
+        "solid_c_selectivity": 0.9999999999656238,
+        "net_lcoh_usd_kg": 2.398
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.6858015418340742,
+        "solid_c_selectivity": 0.9999999999595504,
+        "net_lcoh_usd_kg": 2.342
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.7094308079617887,
+        "solid_c_selectivity": 0.9999999999527924,
+        "net_lcoh_usd_kg": 2.296
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.7310327058038343,
+        "solid_c_selectivity": 0.999999999945372,
+        "net_lcoh_usd_kg": 2.259
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.7508098262690147,
+        "solid_c_selectivity": 0.9999999999373235,
+        "net_lcoh_usd_kg": 2.227
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.7689452391199549,
+        "solid_c_selectivity": 0.9999999999286893,
+        "net_lcoh_usd_kg": 2.201
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.7856020287489164,
+        "solid_c_selectivity": 0.9999999999195186,
+        "net_lcoh_usd_kg": 2.18
+      }
+    ]
+  },
+  {
+    "name": "Fe(110)",
+    "material_class": "SolidCatalyst",
+    "elements": [
+      "Fe"
+    ],
+    "ea_ts_dft_ev": 0.955,
+    "de_c_dft_ev": 0.66,
+    "de_h_dft_ev": -0.558,
+    "de_o_dft_ev": -0.571,
+    "t50_k": 817.9168475062496,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 1885.9272215713697,
+    "gross_lcoh_1073k_usd_kg": 1.915,
+    "net_lcoh_1073k_usd_kg": 1.115,
+    "solid_solution_verdict": "pure_element",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.38895317044530764,
+        "h2_selectivity": 0.05868816746121021,
+        "solid_c_selectivity": 0.9999999999707738,
+        "net_lcoh_usd_kg": 20.747
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.45082630248333166,
+        "h2_selectivity": 0.0925222675940953,
+        "solid_c_selectivity": 0.9999999999628586,
+        "net_lcoh_usd_kg": 12.557
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.5130184369411925,
+        "h2_selectivity": 0.13625049053172109,
+        "solid_c_selectivity": 0.9999999999545778,
+        "net_lcoh_usd_kg": 8.237
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.5736109116939275,
+        "h2_selectivity": 0.18882621005556124,
+        "solid_c_selectivity": 0.9999999999466291,
+        "net_lcoh_usd_kg": 5.802
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.24598245698548366,
+        "solid_c_selectivity": 0.9999999999397281,
+        "net_lcoh_usd_kg": 4.382
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.29985466118262755,
+        "solid_c_selectivity": 0.9999999999340545,
+        "net_lcoh_usd_kg": 3.558
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.3424673163980684,
+        "solid_c_selectivity": 0.9999999999286632,
+        "net_lcoh_usd_kg": 3.094
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.3735382718304047,
+        "solid_c_selectivity": 0.9999999999220717,
+        "net_lcoh_usd_kg": 2.824
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.4016012070046663,
+        "solid_c_selectivity": 0.9999999999137033,
+        "net_lcoh_usd_kg": 2.623
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.43001468277798754,
+        "solid_c_selectivity": 0.9999999999034439,
+        "net_lcoh_usd_kg": 2.452
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.4584698612053212,
+        "solid_c_selectivity": 0.9999999998911047,
+        "net_lcoh_usd_kg": 2.305
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.48663931925835185,
+        "solid_c_selectivity": 0.9999999998765859,
+        "net_lcoh_usd_kg": 2.18
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.5143278011293144,
+        "solid_c_selectivity": 0.9999999998599114,
+        "net_lcoh_usd_kg": 2.073
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.5413579077234424,
+        "solid_c_selectivity": 0.9999999998412166,
+        "net_lcoh_usd_kg": 1.981
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.5675737731699326,
+        "solid_c_selectivity": 0.999999999820733,
+        "net_lcoh_usd_kg": 1.901
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.5928456213339518,
+        "solid_c_selectivity": 0.9999999997987657,
+        "net_lcoh_usd_kg": 1.832
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.6170754155556762,
+        "solid_c_selectivity": 0.9999999997756689,
+        "net_lcoh_usd_kg": 1.773
+      }
+    ]
+  },
+  {
+    "name": "Ni(111)",
+    "material_class": "SolidCatalyst",
+    "elements": [
+      "Ni"
+    ],
+    "ea_ts_dft_ev": 1.16,
+    "de_c_dft_ev": 1.559,
+    "de_h_dft_ev": -0.428,
+    "de_o_dft_ev": 0.62,
+    "t50_k": 835.1961816223486,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 2002.9467520644412,
+    "gross_lcoh_1073k_usd_kg": 1.911,
+    "net_lcoh_1073k_usd_kg": 1.111,
+    "solid_solution_verdict": "pure_element",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.3008830707222422,
+        "h2_selectivity": 0.20003215589812073,
+        "solid_c_selectivity": 0.9999999999997683,
+        "net_lcoh_usd_kg": 6.887
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.37234769274779717,
+        "h2_selectivity": 0.2927976009759387,
+        "solid_c_selectivity": 0.9999999999996668,
+        "net_lcoh_usd_kg": 4.347
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.4553866550223621,
+        "h2_selectivity": 0.38721532257830543,
+        "solid_c_selectivity": 0.9999999999995421,
+        "net_lcoh_usd_kg": 3.087
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.547974801159203,
+        "h2_selectivity": 0.47657848866695224,
+        "solid_c_selectivity": 0.9999999999993939,
+        "net_lcoh_usd_kg": 2.39
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.5520494163960082,
+        "solid_c_selectivity": 0.9999999999992177,
+        "net_lcoh_usd_kg": 2.005
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.612022054613767,
+        "solid_c_selectivity": 0.9999999999990007,
+        "net_lcoh_usd_kg": 1.791
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.6568690065097831,
+        "solid_c_selectivity": 0.9999999999987208,
+        "net_lcoh_usd_kg": 1.658
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.6915830744835478,
+        "solid_c_selectivity": 0.9999999999983589,
+        "net_lcoh_usd_kg": 1.568
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.7206293628192205,
+        "solid_c_selectivity": 0.9999999999979067,
+        "net_lcoh_usd_kg": 1.503
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.7457306285711254,
+        "solid_c_selectivity": 0.9999999999973586,
+        "net_lcoh_usd_kg": 1.453
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.7672704835537145,
+        "solid_c_selectivity": 0.9999999999967059,
+        "net_lcoh_usd_kg": 1.414
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.7858607100057012,
+        "solid_c_selectivity": 0.9999999999959384,
+        "net_lcoh_usd_kg": 1.385
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.8021199240953073,
+        "solid_c_selectivity": 0.9999999999950456,
+        "net_lcoh_usd_kg": 1.362
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.8164748846503639,
+        "solid_c_selectivity": 0.9999999999940182,
+        "net_lcoh_usd_kg": 1.344
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.8292319880491875,
+        "solid_c_selectivity": 0.9999999999928475,
+        "net_lcoh_usd_kg": 1.329
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.840626788879383,
+        "solid_c_selectivity": 0.9999999999915253,
+        "net_lcoh_usd_kg": 1.318
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.8508512721769373,
+        "solid_c_selectivity": 0.9999999999900452,
+        "net_lcoh_usd_kg": 1.31
+      }
+    ]
+  },
+  {
+    "name": "Co(111)",
+    "material_class": "SolidCatalyst",
+    "elements": [
+      "Co"
+    ],
+    "ea_ts_dft_ev": 1.245,
+    "de_c_dft_ev": 1.255,
+    "de_h_dft_ev": -0.347,
+    "de_o_dft_ev": 0.183,
+    "t50_k": 832.4714517127061,
+    "t80_k": 965.6404110571046,
+    "conv_923k": 0.7320069571031245,
+    "conv_1023k": 0.8697901126964317,
+    "conv_1073k": 0.9116666238834631,
+    "lifetime_h_1073k": 1913.6678043898855,
+    "gross_lcoh_1073k_usd_kg": 1.918,
+    "net_lcoh_1073k_usd_kg": 1.118,
+    "solid_solution_verdict": "pure_element",
+    "curve": [
+      {
+        "t_k": 773.15,
+        "t_c": 500.0,
+        "ch4_conversion": 0.24606846389020484,
+        "h2_selectivity": 0.49300438043016104,
+        "solid_c_selectivity": 0.9999999999998896,
+        "net_lcoh_usd_kg": 3.152
+      },
+      {
+        "t_k": 798.15,
+        "t_c": 525.0,
+        "ch4_conversion": 0.3517519132397157,
+        "h2_selectivity": 0.6038354850138817,
+        "solid_c_selectivity": 0.9999999999997687,
+        "net_lcoh_usd_kg": 2.217
+      },
+      {
+        "t_k": 823.15,
+        "t_c": 550.0,
+        "ch4_conversion": 0.4624289441582504,
+        "h2_selectivity": 0.6846823644555702,
+        "solid_c_selectivity": 0.9999999999995429,
+        "net_lcoh_usd_kg": 1.786
+      },
+      {
+        "t_k": 848.15,
+        "t_c": 575.0,
+        "ch4_conversion": 0.5631939778668315,
+        "h2_selectivity": 0.740819569059487,
+        "solid_c_selectivity": 0.9999999999991633,
+        "net_lcoh_usd_kg": 1.567
+      },
+      {
+        "t_k": 873.15,
+        "t_c": 600.0,
+        "ch4_conversion": 0.6308822966295811,
+        "h2_selectivity": 0.7806807133236825,
+        "solid_c_selectivity": 0.9999999999985798,
+        "net_lcoh_usd_kg": 1.454
+      },
+      {
+        "t_k": 898.15,
+        "t_c": 625.0,
+        "ch4_conversion": 0.6835058007835116,
+        "h2_selectivity": 0.8102212280790114,
+        "solid_c_selectivity": 0.999999999997759,
+        "net_lcoh_usd_kg": 1.384
+      },
+      {
+        "t_k": 923.15,
+        "t_c": 650.0,
+        "ch4_conversion": 0.7320069571031245,
+        "h2_selectivity": 0.8333466445941764,
+        "solid_c_selectivity": 0.9999999999966971,
+        "net_lcoh_usd_kg": 1.334
+      },
+      {
+        "t_k": 948.15,
+        "t_c": 675.0,
+        "ch4_conversion": 0.7745011174572141,
+        "h2_selectivity": 0.8522167247066121,
+        "solid_c_selectivity": 0.9999999999954102,
+        "net_lcoh_usd_kg": 1.298
+      },
+      {
+        "t_k": 973.15,
+        "t_c": 700.0,
+        "ch4_conversion": 0.8109480632430139,
+        "h2_selectivity": 0.8674738508148769,
+        "solid_c_selectivity": 0.9999999999939184,
+        "net_lcoh_usd_kg": 1.272
+      },
+      {
+        "t_k": 998.15,
+        "t_c": 725.0,
+        "ch4_conversion": 0.8417564652925661,
+        "h2_selectivity": 0.8798860011078934,
+        "solid_c_selectivity": 0.9999999999922384,
+        "net_lcoh_usd_kg": 1.254
+      },
+      {
+        "t_k": 1023.15,
+        "t_c": 750.0,
+        "ch4_conversion": 0.8697901126964317,
+        "h2_selectivity": 0.8900875728615814,
+        "solid_c_selectivity": 0.9999999999903848,
+        "net_lcoh_usd_kg": 1.24
+      },
+      {
+        "t_k": 1048.15,
+        "t_c": 775.0000000000001,
+        "ch4_conversion": 0.8928886340164538,
+        "h2_selectivity": 0.8986461936316819,
+        "solid_c_selectivity": 0.9999999999883679,
+        "net_lcoh_usd_kg": 1.23
+      },
+      {
+        "t_k": 1073.15,
+        "t_c": 800.0000000000001,
+        "ch4_conversion": 0.9116666238834631,
+        "h2_selectivity": 0.9059569585634195,
+        "solid_c_selectivity": 0.999999999986196,
+        "net_lcoh_usd_kg": 1.224
+      },
+      {
+        "t_k": 1098.15,
+        "t_c": 825.0000000000001,
+        "ch4_conversion": 0.9268888703878435,
+        "h2_selectivity": 0.9122889194624851,
+        "solid_c_selectivity": 0.9999999999838786,
+        "net_lcoh_usd_kg": 1.22
+      },
+      {
+        "t_k": 1123.15,
+        "t_c": 850.0000000000001,
+        "ch4_conversion": 0.9404659512208184,
+        "h2_selectivity": 0.917829679499179,
+        "solid_c_selectivity": 0.9999999999814256,
+        "net_lcoh_usd_kg": 1.218
+      },
+      {
+        "t_k": 1148.15,
+        "t_c": 875.0000000000001,
+        "ch4_conversion": 0.9513534147760151,
+        "h2_selectivity": 0.9227181195524491,
+        "solid_c_selectivity": 0.9999999999788477,
+        "net_lcoh_usd_kg": 1.217
+      },
+      {
+        "t_k": 1173.15,
+        "t_c": 900.0000000000001,
+        "ch4_conversion": 0.9600259637021894,
+        "h2_selectivity": 0.9270641541770309,
+        "solid_c_selectivity": 0.9999999999761541,
+        "net_lcoh_usd_kg": 1.217
+      }
+    ]
+  }
+]

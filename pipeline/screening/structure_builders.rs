@@ -1044,6 +1044,64 @@ pub fn build_mxene_slab(
     }
 }
 
+/// Append an adsorbed `OH*` hydroxyl group atop the active surface atom of `slab`.
+pub fn add_oh_adsorbate_on_top(slab: &Structure, o_height_a: f64) -> Structure {
+    let mut out = slab.clone();
+    let anchor = slab
+        .atoms
+        .iter()
+        .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+        .map(|a| a.position)
+        .unwrap_or([0.0, 0.0, 0.0]);
+    let [sx, sy, sz] = anchor;
+    let oz = sz + o_height_a;
+    out.atoms.push(Atom {
+        symbol: "O".to_owned(),
+        position: [sx, sy, oz],
+        fixed: false,
+        magmom: 0.0,
+    });
+    out.atoms.push(Atom {
+        symbol: "H".to_owned(),
+        position: [sx + 0.60, sy, oz + 0.77],
+        fixed: false,
+        magmom: 0.0,
+    });
+    out
+}
+
+/// Append an adsorbed `OOH*` hydroperoxyl intermediate atop the active surface atom of `slab`.
+pub fn add_ooh_adsorbate_on_top(slab: &Structure, o_height_a: f64) -> Structure {
+    let mut out = slab.clone();
+    let anchor = slab
+        .atoms
+        .iter()
+        .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+        .map(|a| a.position)
+        .unwrap_or([0.0, 0.0, 0.0]);
+    let [sx, sy, sz] = anchor;
+    let oz = sz + o_height_a;
+    out.atoms.push(Atom {
+        symbol: "O".to_owned(),
+        position: [sx, sy, oz],
+        fixed: false,
+        magmom: 0.0,
+    });
+    out.atoms.push(Atom {
+        symbol: "O".to_owned(),
+        position: [sx + 1.15, sy, oz + 0.86],
+        fixed: false,
+        magmom: 0.0,
+    });
+    out.atoms.push(Atom {
+        symbol: "H".to_owned(),
+        position: [sx + 1.85, sy, oz + 0.18],
+        fixed: false,
+        magmom: 0.0,
+    });
+    out
+}
+
 /// Append an adsorbed `CH3*` methyl group atop the active surface atom of `slab`.
 pub fn add_ch3_adsorbate_on_top(slab: &Structure, c_height_a: f64) -> Structure {
     let mut out = slab.clone();

@@ -520,4 +520,36 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     assert_eq!(s_nb.carburization_tier, "bulk_carburization_risk");
     let s_fecuw = evaluate_candidate_synthesizability("SolidCatalyst", &["Fe", "Cu", "W"]).unwrap();
     assert_eq!(s_fecuw.carburization_tier, "surface_carbide_likely");
+
+    // Wave 9: Phase 5 ORR Pourbaix acid-stability gating + OH*/OOH* adsorbate builders
+    use hydrogen::screening::fc_cathode_screener::evaluate_orr_pourbaix_stability;
+    use hydrogen::screening::structure_builders::{
+        add_oh_adsorbate_on_top, add_ooh_adsorbate_on_top,
+    };
+    let pb_pt = evaluate_orr_pourbaix_stability("SolidCatalyst", &["Pt"]);
+    assert!(pb_pt.acid_stable && pb_pt.stability_tier == "noble_acid_stable");
+    let pb_ptni = evaluate_orr_pourbaix_stability("SolidCatalyst", &["Pt", "Ni"]);
+    assert!(pb_ptni.acid_stable && pb_ptni.stability_tier == "pt_skin_protected_alloy");
+    let pb_mn_bare = evaluate_orr_pourbaix_stability("SolidCatalyst", &["Mn", "Fe"]);
+    assert!(!pb_mn_bare.acid_stable);
+    // Alkali/alkaline-earth/lanthanide and volatile OsO4 alloys must never pass acid stability
+    for bad in [
+        &["Os", "Li", "Li"][..],
+        &["Pt", "Na"][..],
+        &["Au", "Mg"][..],
+        &["Pt", "La"][..],
+        &["Os"][..],
+    ] {
+        let pb = evaluate_orr_pourbaix_stability("SolidCatalyst", bad);
+        assert!(
+            !pb.acid_stable,
+            "acid-unstable alloy {bad:?} falsely passed Pourbaix as {}",
+            pb.stability_tier
+        );
+    }
+    let pb_fe_sac = evaluate_orr_pourbaix_stability("SAC", &["Fe"]);
+    assert!(pb_fe_sac.acid_stable && pb_fe_sac.stability_tier == "m_nx_carbon_stabilized");
+    let pt_slab = build_fcc111_slab("Pt", 2, 2, 3, 12.0).unwrap();
+    assert_eq!(add_oh_adsorbate_on_top(&pt_slab, 1.95).atoms.len(), 14);
+    assert_eq!(add_ooh_adsorbate_on_top(&pt_slab, 1.95).atoms.len(), 15);
 }

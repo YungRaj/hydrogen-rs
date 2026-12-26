@@ -1,0 +1,574 @@
+{
+  "Ni": {
+    "elements": [
+      "Ni"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.6937,
+      "ea_carburized_ev": 0.7249,
+      "delta_ea_carburized_ev": 0.0311,
+      "de_c_ev": 0.7876,
+      "de_h_ev": -0.6066,
+      "de_o_min_ev": 0.0674,
+      "de_o_mean_ev": 0.5004,
+      "dg_c_gr_1073k_ev": 0.6316,
+      "dg_h_0p5bar_1073k_ev": 0.1965,
+      "crit_h2o_h2_ratio_1073k": 14.059621517486596,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.8481,
+      "ea_carburized_ev": 0.9169,
+      "delta_ea_carburized_ev": 0.0687,
+      "de_c_ev": 0.841,
+      "de_h_ev": -0.6162,
+      "de_o_min_ev": 0.1356,
+      "de_o_mean_ev": 0.1356,
+      "dg_c_gr_1073k_ev": 0.685,
+      "dg_h_0p5bar_1073k_ev": 0.1868,
+      "crit_h2o_h2_ratio_1073k": 29.386070908359947,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.1544,
+    "deo_spread_ev": 0.0682
+  },
+  "Fe": {
+    "elements": [
+      "Fe"
+    ],
+    "phase": "bcc110",
+    "esen_conserving": {
+      "ea_ev": 0.8327,
+      "ea_carburized_ev": 0.8802,
+      "delta_ea_carburized_ev": 0.0476,
+      "de_c_ev": 1.9137,
+      "de_h_ev": -0.2729,
+      "de_o_min_ev": -1.0169,
+      "de_o_mean_ev": -0.2129,
+      "dg_c_gr_1073k_ev": 1.7577,
+      "dg_h_0p5bar_1073k_ev": 0.5301,
+      "crit_h2o_h2_ratio_1073k": 0.00011369337190258627,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 2.2224,
+      "ea_carburized_ev": 1.6061,
+      "delta_ea_carburized_ev": -0.6163,
+      "de_c_ev": 1.066,
+      "de_h_ev": -0.1948,
+      "de_o_min_ev": 0.1553,
+      "de_o_mean_ev": 0.5245,
+      "dg_c_gr_1073k_ev": 0.91,
+      "dg_h_0p5bar_1073k_ev": 0.6083,
+      "crit_h2o_h2_ratio_1073k": 36.36786842818945,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 1.3897,
+    "deo_spread_ev": 1.1722
+  },
+  "Co": {
+    "elements": [
+      "Co"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.7446,
+      "ea_carburized_ev": 0.741,
+      "delta_ea_carburized_ev": -0.0037,
+      "de_c_ev": 0.3017,
+      "de_h_ev": -0.5441,
+      "de_o_min_ev": -0.4283,
+      "de_o_mean_ev": -0.0585,
+      "dg_c_gr_1073k_ev": 0.1457,
+      "dg_h_0p5bar_1073k_ev": 0.259,
+      "crit_h2o_h2_ratio_1073k": 0.06606150411144808,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 2.1652,
+      "ea_carburized_ev": 1.4727,
+      "delta_ea_carburized_ev": -0.6925,
+      "de_c_ev": 2.723,
+      "de_h_ev": 0.2678,
+      "de_o_min_ev": 0.0023,
+      "de_o_mean_ev": 1.2702,
+      "dg_c_gr_1073k_ev": 2.567,
+      "dg_h_0p5bar_1073k_ev": 1.0709,
+      "crit_h2o_h2_ratio_1073k": 6.948048109176902,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 1.4206,
+    "deo_spread_ev": 0.4306
+  },
+  "Ru": {
+    "elements": [
+      "Ru"
+    ],
+    "phase": "hcp0001",
+    "esen_conserving": {
+      "ea_ev": 0.8525,
+      "ea_carburized_ev": 0.9082,
+      "delta_ea_carburized_ev": 0.0556,
+      "de_c_ev": 0.7928,
+      "de_h_ev": -0.5283,
+      "de_o_min_ev": -0.1513,
+      "de_o_mean_ev": -0.0701,
+      "dg_c_gr_1073k_ev": 0.6368,
+      "dg_h_0p5bar_1073k_ev": 0.2748,
+      "crit_h2o_h2_ratio_1073k": 1.3197272932162338,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 1.227,
+      "ea_carburized_ev": 0.9165,
+      "delta_ea_carburized_ev": -0.3105,
+      "de_c_ev": 1.0544,
+      "de_h_ev": -0.3627,
+      "de_o_min_ev": 0.2198,
+      "de_o_mean_ev": 0.4566,
+      "dg_c_gr_1073k_ev": 0.8984,
+      "dg_h_0p5bar_1073k_ev": 0.4404,
+      "crit_h2o_h2_ratio_1073k": 73.04261770930688,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.3745,
+    "deo_spread_ev": 0.3711
+  },
+  "Co-Cr-Fe": {
+    "elements": [
+      "Co",
+      "Cr",
+      "Fe"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.8123,
+      "ea_carburized_ev": 0.8551,
+      "delta_ea_carburized_ev": 0.0427,
+      "de_c_ev": 0.6955,
+      "de_h_ev": -0.6903,
+      "de_o_min_ev": -1.2151,
+      "de_o_mean_ev": -0.7469,
+      "dg_c_gr_1073k_ev": 0.5395,
+      "dg_h_0p5bar_1073k_ev": 0.1127,
+      "crit_h2o_h2_ratio_1073k": 1.332371158371642e-05,
+      "ox_tier_1073k": "dry_feed_ok (>=1ppm)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 1.0929,
+      "ea_carburized_ev": 0.9494,
+      "delta_ea_carburized_ev": -0.1435,
+      "de_c_ev": 0.7153,
+      "de_h_ev": -0.5546,
+      "de_o_min_ev": -1.3393,
+      "de_o_mean_ev": -0.5579,
+      "dg_c_gr_1073k_ev": 0.5593,
+      "dg_h_0p5bar_1073k_ev": 0.2484,
+      "crit_h2o_h2_ratio_1073k": 3.478450983149983e-06,
+      "ox_tier_1073k": "dry_feed_ok (>=1ppm)"
+    },
+    "ea_spread_ev": 0.2806,
+    "deo_spread_ev": 0.1242
+  },
+  "Fe-Cu-W": {
+    "elements": [
+      "Fe",
+      "Cu",
+      "W"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.5241,
+      "ea_carburized_ev": 0.4257,
+      "delta_ea_carburized_ev": -0.0984,
+      "de_c_ev": 0.343,
+      "de_h_ev": -0.6257,
+      "de_o_min_ev": -1.0071,
+      "de_o_mean_ev": -0.7609,
+      "dg_c_gr_1073k_ev": 0.187,
+      "dg_h_0p5bar_1073k_ev": 0.1774,
+      "crit_h2o_h2_ratio_1073k": 0.000126412113037019,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.5489,
+      "ea_carburized_ev": 0.4774,
+      "delta_ea_carburized_ev": -0.0715,
+      "de_c_ev": 0.4123,
+      "de_h_ev": -0.6216,
+      "de_o_min_ev": -0.6303,
+      "de_o_mean_ev": -0.452,
+      "dg_c_gr_1073k_ev": 0.2563,
+      "dg_h_0p5bar_1073k_ev": 0.1815,
+      "crit_h2o_h2_ratio_1073k": 0.007433393373473243,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "ea_spread_ev": 0.0248,
+    "deo_spread_ev": 0.3768
+  },
+  "Fe-Co-Ni-Cu": {
+    "elements": [
+      "Fe",
+      "Co",
+      "Ni",
+      "Cu"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.7929,
+      "ea_carburized_ev": 0.806,
+      "delta_ea_carburized_ev": 0.013,
+      "de_c_ev": 0.6063,
+      "de_h_ev": -0.608,
+      "de_o_min_ev": -0.6495,
+      "de_o_mean_ev": -0.2053,
+      "dg_c_gr_1073k_ev": 0.4503,
+      "dg_h_0p5bar_1073k_ev": 0.195,
+      "crit_h2o_h2_ratio_1073k": 0.006038294711420712,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.9567,
+      "ea_carburized_ev": 0.8916,
+      "delta_ea_carburized_ev": -0.0651,
+      "de_c_ev": 0.7603,
+      "de_h_ev": -0.5785,
+      "de_o_min_ev": -0.3634,
+      "de_o_mean_ev": 0.0141,
+      "dg_c_gr_1073k_ev": 0.6043,
+      "dg_h_0p5bar_1073k_ev": 0.2246,
+      "crit_h2o_h2_ratio_1073k": 0.13323249649089414,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.1638,
+    "deo_spread_ev": 0.2861
+  },
+  "Fe-Co-Ni": {
+    "elements": [
+      "Fe",
+      "Co",
+      "Ni"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.7399,
+      "ea_carburized_ev": 1.2372,
+      "delta_ea_carburized_ev": 0.4973,
+      "de_c_ev": 0.3007,
+      "de_h_ev": -0.6636,
+      "de_o_min_ev": -0.7322,
+      "de_o_mean_ev": -0.5757,
+      "dg_c_gr_1073k_ev": 0.1447,
+      "dg_h_0p5bar_1073k_ev": 0.1394,
+      "crit_h2o_h2_ratio_1073k": 0.0024694733868193307,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 1.1307,
+      "ea_carburized_ev": 0.9628,
+      "delta_ea_carburized_ev": -0.1679,
+      "de_c_ev": 0.5416,
+      "de_h_ev": -0.5344,
+      "de_o_min_ev": -0.5051,
+      "de_o_mean_ev": -0.3684,
+      "dg_c_gr_1073k_ev": 0.3856,
+      "dg_h_0p5bar_1073k_ev": 0.2687,
+      "crit_h2o_h2_ratio_1073k": 0.02879674236437484,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.3908,
+    "deo_spread_ev": 0.2271
+  },
+  "Fe-Co-Ni-Mo": {
+    "elements": [
+      "Fe",
+      "Co",
+      "Ni",
+      "Mo"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.5914,
+      "ea_carburized_ev": 0.5273,
+      "delta_ea_carburized_ev": -0.0641,
+      "de_c_ev": 0.488,
+      "de_h_ev": -0.6554,
+      "de_o_min_ev": -0.5741,
+      "de_o_mean_ev": -0.201,
+      "dg_c_gr_1073k_ev": 0.332,
+      "dg_h_0p5bar_1073k_ev": 0.1477,
+      "crit_h2o_h2_ratio_1073k": 0.013642584960908694,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.8224,
+      "ea_carburized_ev": 0.6803,
+      "delta_ea_carburized_ev": -0.1422,
+      "de_c_ev": 0.582,
+      "de_h_ev": -0.584,
+      "de_o_min_ev": -0.6472,
+      "de_o_mean_ev": 0.0582,
+      "dg_c_gr_1073k_ev": 0.426,
+      "dg_h_0p5bar_1073k_ev": 0.2191,
+      "crit_h2o_h2_ratio_1073k": 0.006192967911923017,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "ea_spread_ev": 0.231,
+    "deo_spread_ev": 0.0731
+  },
+  "Ni-Cu-Fe": {
+    "elements": [
+      "Ni",
+      "Cu",
+      "Fe"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.745,
+      "ea_carburized_ev": 0.9543,
+      "delta_ea_carburized_ev": 0.2092,
+      "de_c_ev": 0.5595,
+      "de_h_ev": -0.6354,
+      "de_o_min_ev": -0.4909,
+      "de_o_mean_ev": -0.3531,
+      "dg_c_gr_1073k_ev": 0.4035,
+      "dg_h_0p5bar_1073k_ev": 0.1676,
+      "crit_h2o_h2_ratio_1073k": 0.033551639483278946,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.8287,
+      "ea_carburized_ev": 0.1066,
+      "delta_ea_carburized_ev": -0.7221,
+      "de_c_ev": 0.6166,
+      "de_h_ev": -0.6375,
+      "de_o_min_ev": -0.4662,
+      "de_o_mean_ev": -0.3692,
+      "dg_c_gr_1073k_ev": 0.4606,
+      "dg_h_0p5bar_1073k_ev": 0.1656,
+      "crit_h2o_h2_ratio_1073k": 0.04385943237289652,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.0837,
+    "deo_spread_ev": 0.0247
+  },
+  "Fe-Co-Cu-Re": {
+    "elements": [
+      "Fe",
+      "Co",
+      "Cu",
+      "Re"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.7601,
+      "ea_carburized_ev": 0.7829,
+      "delta_ea_carburized_ev": 0.0228,
+      "de_c_ev": 1.1578,
+      "de_h_ev": -0.5377,
+      "de_o_min_ev": -0.4866,
+      "de_o_mean_ev": -0.3466,
+      "dg_c_gr_1073k_ev": 1.0018,
+      "dg_h_0p5bar_1073k_ev": 0.2653,
+      "crit_h2o_h2_ratio_1073k": 0.03514460544964925,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.8461,
+      "ea_carburized_ev": 0.8358,
+      "delta_ea_carburized_ev": -0.0104,
+      "de_c_ev": 1.2245,
+      "de_h_ev": -0.4976,
+      "de_o_min_ev": -0.3657,
+      "de_o_mean_ev": 0.447,
+      "dg_c_gr_1073k_ev": 1.0685,
+      "dg_h_0p5bar_1073k_ev": 0.3054,
+      "crit_h2o_h2_ratio_1073k": 0.13003269863383124,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.086,
+    "deo_spread_ev": 0.1209
+  },
+  "W-Co-Re": {
+    "elements": [
+      "W",
+      "Co",
+      "Re"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.72,
+      "ea_carburized_ev": 0.6556,
+      "delta_ea_carburized_ev": -0.0643,
+      "de_c_ev": 0.5395,
+      "de_h_ev": -0.6923,
+      "de_o_min_ev": -0.5635,
+      "de_o_mean_ev": -0.27,
+      "dg_c_gr_1073k_ev": 0.3835,
+      "dg_h_0p5bar_1073k_ev": 0.1107,
+      "crit_h2o_h2_ratio_1073k": 0.015309084202755464,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.8161,
+      "ea_carburized_ev": 0.8844,
+      "delta_ea_carburized_ev": 0.0682,
+      "de_c_ev": 0.6068,
+      "de_h_ev": -0.6755,
+      "de_o_min_ev": -1.0509,
+      "de_o_mean_ev": -0.4306,
+      "dg_c_gr_1073k_ev": 0.4508,
+      "dg_h_0p5bar_1073k_ev": 0.1276,
+      "crit_h2o_h2_ratio_1073k": 7.872825434629347e-05,
+      "ox_tier_1073k": "dry_feed_ok (>=1ppm)"
+    },
+    "ea_spread_ev": 0.0961,
+    "deo_spread_ev": 0.4874
+  },
+  "Re-Co-Fe": {
+    "elements": [
+      "Re",
+      "Co",
+      "Fe"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.7253,
+      "ea_carburized_ev": 0.8383,
+      "delta_ea_carburized_ev": 0.113,
+      "de_c_ev": 0.7937,
+      "de_h_ev": -0.682,
+      "de_o_min_ev": -0.6762,
+      "de_o_mean_ev": -0.5473,
+      "dg_c_gr_1073k_ev": 0.6377,
+      "dg_h_0p5bar_1073k_ev": 0.1211,
+      "crit_h2o_h2_ratio_1073k": 0.004523309914839764,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 1.1618,
+      "ea_carburized_ev": 1.0858,
+      "delta_ea_carburized_ev": -0.0761,
+      "de_c_ev": 1.1255,
+      "de_h_ev": -0.4957,
+      "de_o_min_ev": -0.373,
+      "de_o_mean_ev": -0.1813,
+      "dg_c_gr_1073k_ev": 0.9695,
+      "dg_h_0p5bar_1073k_ev": 0.3074,
+      "crit_h2o_h2_ratio_1073k": 0.12015686796497047,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.4365,
+    "deo_spread_ev": 0.3032
+  },
+  "Re-Co-Ni": {
+    "elements": [
+      "Re",
+      "Co",
+      "Ni"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.5945,
+      "ea_carburized_ev": 0.6407,
+      "delta_ea_carburized_ev": 0.0462,
+      "de_c_ev": 0.1923,
+      "de_h_ev": -0.7326,
+      "de_o_min_ev": -0.5585,
+      "de_o_mean_ev": -0.5285,
+      "dg_c_gr_1073k_ev": 0.0363,
+      "dg_h_0p5bar_1073k_ev": 0.0705,
+      "crit_h2o_h2_ratio_1073k": 0.01616571029148167,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.9187,
+      "ea_carburized_ev": 0.8004,
+      "delta_ea_carburized_ev": -0.1183,
+      "de_c_ev": 0.3797,
+      "de_h_ev": -0.6356,
+      "de_o_min_ev": -0.3648,
+      "de_o_mean_ev": -0.1531,
+      "dg_c_gr_1073k_ev": 0.2237,
+      "dg_h_0p5bar_1073k_ev": 0.1674,
+      "crit_h2o_h2_ratio_1073k": 0.13124098982258647,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.3242,
+    "deo_spread_ev": 0.1937
+  },
+  "Ni-Fe-Re": {
+    "elements": [
+      "Ni",
+      "Fe",
+      "Re"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.7853,
+      "ea_carburized_ev": 1.2516,
+      "delta_ea_carburized_ev": 0.4663,
+      "de_c_ev": 0.4679,
+      "de_h_ev": -0.7095,
+      "de_o_min_ev": -0.4921,
+      "de_o_mean_ev": 0.2841,
+      "dg_c_gr_1073k_ev": 0.3119,
+      "dg_h_0p5bar_1073k_ev": 0.0935,
+      "crit_h2o_h2_ratio_1073k": 0.03312384614651578,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.9209,
+      "ea_carburized_ev": 1.2466,
+      "delta_ea_carburized_ev": 0.3257,
+      "de_c_ev": 0.6266,
+      "de_h_ev": -0.6273,
+      "de_o_min_ev": -0.3354,
+      "de_o_mean_ev": 0.1888,
+      "dg_c_gr_1073k_ev": 0.4706,
+      "dg_h_0p5bar_1073k_ev": 0.1757,
+      "crit_h2o_h2_ratio_1073k": 0.18030302453620603,
+      "ox_tier_1073k": "wet_feed_ok (>=1%)"
+    },
+    "ea_spread_ev": 0.1356,
+    "deo_spread_ev": 0.1567
+  },
+  "Fe-Co-Mo-Re": {
+    "elements": [
+      "Fe",
+      "Co",
+      "Mo",
+      "Re"
+    ],
+    "phase": "fcc111",
+    "esen_conserving": {
+      "ea_ev": 0.6653,
+      "ea_carburized_ev": 1.2056,
+      "delta_ea_carburized_ev": 0.5402,
+      "de_c_ev": 0.6651,
+      "de_h_ev": -0.6952,
+      "de_o_min_ev": -0.9686,
+      "de_o_mean_ev": -0.8247,
+      "dg_c_gr_1073k_ev": 0.5091,
+      "dg_h_0p5bar_1073k_ev": 0.1079,
+      "crit_h2o_h2_ratio_1073k": 0.00019162463871656536,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "uma_s_1p2": {
+      "ea_ev": 0.9554,
+      "ea_carburized_ev": 1.4928,
+      "delta_ea_carburized_ev": 0.5374,
+      "de_c_ev": 0.7832,
+      "de_h_ev": -0.5816,
+      "de_o_min_ev": -0.8165,
+      "de_o_mean_ev": -0.6373,
+      "dg_c_gr_1073k_ev": 0.6272,
+      "dg_h_0p5bar_1073k_ev": 0.2215,
+      "crit_h2o_h2_ratio_1073k": 0.0009924929587739673,
+      "ox_tier_1073k": "pipeline_ok (>=100ppm)"
+    },
+    "ea_spread_ev": 0.2901,
+    "deo_spread_ev": 0.1521
+  }
+}

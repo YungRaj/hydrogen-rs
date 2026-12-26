@@ -83,6 +83,21 @@ pub struct AdsorptionThermochemistry {
     pub e_act_bep_ev: f64,
 }
 
+/// MLIP-evaluated 4-electron CHE ORR thermochemistry (`O2 -> OOH* -> O* -> OH* -> H2O`) `[eV] / [V]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrrCheThermochemistry {
+    /// Hydroxyl adsorption free energy `ΔG_OH*` relative to `H2O - 0.5 H2` `[eV]`.
+    pub dg_oh_ev: f64,
+    /// Atomic oxygen adsorption free energy `ΔG_O*` relative to `H2O - H2` `[eV]`.
+    pub dg_o_ev: f64,
+    /// Hydroperoxyl adsorption free energy `ΔG_OOH*` relative to `2 H2O - 1.5 H2` `[eV]`.
+    pub dg_ooh_ev: f64,
+    /// Thermodynamic CHE limiting potential `U_L` `[V vs RHE]`.
+    pub limiting_potential_v: f64,
+    /// Theoretical CHE ORR overpotential `η_ORR = max(0, 1.23 - U_L)` `[V]`.
+    pub overpotential_v: f64,
+}
+
 /// Return the active ONNX Runtime session-pool stream count (`HYDROGEN_ORT_STREAMS` override,
 /// or free-VRAM auto-scaled up to 16 streams on the selected CUDA GPU, `1` on CPU).
 pub fn default_mlip_stream_count() -> usize {
@@ -495,6 +510,139 @@ pub fn evaluate_adsorption_thermochemistry_onnx_batch(
     #[cfg(not(any(feature = "mlip-ort", feature = "mlip-ort-cuda")))]
     {
         let _ = (slabs, model_name, temperature_k);
+        Err(MlipError::NotCompiledWithMlipOrt)
+    }
+}
+
+/// Evaluate 4-electron CHE ORR intermediates (`O*`, `OH*`, `OOH*`) across multiple slabs in
+/// lock-step batched ONNX relaxations using Nørskov et al. (2004) ZPE/entropy corrections.
+pub fn evaluate_orr_che_onnx_batch(
+    onnx_path: &Path,
+    slabs: &[(&Structure, f64)],
+    model_name: &str,
+) -> Result<Vec<OrrCheThermochemistry>, MlipError> {
+    if !onnx_path.is_file() {
+        return Err(MlipError::CheckpointNotFound(onnx_path.display().to_string()));
+    }
+    #[cfg(any(feature = "mlip-ort", feature = "mlip-ort-cuda"))]
+    {
+        use crate::screening::relaxation::{relax_structures_onnx_batch, RelaxationConfig};
+        use crate::screening::structure_builders::{
+            add_adsorbate_hollow, add_adsorbate_on_top, add_oh_adsorbate_on_top,
+            add_ooh_adsorbate_on_top,
+        };
+        if slabs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (_e_c_ref, e_h2, e_h2o) = cached_gas_references(onnx_path, model_name)?;
+        let e_oh_ref = e_h2o - 0.5 * e_h2;
+        let e_o_ref = e_h2o - e_h2;
+        let e_ooh_ref = 2.0 * e_h2o - 1.5 * e_h2;
+        let relax_cfg = RelaxationConfig {
+            max_steps: 18,
+            fmax_ev_a: 0.08,
+            ..RelaxationConfig::default()
+        };
+        let shift_adsorbate_clearance = |st: &mut Structure, n_substrate: usize, min_dist_a: f64| {
+            let a0 = st.cell[0];
+            let a1 = st.cell[1];
+            let mut dz = 0.0_f64;
+            for ads in &st.atoms[n_substrate..] {
+                for sub in &st.atoms[..n_substrate] {
+                    for si in -1..=1 {
+                        if !st.pbc[0] && si != 0 {
+                            continue;
+                        }
+                        for sj in -1..=1 {
+                            if !st.pbc[1] && sj != 0 {
+                                continue;
+                            }
+                            let sx = sub.position[0] + (si as f64) * a0[0] + (sj as f64) * a1[0];
+                            let sy = sub.position[1] + (si as f64) * a0[1] + (sj as f64) * a1[1];
+                            let sz = sub.position[2] + (si as f64) * a0[2] + (sj as f64) * a1[2];
+                            let dx = ads.position[0] - sx;
+                            let dy = ads.position[1] - sy;
+                            let dxy2 = dx * dx + dy * dy;
+                            if dxy2 < min_dist_a * min_dist_a {
+                                let req_z = sz + (min_dist_a * min_dist_a - dxy2).sqrt();
+                                if req_z > ads.position[2] + dz {
+                                    dz = req_z - ads.position[2];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if dz > 0.0 {
+                for ads in &mut st.atoms[n_substrate..] {
+                    ads.position[2] += dz;
+                }
+            }
+        };
+        let mut probes: Vec<Structure> = Vec::with_capacity(slabs.len() * 4);
+        for &(slab, _) in slabs {
+            let mut frozen = slab.clone();
+            let n_sub = frozen.atoms.len();
+            for a in &mut frozen.atoms {
+                a.fixed = true;
+            }
+            let mut s_oh = add_oh_adsorbate_on_top(&frozen, 2.00);
+            shift_adsorbate_clearance(&mut s_oh, n_sub, 1.60);
+            let mut s_o_hol = add_adsorbate_hollow(&frozen, "O", 1.25);
+            shift_adsorbate_clearance(&mut s_o_hol, n_sub, 1.50);
+            let mut s_o_top = add_adsorbate_on_top(&frozen, "O", 1.80);
+            shift_adsorbate_clearance(&mut s_o_top, n_sub, 1.50);
+            let mut s_ooh = add_ooh_adsorbate_on_top(&frozen, 2.00);
+            shift_adsorbate_clearance(&mut s_ooh, n_sub, 1.60);
+            probes.push(s_oh);
+            probes.push(s_o_hol);
+            probes.push(s_o_top);
+            probes.push(s_ooh);
+        }
+        let probe_refs: Vec<&Structure> = probes.iter().collect();
+        let cfgs = vec![relax_cfg; probes.len()];
+        let res = relax_structures_onnx_batch(onnx_path, &probe_refs, model_name, &cfgs);
+        let mut out = Vec::with_capacity(slabs.len());
+        for (idx, &(_, e_slab)) in slabs.iter().enumerate() {
+            let base = 4 * idx;
+            let e_oh = res[base]
+                .as_ref()
+                .map(|r| r.final_energy_ev)
+                .map_err(|e| MlipError::Inference(format!("ORR OH* failed: {e}")))?;
+            let e_o = match (&res[base + 1], &res[base + 2]) {
+                (Ok(a), Ok(b)) => a.final_energy_ev.min(b.final_energy_ev),
+                (Ok(a), Err(_)) => a.final_energy_ev,
+                (Err(_), Ok(b)) => b.final_energy_ev,
+                (Err(e), Err(_)) => return Err(MlipError::Inference(format!("ORR O* failed: {e}"))),
+            };
+            let e_ooh = res[base + 3]
+                .as_ref()
+                .map(|r| r.final_energy_ev)
+                .map_err(|e| MlipError::Inference(format!("ORR OOH* failed: {e}")))?;
+            // Standard Nørskov et al. (2004) ΔZPE - TΔS corrections at 298-353 K:
+            // OH*: +0.35 eV, O*: +0.05 eV, OOH*: +0.40 eV
+            let dg_oh = (e_oh - e_slab - e_oh_ref) + 0.35;
+            let dg_o = (e_o - e_slab - e_o_ref) + 0.05;
+            let dg_ooh = (e_ooh - e_slab - e_ooh_ref) + 0.40;
+            let step1 = 4.92 - dg_ooh;
+            let step2 = dg_ooh - dg_o;
+            let step3 = dg_o - dg_oh;
+            let step4 = dg_oh;
+            let u_l = step1.min(step2).min(step3).min(step4);
+            let eta = (1.23 - u_l).clamp(0.05, 1.50);
+            out.push(OrrCheThermochemistry {
+                dg_oh_ev: dg_oh,
+                dg_o_ev: dg_o,
+                dg_ooh_ev: dg_ooh,
+                limiting_potential_v: u_l,
+                overpotential_v: eta,
+            });
+        }
+        Ok(out)
+    }
+    #[cfg(not(any(feature = "mlip-ort", feature = "mlip-ort-cuda")))]
+    {
+        let _ = (slabs, model_name);
         Err(MlipError::NotCompiledWithMlipOrt)
     }
 }

@@ -1,0 +1,90 @@
+{
+  "rows": [
+    {
+      "system": "Fe_bcc110",
+      "flags_ns2": "CCC",
+      "flags_ns1": "CCC",
+      "all_conv": true,
+      "is_mag": true,
+      "abs_mag_is": 26.36,
+      "mlip_neb_conv": false,
+      "ea_bep_mlip_ev": 0.5126,
+      "ea_neb_mlip_ev": 0.5057,
+      "ea_ts_dft_ns1_ev": 0.7231,
+      "ea_ts_dft_ns2_ev": 0.9551,
+      "drxn_coads_dft_ns2_ev": 0.3361,
+      "dft_minus_mlip_ev": 0.4494,
+      "d_ch_ts_ang": 1.798
+    },
+    {
+      "system": "Co-Cr-Fe_fcc111",
+      "flags_ns2": "CCC",
+      "flags_ns1": "CCC",
+      "all_conv": true,
+      "is_mag": true,
+      "abs_mag_is": 5.12,
+      "mlip_neb_conv": false,
+      "ea_bep_mlip_ev": 0.8181,
+      "ea_neb_mlip_ev": 0.7203,
+      "ea_ts_dft_ns1_ev": 0.9305,
+      "ea_ts_dft_ns2_ev": 0.9265,
+      "drxn_coads_dft_ns2_ev": 0.5141,
+      "dft_minus_mlip_ev": 0.2062,
+      "d_ch_ts_ang": 1.828
+    },
+    {
+      "system": "Fe-Co-Ni-Cu_fcc111",
+      "flags_ns2": "CCC",
+      "flags_ns1": "CCC",
+      "all_conv": true,
+      "is_mag": true,
+      "abs_mag_is": 14.24,
+      "mlip_neb_conv": false,
+      "ea_bep_mlip_ev": 0.9734,
+      "ea_neb_mlip_ev": 0.9048,
+      "ea_ts_dft_ns1_ev": 1.2639,
+      "ea_ts_dft_ns2_ev": 1.473,
+      "drxn_coads_dft_ns2_ev": 0.8727,
+      "dft_minus_mlip_ev": 0.5682,
+      "d_ch_ts_ang": 1.654
+    },
+    {
+      "system": "Ni-Cu-Fe_fcc111",
+      "flags_ns2": "CCC",
+      "flags_ns1": "CCC",
+      "all_conv": true,
+      "is_mag": true,
+      "abs_mag_is": 12.21,
+      "mlip_neb_conv": false,
+      "ea_bep_mlip_ev": 0.6942,
+      "ea_neb_mlip_ev": 0.5319,
+      "ea_ts_dft_ns1_ev": 0.7822,
+      "ea_ts_dft_ns2_ev": 1.2319,
+      "drxn_coads_dft_ns2_ev": 0.7038,
+      "dft_minus_mlip_ev": 0.7,
+      "d_ch_ts_ang": 1.353
+    },
+    {
+      "system": "Fe-Co-Ni-Mo_fcc111",
+      "flags_ns2": "CCR",
+      "flags_ns1": "CCC",
+      "all_conv": false,
+      "is_mag": true,
+      "abs_mag_is": 8.17,
+      "mlip_neb_conv": false,
+      "ea_bep_mlip_ev": 0.6554,
+      "ea_neb_mlip_ev": 0.8126,
+      "ea_ts_dft_ns1_ev": 0.9332,
+      "ea_ts_dft_ns2_ev": 0.9415,
+      "drxn_coads_dft_ns2_ev": 0.1704,
+      "dft_minus_mlip_ev": 0.1289,
+      "d_ch_ts_ang": 1.536
+    }
+  ],
+  "stats": {
+    "n_converged": 4,
+    "mean_dft_minus_mlip_ev": 0.4809,
+    "mae_ev": 0.4809,
+    "rmse_ev": 0.5141
+  }
+}
