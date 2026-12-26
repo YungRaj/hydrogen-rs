@@ -1,6 +1,6 @@
 # Turnkey Wet-Lab Synthesis, Testing & Data-Ingestion Handoff Pack
 
-Ready-to-execute bench specification for the **50 Ry spin-polarized DFT-verified zero-PGM turquoise hydrogen shortlist** (plus matched positive controls). Completing 3 calibration + 3 holdout reactor runs per catalyst and ingesting raw instrument CSVs via [`scripts/ingest_wet_lab_csv.py`](../../scripts/ingest_wet_lab_csv.py) satisfies the final experimental claim gate in [`pipeline/evidence/experimental_dataset.rs`](../../pipeline/evidence/experimental_dataset.rs).
+Ready-to-execute bench specification for the **50 Ry spin-polarized DFT-verified zero-PGM turquoise hydrogen shortlist** (plus matched positive controls). Completing 3 calibration + 3 holdout reactor runs per catalyst and ingesting raw instrument CSVs via [`scripts/hydrogen_tools.rs`](../../scripts/hydrogen_tools.rs) (`cargo run --release --bin hydrogen_tools -- ingest-wet-lab`) satisfies the final experimental claim gate in [`pipeline/evidence/experimental_dataset.rs`](../../pipeline/evidence/experimental_dataset.rs).
 
 ---
 
@@ -46,7 +46,7 @@ Before loading into the pyrolysis reactor, each reduced catalyst batch must pass
 Save each GC time-series CSV under `results/experimental/raw/` and ingest with SHA-256 verification:
 
 ```bash
-python3 scripts/ingest_wet_lab_csv.py \
+cargo run --release --bin hydrogen_tools -- ingest-wet-lab \
   --raw-csv results/experimental/raw/feconimo_cal01.csv \
   --catalyst Fe-Co-Ni-Mo --reactor PBR --split calibration \
   --temp-k 1073.15 --conversion 0.84 --h2-sel 0.985 --c-sel 0.980 \

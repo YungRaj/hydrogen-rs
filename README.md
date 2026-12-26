@@ -129,7 +129,7 @@ flowchart TB
 
 | Layer | Native Implementation (`hydrogen-rs`) | Crate / Feature |
 | :--- | :--- | :--- |
-| **Binaries & Core** | Compiled native binaries (`hydrogen`, `run_pod_ci`, `export_esen_pod`, `bench_parity`) across `163` Rust modules | `hydrogen` (default) |
+| **Binaries & Core** | Compiled native binaries (`hydrogen`, `hydrogen_tools`, `hydrogen_mlip_tools`, `run_pod_ci`, `export_esen_pod`, `bench_parity`) — **100% pure Rust (zero `.py` files)** | `hydrogen` (default) |
 | **Search & Screening** | `rayon` lock-free parallel branch-and-bound & sharded sweeps over the `25.3B` O(1) `indexed_space` | `rayon` |
 | **Crystallography** | Pure-Rust lattice, `fcc(111)`, `HEA`, and `SAC` slab/adsorbate builders (`structure_builders.rs`) | Pure Rust |
 | **MLIP (eSen / OC25)** | Native ONNX Runtime (`ort`) inference over bundled `models/esen_sm.onnx` (`esen-md-direct-all-oc25`, energies + single-pass forces), relaxation & NEB | `--features mlip-ort` |

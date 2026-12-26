@@ -247,7 +247,7 @@ Phase 5 has been upgraded from the legacy Hammer–Nørskov `d`-band heuristic t
 
 ## 6. Bench Synthesis & Screening Protocol
 
-For exact **gram-scale precursor weights**, calcination/reduction ramps, XRD/STEM/ICP QA gates, and SHA-256 CSV ingestion (`scripts/ingest_wet_lab_csv.py`), see the turnkey **[Wet-Lab Handoff Pack](evidence/wet_lab_handoff_pack.md)**.
+For exact **gram-scale precursor weights**, calcination/reduction ramps, XRD/STEM/ICP QA gates, and pure-Rust SHA-256 CSV ingestion (`cargo run --release --bin hydrogen_tools -- ingest-wet-lab`), see the turnkey **[Wet-Lab Handoff Pack](evidence/wet_lab_handoff_pack.md)**.
 
 ### A. Recommended First Synthesis Set (Updated from 19.6B + `4×4×1` 50 Ry DFT TS Verification)
 1. **`HEA Fe-Co-Ni-Mo` (`FCC`, Zero-PGM / Zero-Re Champion — test both equiatomic & optimized `Fe28Co28Ni28Mo17`):** Co-impregnation / carbothermal shock (CTS) or arc-melting + ball-milling (`10 wt%` total metal on inert `α-Al2O3` or `SiO2`), reduced in `10% H2/Ar` at `973 K` (`2 h`). True single-phase FCC (`δ = 3.46–3.98%`, `ΔH_mix = −3.52 to −4.25 kJ/mol`, `Ω = 5.56–6.32`), `4×4×1` `50 Ry` DFT TS = **`0.897 eV`** (beats `Ni(111)` `1.006 eV`), wet-feed tolerant (`ΔE_O = −0.44 eV`), anti-coking (`ΔE_C = +1.33 eV`), carbon-resilient, and lowest Cantera 3.2 LCOH (`$1.052/kg H2`, `5,332 h`).

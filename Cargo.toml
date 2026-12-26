@@ -28,6 +28,14 @@ path = "scripts/run_pod_ci.rs"
 name = "export_esen_pod"
 path = "scripts/export_esen_pod.rs"
 
+[[bin]]
+name = "hydrogen_tools"
+path = "scripts/hydrogen_tools.rs"
+
+[[bin]]
+name = "hydrogen_mlip_tools"
+path = "scripts/hydrogen_mlip_tools.rs"
+
 [dependencies]
 cxx = { version = "1.0", optional = true }
 ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "tracing", "api-24"], optional = true }

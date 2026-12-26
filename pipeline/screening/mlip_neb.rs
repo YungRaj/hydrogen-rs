@@ -563,3 +563,198 @@ pub fn run_mlip_neb_onnx_batch(
         })
         .collect()
 }
+
+/// Detailed Climbing-Image NEB (CI-NEB) output returning optimized image geometries & profile.
+#[derive(Debug, Clone)]
+pub struct MlipCiNebDetailed {
+    /// Whether `max_neb_f <= fmax_ev_a` was achieved.
+    pub converged: bool,
+    /// Optimized path images `[IS, ..., TS, ..., FS]`.
+    pub images: Vec<Structure>,
+    /// Potential energy of each image `[eV]`.
+    pub energies_ev: Vec<f64>,
+    /// Index of the highest-energy interior saddle-point image (`1..n-1`).
+    pub ts_index: usize,
+    /// Forward activation barrier `E(TS) - E(IS)` `[eV]`.
+    pub forward_barrier_ev: f64,
+    /// Reverse activation barrier `E(TS) - E(FS)` `[eV]`.
+    pub reverse_barrier_ev: f64,
+}
+
+/// Run a Climbing-Image NEB (CI-NEB) optimization between `initial` and `final_st` using batched
+/// ONNX MLIP inference and FIRE dynamics, returning all optimized images and the saddle geometry.
+#[allow(clippy::too_many_arguments)]
+pub fn run_ci_neb_detailed_onnx(
+    onnx_path: &Path,
+    initial: &Structure,
+    final_st: &Structure,
+    n_images: usize,
+    spring_k_ev_a2: f64,
+    pre_climb_steps: usize,
+    climb_steps: usize,
+    fmax_ev_a: f64,
+    model_name: &str,
+) -> Result<MlipCiNebDetailed, MlipError> {
+    if initial.atoms.len() != final_st.atoms.len() {
+        return Err(MlipError::Inference(format!(
+            "CI-NEB endpoint atom count mismatch: {} vs {}",
+            initial.atoms.len(),
+            final_st.atoms.len()
+        )));
+    }
+    let n = n_images.max(3);
+    let nat = initial.atoms.len();
+    let mut images = interpolate_linear_neb_path(initial, final_st, n);
+    let mut energies = vec![f64::NAN; n];
+
+    let ep = evaluate_esen_onnx_batch(onnx_path, &[&images[0], &images[n - 1]], model_name)?;
+    check_finite_neb_eval(ep[0].total_energy_ev, &ep[0].forces_ev_a, nat, "ci_neb_init")?;
+    check_finite_neb_eval(ep[1].total_energy_ev, &ep[1].forces_ev_a, nat, "ci_neb_final")?;
+    energies[0] = ep[0].total_energy_ev;
+    energies[n - 1] = ep[1].total_energy_ev;
+
+    let mut velocities = vec![vec![[0.0_f64; 3]; nat]; n];
+    let mut dt = 0.05_f64;
+    let mut alpha = 0.1_f64;
+    let mut n_pos = 0usize;
+    let mut converged = false;
+    let total_steps = pre_climb_steps + climb_steps.max(1);
+
+    for step in 0..total_steps {
+        let climbing = step >= pre_climb_steps;
+        let int_refs: Vec<&Structure> = images[1..(n - 1)].iter().collect();
+        let evals = evaluate_esen_onnx_batch(onnx_path, &int_refs, model_name)?;
+        let mut forces_all: Vec<Vec<[f64; 3]>> = Vec::with_capacity(n);
+        forces_all.push(ep[0].forces_ev_a.clone());
+        for (offset, ev) in evals.into_iter().enumerate() {
+            check_finite_neb_eval(ev.total_energy_ev, &ev.forces_ev_a, nat, "ci_neb_int")?;
+            energies[offset + 1] = ev.total_energy_ev;
+            forces_all.push(ev.forces_ev_a);
+        }
+        forces_all.push(ep[1].forces_ev_a.clone());
+
+        let ci_idx = (1..(n - 1))
+            .max_by(|&a, &b| energies[a].total_cmp(&energies[b]))
+            .unwrap_or(1);
+
+        let mut max_neb_f = 0.0_f64;
+        let mut neb_forces = vec![vec![[0.0_f64; 3]; nat]; n];
+        for i in 1..(n - 1) {
+            let (tau, d_next, d_prev) = compute_upwind_tangent(
+                &images[i - 1],
+                &images[i],
+                &images[i + 1],
+                energies[i - 1],
+                energies[i],
+                energies[i + 1],
+            );
+            let mut f_dot_tau = 0.0_f64;
+            for a in 0..nat {
+                if !images[i].atoms[a].fixed {
+                    f_dot_tau += forces_all[i][a][0] * tau[a][0]
+                        + forces_all[i][a][1] * tau[a][1]
+                        + forces_all[i][a][2] * tau[a][2];
+                }
+            }
+            let f_spring = spring_k_ev_a2 * (d_next - d_prev);
+            let is_ci = climbing && i == ci_idx;
+            for a in 0..nat {
+                if images[i].atoms[a].fixed {
+                    continue;
+                }
+                let (fx, fy, fz) = if is_ci {
+                    // Henkelman-Jonsson climbing image: F_CI = F - 2 (F . tau) tau
+                    (
+                        forces_all[i][a][0] - 2.0 * f_dot_tau * tau[a][0],
+                        forces_all[i][a][1] - 2.0 * f_dot_tau * tau[a][1],
+                        forces_all[i][a][2] - 2.0 * f_dot_tau * tau[a][2],
+                    )
+                } else {
+                    (
+                        forces_all[i][a][0] - f_dot_tau * tau[a][0] + f_spring * tau[a][0],
+                        forces_all[i][a][1] - f_dot_tau * tau[a][1] + f_spring * tau[a][1],
+                        forces_all[i][a][2] - f_dot_tau * tau[a][2] + f_spring * tau[a][2],
+                    )
+                };
+                neb_forces[i][a] = [fx, fy, fz];
+                let fnm = (fx * fx + fy * fy + fz * fz).sqrt();
+                if fnm > max_neb_f {
+                    max_neb_f = fnm;
+                }
+            }
+        }
+        if climbing && max_neb_f <= fmax_ev_a {
+            converged = true;
+            break;
+        }
+        let mut p_val = 0.0_f64;
+        let mut v2 = 0.0_f64;
+        let mut f2 = 0.0_f64;
+        for i in 1..(n - 1) {
+            for a in 0..nat {
+                if images[i].atoms[a].fixed {
+                    continue;
+                }
+                for d in 0..3 {
+                    velocities[i][a][d] += dt * neb_forces[i][a][d];
+                    p_val += velocities[i][a][d] * neb_forces[i][a][d];
+                    v2 += velocities[i][a][d] * velocities[i][a][d];
+                    f2 += neb_forces[i][a][d] * neb_forces[i][a][d];
+                }
+            }
+        }
+        if p_val > 0.0 {
+            n_pos += 1;
+            if n_pos > 3 {
+                dt = (dt * 1.1).min(0.15);
+                alpha *= 0.99;
+            }
+            let mix = alpha * (v2.sqrt() / f2.sqrt().max(1e-12));
+            for i in 1..(n - 1) {
+                for a in 0..nat {
+                    if images[i].atoms[a].fixed {
+                        continue;
+                    }
+                    for d in 0..3 {
+                        velocities[i][a][d] =
+                            (1.0 - alpha) * velocities[i][a][d] + mix * neb_forces[i][a][d];
+                    }
+                }
+            }
+        } else {
+            n_pos = 0;
+            dt = (dt * 0.5).max(1e-3);
+            alpha = 0.1;
+            for i in 1..(n - 1) {
+                for v in &mut velocities[i] {
+                    *v = [0.0; 3];
+                }
+            }
+        }
+        for i in 1..(n - 1) {
+            for a in 0..nat {
+                if images[i].atoms[a].fixed {
+                    continue;
+                }
+                for d in 0..3 {
+                    images[i].atoms[a].position[d] +=
+                        (dt * velocities[i][a][d]).clamp(-0.08, 0.08);
+                }
+            }
+        }
+    }
+
+    let ts_index = (1..(n - 1))
+        .max_by(|&a, &b| energies[a].total_cmp(&energies[b]))
+        .unwrap_or(1);
+    let forward_barrier_ev = (energies[ts_index] - energies[0]).max(0.0);
+    let reverse_barrier_ev = (energies[ts_index] - energies[n - 1]).max(0.0);
+    Ok(MlipCiNebDetailed {
+        converged,
+        images,
+        energies_ev: energies,
+        ts_index,
+        forward_barrier_ev,
+        reverse_barrier_ev,
+    })
+}
