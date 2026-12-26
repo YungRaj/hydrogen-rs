@@ -163,6 +163,36 @@ Archived in `results_pod_bcc_140m_s303/` (`724.66 s` Phase 1; Phase 0 `ρ = 1.00
 
 ---
 
+## 2c. 19.6B Mega-Sweep, 1073 K Ab-Initio Thermodynamics & 50 Ry Spin-Polarized DFT TS Verification (Dec 2026)
+
+Completed on the local workstation (`results_mega/`, `dft_puremetals_50ry/`, `dft_cofenire_50ry/`, `dft_survivors_50ry/`, `dft_neb15_v2/`, `dft_neb_rescue_v3/`, `finalist_deep_check.json`, `solid_alloy_benchmark.json`):
+
+* **56-chunk multi-seed mega-sweep:** **`19,600,000,000` (`19.6B`)** evaluated candidates (`41,984` unique compositions, `2,647` 3-MLIP triangulated).
+* **119-alloy Stage-2 stress test + 1073 K NIST-JANAF Gibbs thermodynamics (`scripts/ab_initio_thermo.py`):** `8` alloys pass **wet-feed (`(p_H2O/p_H2)* ≥ 1%`)**, `28` pass **pipeline-gas (`≥ 100 ppm`)**, `36` pass **dry-feed (`≥ 1 ppm`)**, `47` are UHP-only (`< 1 ppm`).
+* **16-system peer-reviewed solid-alloy benchmark (`scripts/solid_alloy_benchmark.py`, `eSEN-sm-conserving`):** **`ROC-AUC = 1.0000`** (`10/10` active transition metals/alloys `0.51–0.93 eV` vs. `6/6` inert controls `1.37–2.04 eV`, **`+1.147 eV` separation gap**, `Spearman ρ = 0.653`).
+* **27-system 50 Ry spin-polarized DFT & OLS spin-error calibration (`scripts/fit_spin_calibration.py`):** Across `n = 17` converged metallic/alloy/rocksalt systems (including 4 pure-metal controls `Ni`, `Fe`, `Co`, `Ru`), non-spin-polarized `eSEN-sm-conserving` underpredicts 50 Ry `nspin = 2` PBE DFT by `ΔE_act = +0.295 + 0.0199·|mag|` (`R² = 0.494`, `RMSE = 0.138 eV`), decomposed into a `+0.30–0.46 eV` baseline functional offset plus a `+0.01–0.48 eV` spin-polarization shift. Notably, 50 Ry DFT revealed `Nb-Mn-V-Fe` remains strongly oxophilic (`ΔE_O = −1.65 eV`), shifting priority to the wet-feed/pipeline-gas FCC alloys below.
+
+### Authoritative 50 Ry Spin-Polarized DFT Shortlist (Adsorption + Explicit Transition-State Barriers + Pre-Carburization + Miedema)
+
+All DFT energies use converged `50 Ry / 400 Ry`, `2×2×1` k-points, `nspin = 2` `QE pw.x` with shared `50 Ry` gas/graphene references. Pre-carburized `E_act` (`eSEN-Cons / UMA-s-1p2`) tests `CH₃*+H*` on `3×3×4` slabs carrying co-adsorbed `C*` (`scripts/finalist_deep_check.py`):
+
+| Priority / Role | Composition | PGM / Re | `Ea_TS` 50 Ry DFT (`IS/TS/FS`) | `Ea_BEP` 50 Ry DFT | `ΔE_C` DFT (eV) | `ΔE_H` DFT (eV) | `ΔE_O` DFT (eV) | Pre-Carb `E_act` (`eSEN/UMA`) | Miedema (`δ%`, `ΔH_mix`, `Ω`) | Verdict |
+| :--- | :--- | :---: | ---: | ---: | ---: | ---: | ---: | :---: | :--- | :--- |
+| **#1 Zero-PGM/Re** | **`Fe-Co-Ni-Mo`** (`FCC`) | **None** | **`0.941`** *(IS/TS conv)* | **`1.022`** (`CCCCC`) | **`+1.330`** | **`−0.477`** | **`−0.436`** | **`0.53 / 0.68`** | `3.98%`, `−4.25`, `5.56` | **Top overall zero-PGM/Re!** Beats `Ni(111)` TS by `−0.22 eV`, ultra-anti-coking, wet-feed tolerant, single-phase FCC, carbon-resilient |
+| **#2 Zero-PGM/Ni/Re** | **`Co-Cr-Fe`** (`FCC`) | **None** | **`0.926`** (`CCC`) | **`0.959`** (`CCCCC`) | `+0.893` | `−0.578` | `−0.439` | `0.86 / 0.95` | `0.35%`, `−2.67`, `6.58` | **Fastest zero-PGM TS!** Beats `Ni(111)` TS by `−0.23 eV` & `Fe(110)` `0.955 eV`; single-phase; watch Cr-site moisture (`dry_feed_ok`) |
+| **#3 Zero-PGM/Fe/Re** | **`Co-Cr-Ni`** (`FCC`) | **None** | *(queue)* | `1.069` *(~1e-5 Ry)* | `+1.173` | `−0.476` | **`−0.104`** | — | `0.16%`, `−4.89`, `3.54` | Single-phase Cantor-subset FCC; **extreme wet-feed tolerance** (`−0.10 eV`) + faster than `Ni(111)` |
+| **#4 Wet-Feed Re** | **`Re-Co-Fe`** (`FCC`) | Re only | **`0.960`** (`CCC`) | `1.280` (`CCCCC`) | `+1.122` | `−0.476` | **`−0.045`** | `0.84 / 1.09` | `4.73%`, `+0.44`, `48.2` | **Extreme wet-feed tolerance** (`−0.05 eV`) + `−0.20 eV` faster TS than `Ni(111)`; single-phase FCC |
+| **#5 Refractory Re** | **`W-Co-Re`** (`FCC`) | Re only | **`1.020`** (`CCC`) | **`1.032`** (`CCCCC`) | `+1.228` | `−0.528` | **`−0.308`** | **`0.66 / 0.88`** | `4.26%`, `−1.33`, `20.4` | Ultra-high `T_m = 2974 K` (anti-sintering), wet-feed tolerant, carbon-resilient, single-phase |
+| **#6 Anti-Coke Re** | **`Fe-Co-Cu-Re`** (`FCC`) | Re only | *(C-resilient)* | `1.273` (`CCCCC`) | `+1.039` | `−0.457` | **`−0.313`** | **`0.78 / 0.84`** | `4.12%`, `+9.50`, `2.55` | Wet-feed tolerant (`6.3% H₂O`) & carbon-immune; rapid quench recommended (`Cu–Fe/Re`) |
+| *Deprioritized (C-trap)* | `Fe-Co-Mo-Re` | Re only | **`0.913`** (`CCC`) | — | — | — | — | `1.21 / 1.49` | — | Fastest clean TS (`0.913 eV`) but **poisoned under surface `C*`** (`+0.54 eV` jump) |
+| *Deprioritized (C-trap)* | `Ni-Fe-Re` | Re only | — | `1.103` (`CCCCC`) | `+1.255` | `−0.434` | `+0.042` | `1.25 / 1.25` | — | Active clean, but **poisoned under surface `C*`** (`1.25 / 1.25 eV`) |
+| *Control (PGM)* | `Ru(0001)` (`HCP`) | PGM | **`0.852`** (`CCC`) | `1.036` (`CCCCC`) | `+1.087` | `−0.479` | `+0.124` | `0.91 / 0.92` | Pure | Literature benchmark (`0.006 eV` vs. MLIP-NEB `0.847 eV`) |
+| *Control (Base)* | `Fe(110)` (`BCC`) | None | `0.955` (`CCC`) | `1.144` (`CCCCC`) | `+0.660` | `−0.558` | `−0.571` | `0.88 / 1.61` | Pure | Literature base-metal benchmark |
+| *Control (Base)* | `Ni(111)` (`FCC`) | None | `1.160` (`CCC`) | `1.287` (`CCCCC`) | `+1.559` | `−0.428` | `+0.620` | `0.72 / 0.92` | Pure | Literature terrace benchmark (matches Bengaard `1.05–1.15 eV`) |
+| *Control (Base)* | `Co(111)` (`FCC`) | None | `1.245` (`CCC`) | `1.435` (`CCCCC`) | `+1.255` | `−0.347` | `+0.183` | `0.74 / 1.47` | Pure | Literature base-metal benchmark |
+
+---
+
 ## 3. Hume-Rothery / Miedema Solid-Solution Synthesizability
 
 Evaluated against the Zhang et al. (2008) single-phase solid-solution window (`δ ≤ 6.6%`, `−11.6 ≤ ΔH_mix ≤ +3.2 kJ/mol`, `Ω = T_m ΔS_mix / |ΔH_mix| ≥ 1.1`) using Takeuchi & Inoue (2005) binary liquid mixing enthalpies:
@@ -199,10 +229,12 @@ Evaluated against the Zhang et al. (2008) single-phase solid-solution window (`�
 
 ## 6. Bench Synthesis & Screening Protocol
 
-### A. Recommended First Synthesis Pair
-1. **`SAA Ru-Fe` (`25297024339`) — Primary DFT-verified anchor:** Galvanic replacement or dilute wet impregnation (`0.5–1.0 wt% Ru` isolated on `Fe` nanoparticles supported on `α-Al2O3` or `SiO2`), reduced in `10% H2/Ar` at `773–873 K` (`2 h`). Verify isolated `Ru` sites via **CO-DRIFTS** / **STEM-EDX**.
-2. **`HEA Fe-Co-Ni-Cu` (`25059491609`) — Primary PGM-free candidate:** Carbothermal shock (CTS) or rapid-quenched arc-melting + ball-milling (rapid quench suppresses `Fe–Cu` phase segregation) onto inert `α-Al2O3` (`5–10 wt%` total metal), reduced in `H2/Ar` at `973 K` (`2 h`). Include a Cu-free **`Fe-Co-Ni`** control (`ΔH_mix = −1.3 kJ/mol`) alongside it; confirm single-phase FCC by **XRD** and **SEM-EDX**.
-3. **Skip equiatomic `Ni-Mo-W-Si` as a single-phase HEA** unless intentionally targeting a supported `MoSi2`/`Ni3Si` silicide composite.
+### A. Recommended First Synthesis Set (Updated from 19.6B + 50 Ry DFT TS Verification)
+1. **`HEA Fe-Co-Ni-Mo` (`FCC`, Zero-PGM / Zero-Re Champion):** Equiatomic co-impregnation / carbothermal shock (CTS) or arc-melting + ball-milling (`5–10 wt%` total metal on inert `α-Al2O3` or `SiO2`), reduced in `10% H2/Ar` at `973 K` (`2 h`). True single-phase FCC (`δ = 3.98%`, `ΔH_mix = −4.25 kJ/mol`, `Ω = 5.56`), beats `Ni(111)` TS by `−0.22 eV` (`0.941 eV` vs. `1.160 eV`), wet-feed tolerant (`ΔE_O = −0.44 eV`), anti-coking (`ΔE_C = +1.33 eV`), and stays active under `C*` coverage.
+2. **`SolidCatalyst Co-Cr-Fe` (`FCC`, Zero-PGM / Zero-Ni / Zero-Re Champion):** Equiatomic wet co-impregnation / CTS on `α-Al2O3` (`δ = 0.35%`, `ΔH_mix = −2.67 kJ/mol`, `Ω = 6.58`). Fastest zero-PGM 50 Ry DFT TS (`0.926 eV`, `−0.23 eV` vs. `Ni(111)`); run with dried `CH4` feed (`<10 ppm H2O` to protect Cr sites). Pair with **`Co-Cr-Ni`** (`δ = 0.16%`, wet-feed `ΔE_O = −0.10 eV`) for moisture-sensitivity comparison.
+3. **`SolidCatalyst Re-Co-Fe` & `W-Co-Re` (Wet-Feed / Refractory Re Tier):** Single-phase FCC alloys (`Ω = 48.2` and `20.4`) with `0.960` and `1.020 eV` 50 Ry DFT TS barriers, `ΔE_O = −0.05` and `−0.31 eV`, and high sintering resistance (`T_m = 2346` and `2974 K`).
+4. **Controls:** Include supported **`Ni/α-Al2O3`** (base benchmark) and **`SAA Ru-Fe`** (`0.5–1.0 wt% Ru` isolated on `Fe`, verified via CO-DRIFTS / STEM-EDX) as matched positive anchors. Confirm single-phase FCC and alloy homogeneity by **XRD** and **SEM/STEM-EDX**.
+5. **Skip equiatomic `Ni-Mo-W-Si`** (silicide former, `ΔH_mix = −29.0 kJ/mol`) and deprioritize **`Nb-Mn-V` / `Nb-Mn-V-Fe`** unless an ultra-dry UHP `<1 ppm H2O` gas train is available (`ΔE_O = −1.65 eV` in 50 Ry DFT).
 
 ### B. Methane Pyrolysis Screening Conditions (Fixed-Bed Quartz Reactor)
 * **Feedstock:** `CH4/Ar` or `CH4/N2` (`95:5`, `1 atm`), matching the campaign baseline (`1073.15–1100.0 K`).

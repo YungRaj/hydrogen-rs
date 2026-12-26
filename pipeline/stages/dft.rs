@@ -2,7 +2,7 @@
 
 use crate::data_models::stages::DFTState;
 use crate::screening::structure_builders::{default_magmom, Structure};
-use crate::validation::qe_workflows::{run_pw_x, QEConfig};
+use crate::validation::qe_workflows::{run_neb_x, run_pw_x, NebConfig, NebParseResult, QEConfig};
 use std::path::Path;
 
 /// Run Quantum ESPRESSO `pw.x` over `structures` under `work_root` and summarize convergence counts.
@@ -63,12 +63,15 @@ pub fn run_dft_stage_with_energies(
             && qe_cfg.calculation != "scf"
         {
             let mut frozen = st.clone();
+            let ads_atoms = if cid.ends_with("__CH3") { 4 } else { 1 };
             let n = frozen.atoms.len();
-            if n > 1 {
-                for a in &mut frozen.atoms[..n - 1] {
+            if n > ads_atoms {
+                for a in &mut frozen.atoms[..n - ads_atoms] {
                     a.fixed = true;
                 }
-                frozen.atoms[n - 1].fixed = false;
+                for a in &mut frozen.atoms[n - ads_atoms..] {
+                    a.fixed = false;
+                }
             }
             owned_st = Some(frozen);
         } else if qe_cfg.calculation != "scf"
@@ -159,4 +162,58 @@ pub fn run_dft_stage_with_energies(
         },
         energies,
     )
+}
+
+/// Run Quantum ESPRESSO `neb.x` climbing-image NEB calculations over `(cid, init, final)` endpoint pairs.
+pub fn run_dft_neb_stage(
+    neb_executable: &str,
+    work_root: &Path,
+    endpoint_pairs: &[(&str, &Structure, &Structure)],
+) -> Vec<(String, NebParseResult)> {
+    let n_images = std::env::var("QE_NEB_IMAGES")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(7)
+        .max(3);
+    let nstep_path = std::env::var("QE_NEB_NSTEP")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(40)
+        .max(5);
+    let path_thr = std::env::var("QE_NEB_THR")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(0.05);
+
+    let mut out = Vec::with_capacity(endpoint_pairs.len());
+    for &(cid, init_st, final_st) in endpoint_pairs {
+        let mut pw_cfg = QEConfig {
+            calculation: "scf".to_owned(),
+            ..QEConfig::default()
+        };
+        if std::env::var("QE_NSPIN").is_err() {
+            let has_mag = init_st
+                .atoms
+                .iter()
+                .any(|a| a.magmom.abs() > 0.0 || default_magmom(&a.symbol) > 0.0);
+            pw_cfg.nspin = if has_mag { 2 } else { 1 };
+        }
+        let cfg = NebConfig {
+            pw: pw_cfg,
+            num_of_images: n_images,
+            nstep_path,
+            path_thr,
+            climbing_image: true,
+        };
+        let safe_cid = cid.replace(['/', '\\'], "_");
+        let job_dir = work_root.join(format!("{safe_cid}__neb"));
+        match run_neb_x(neb_executable, &job_dir, &[init_st.clone(), final_st.clone()], &cfg) {
+            Ok(res) => out.push((cid.to_owned(), res)),
+            Err(err) => {
+                eprintln!("[dft-neb] {cid} neb.x error: {err}");
+            }
+        }
+    }
+    out
 }

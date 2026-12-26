@@ -1,6 +1,6 @@
 # Turquoise Hydrogen — Autonomous Multi-Scale Catalyst Discovery (`hydrogen-rs`)
 
-A **pure-Rust, zero-Python / zero-PyO3** GPU-accelerated computational pipeline for autonomous catalyst discovery targeting **turquoise hydrogen production** through thermocatalytic, molten-metal, NTEC, and broader electrochemical methane-conversion pathways, plus **PEM fuel cell (PEMFC)** energy conversion. It traverses a **25.3-billion-configuration** (`25,297,023,331`) O(1) indexed design space across **14 material classes** using `rayon`-parallel branch-and-bound search, native ONNX Runtime equivariant MLIP inference (`ort`), Cantera 3.2 C++ reactor multiphysics (`cxx`), Quantum ESPRESSO `pw.x` / `neb.x` DFT, OpenFOAM / MOOSE continuum solvers, and CUDA-Q + NVIDIA cuQuantum VQE (`cxx`).
+A **pure-Rust, zero-Python / zero-PyO3** GPU-accelerated computational pipeline for autonomous catalyst discovery targeting **turquoise hydrogen production** through thermocatalytic, molten-metal, NTEC, and broader electrochemical methane-conversion pathways, plus **PEM fuel cell (PEMFC)** energy conversion. It traverses a **25.3-billion-configuration** (`25,297,032,187`) O(1) indexed design space across **14 material classes** using `rayon`-parallel branch-and-bound search, native ONNX Runtime equivariant MLIP inference (`ort`), Cantera 3.2 C++ reactor multiphysics (`cxx`), Quantum ESPRESSO `pw.x` / `neb.x` DFT, OpenFOAM / MOOSE continuum solvers, and CUDA-Q + NVIDIA cuQuantum VQE (`cxx`).
 
 ---
 
@@ -93,7 +93,7 @@ The 25.3-billion-candidate traversal is divide-and-conquer rather than a flat en
 
 ```mermaid
 flowchart TB
-    ROOT["Index the complete 25,297,023,331-candidate space"]
+    ROOT["Index the complete 25,297,032,187-candidate space"]
     PARTITION["Partition by 14 material classes<br/>and chemical region"]
     PROBE["Probe every region with<br/>rayon parallel low-discrepancy schedules"]
     PRIORITY{"Do surrogate/MLIP models predict<br/>better catalyst performance?"}
@@ -165,7 +165,7 @@ The repository distinguishes executable software from scientifically validated p
 
 ## Design Space
 
-**25,297,023,331** (`25.3B`) O(1)-addressable encoded configurations across **14 material classes** (`search/indexed_space.rs`, `search/design_space.rs`):
+**25,297,032,187** (`25.3B`) O(1)-addressable encoded configurations across **14 material classes** (`search/indexed_space.rs`, `search/design_space.rs`):
 
 | Class | Description |
 | :--- | :--- |

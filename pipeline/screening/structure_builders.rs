@@ -1044,6 +1044,34 @@ pub fn build_mxene_slab(
     }
 }
 
+/// Append an adsorbed `CH3*` methyl group atop the active surface atom of `slab`.
+pub fn add_ch3_adsorbate_on_top(slab: &Structure, c_height_a: f64) -> Structure {
+    let mut out = slab.clone();
+    let anchor = slab
+        .atoms
+        .iter()
+        .max_by(|a, b| a.position[2].total_cmp(&b.position[2]))
+        .map(|a| a.position)
+        .unwrap_or([0.0, 0.0, 0.0]);
+    let [sx, sy, sz] = anchor;
+    let cz = sz + c_height_a;
+    let hz = cz + 0.36;
+    for (sym, pos) in [
+        ("C", [sx, sy, cz]),
+        ("H", [sx + 1.03, sy, hz]),
+        ("H", [sx - 0.515, sy + 0.892, hz]),
+        ("H", [sx - 0.515, sy - 0.892, hz]),
+    ] {
+        out.atoms.push(Atom {
+            symbol: sym.to_owned(),
+            position: pos,
+            fixed: false,
+            magmom: 0.0,
+        });
+    }
+    out
+}
+
 /// Build a thermally expanded & disordered molten-metal slab (`~4%` liquid volume expansion, mobile surface).
 pub fn build_molten_metal_slab(
     host: &str,

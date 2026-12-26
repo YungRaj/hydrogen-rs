@@ -79,6 +79,8 @@ def main():
     ap.add_argument("--n-images", type=int, default=7)
     ap.add_argument("--steps", type=int, default=200)
     ap.add_argument("--fmax", type=float, default=0.05)
+    ap.add_argument("--optimizer", choices=("bfgs", "fire"), default="bfgs")
+    ap.add_argument("--spring-k", type=float, default=0.10)
     ap.add_argument("--omp-threads", type=int, default=4)
     ap.add_argument("--max-parallel", type=int, default=12)
     ap.add_argument("--export-qe", action="store_true")
@@ -167,11 +169,14 @@ def main():
             images[0].calc = make_calc()
             images[-1].calc = make_calc()
 
-            neb = NEB(images, climb=False, method="improvedtangent", k=0.10)
+            neb = NEB(images, climb=False, method="improvedtangent", k=args.spring_k)
             neb.interpolate("idpp", mic=True)
-            FIRE(neb, logfile=None).run(fmax=0.15, steps=40)
+            FIRE(neb, dt=0.05, maxstep=0.06, logfile=None).run(fmax=0.15, steps=60)
             neb.climb = True
-            conv = BFGS(neb, maxstep=0.08, logfile=None).run(fmax=args.fmax, steps=args.steps)
+            if args.optimizer == "fire":
+                conv = FIRE(neb, dt=0.05, maxstep=0.05, logfile=None).run(fmax=args.fmax, steps=args.steps)
+            else:
+                conv = BFGS(neb, maxstep=0.08, logfile=None).run(fmax=args.fmax, steps=args.steps)
 
             e_imgs = [float(img.get_potential_energy()) for img in images]
             ts_idx = int(np.argmax(e_imgs[1:-1])) + 1

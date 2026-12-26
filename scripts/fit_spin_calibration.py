@@ -119,6 +119,7 @@ def main():
         "dft_frontier_50ry",
         "dft_cofenire_50ry",
         "dft_puremetals_50ry",
+        "dft_survivors_50ry",
     ]
     ns1_clone_dir = args.work_dir / "dft_baselines_50ry"
 

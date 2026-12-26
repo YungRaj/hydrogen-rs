@@ -475,4 +475,49 @@ fn test_scope_ood_qe_parser_readiness_and_nan_guards() {
     let picked_classes: std::collections::HashSet<&str> =
         picks.iter().map(|&i| rr[i].material_class.as_str()).collect();
     assert_eq!(picked_classes.len(), distinct_classes.len());
+
+    // Wave 8: Phase 2 real ΔE_H / ΔE_C coupling suppresses overbinding traps,
+    // CH3* adsorbate builder adds 4 atoms cleanly, and Miedema/carburization checks work.
+    use hydrogen::data_models::core::ReactorTypeName;
+    use hydrogen::reactors::models::{
+        dispatch_screening_reactor, dispatch_screening_reactor_with_thermo,
+    };
+    use hydrogen::screening::structure_builders::add_ch3_adsorbate_on_top;
+    use hydrogen::screening::synthesizability::evaluate_candidate_synthesizability;
+
+    let base_pfr = dispatch_screening_reactor(ReactorTypeName::PFR, 0.70, 1073.15, 101_325.0);
+    let balanced_pfr = dispatch_screening_reactor_with_thermo(
+        ReactorTypeName::PFR,
+        0.70,
+        -0.25,
+        0.50,
+        1073.15,
+        101_325.0,
+    );
+    assert!((base_pfr.ch4_conversion - balanced_pfr.ch4_conversion).abs() < 1e-12);
+    let h_poisoned_pfr = dispatch_screening_reactor_with_thermo(
+        ReactorTypeName::PFR,
+        0.70,
+        -1.60,
+        0.50,
+        1073.15,
+        101_325.0,
+    );
+    assert!(
+        h_poisoned_pfr.ch4_conversion < balanced_pfr.ch4_conversion - 0.15,
+        "strong H* overbinding must suppress reactor conversion by >15%: poisoned={} vs balanced={}",
+        h_poisoned_pfr.ch4_conversion,
+        balanced_pfr.ch4_conversion
+    );
+
+    let ni_ch3 = add_ch3_adsorbate_on_top(&build_fcc111_slab("Ni", 2, 2, 3, 12.0).unwrap(), 2.00);
+    assert_eq!(ni_ch3.atoms.len(), 16);
+    assert!(min_pair_distance_2d(&ni_ch3) > 1.05);
+
+    let s_silicide = evaluate_candidate_synthesizability("HEA", &["Ni", "Mo", "W", "Si"]).unwrap();
+    assert_eq!(s_silicide.solid_solution_verdict, "intermetallic_or_silicide_risk");
+    let s_nb = evaluate_candidate_synthesizability("HEA", &["Nb", "Mn", "V", "Fe"]).unwrap();
+    assert_eq!(s_nb.carburization_tier, "bulk_carburization_risk");
+    let s_fecuw = evaluate_candidate_synthesizability("SolidCatalyst", &["Fe", "Cu", "W"]).unwrap();
+    assert_eq!(s_fecuw.carburization_tier, "surface_carbide_likely");
 }

@@ -8,6 +8,19 @@ This protocol defines the experimental synthesis, characterization, reactor/cell
 
 ## 1. Target *De Novo* Champions & Pathways
 
+### A. Active 19.6B / 50 Ry Spin-Polarized DFT Solid-Alloy Shortlist (Dec 2026)
+
+See [`docs/lab_synthesis_plan.md`](../lab_synthesis_plan.md) §2c & §6 for full 50 Ry DFT adsorption, explicit transition-state (`IS/TS/FS`), pre-carburization, 1073 K Gibbs oxidation, and Miedema solid-solution verification:
+
+| Priority | Material / Composition | Pathway(s) | 50 Ry DFT `Ea_TS` / `Ea_BEP` (eV) | Required `measurement_type` |
+|---|---|---|---|---|
+| **1 (Zero-PGM/Re)** | **`Fe-Co-Ni-Mo` (`FCC` HEA, single-phase)** | PBR, PFR, Fluidized Bed | `0.941` / `1.022` (`ΔE_O = −0.44`) | `pyrolysis_reactor` |
+| **2 (Zero-PGM/Ni/Re)** | **`Co-Cr-Fe` (`FCC`, single-phase)** | PBR, PFR, Fluidized Bed | `0.926` / `0.959` (`ΔE_O = −0.44`) | `pyrolysis_reactor` |
+| **3 (Wet-Feed Re)** | **`Re-Co-Fe` & `W-Co-Re` (`FCC`, single-phase)** | PBR, PFR, Fluidized Bed | `0.960` & `1.020` (`ΔE_O = −0.05, −0.31`) | `pyrolysis_reactor` |
+| **Control** | **`Ni/α-Al2O3` & `SAA Ru-Fe`** | PBR, PFR | `1.160` (`Ni`) / `0.852` (`Ru`) | `pyrolysis_reactor` |
+
+### B. Legacy 4-Pathway Reference Champions (Multi-Pathway Contract)
+
 | Candidate ID | Material / Composition | Pathway(s) | Required `measurement_type` |
 |---|---|---|---|
 | `9b83e69315874c5abca7` | `Cu,Ru-doped Ni(fcc211)/CeZrO2` ($d = 10.0\text{ nm}$, $25.0\text{ wt\%}$) | PBR, PFR, Fluidized Bed | `pyrolysis_reactor` |

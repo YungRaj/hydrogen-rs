@@ -43,12 +43,13 @@ use crate::screening::relaxation::{
     relax_structure_onnx, relax_structures_onnx_batch, RelaxationConfig,
 };
 use crate::screening::structure_builders::{
-    add_adsorbate_hollow, build_ch_dissociation_endpoints, build_fcc111_slab, build_gas_molecule,
-    build_hea_slab, build_max_phase_slab, build_molten_metal_slab, build_mxene_slab,
-    build_native_metal_slab, build_perovskite_001_slab, build_pristine_graphene,
-    build_rocksalt_100_slab, build_sac_graphene, build_spinel_slab, default_magmom,
-    lattice_constant_a, Structure,
+    add_adsorbate_hollow, add_ch3_adsorbate_on_top, build_ch_dissociation_endpoints,
+    build_fcc111_slab, build_gas_molecule, build_hea_slab, build_max_phase_slab,
+    build_molten_metal_slab, build_mxene_slab, build_native_metal_slab, build_perovskite_001_slab,
+    build_pristine_graphene, build_rocksalt_100_slab, build_sac_graphene, build_spinel_slab,
+    default_magmom, lattice_constant_a, Structure,
 };
+use crate::screening::synthesizability::evaluate_candidate_synthesizability;
 use crate::search::design_space::ALL_MATERIAL_CLASSES;
 use crate::search::discovery::fast_non_dominated_sort;
 use crate::search::exhaustive_search::ScoredCandidate;
@@ -127,10 +128,10 @@ use crate::simulation::executables::resolve_executable;
 use crate::simulation::external_runner::run_external_solver;
 use crate::simulation::moose_backend::{build_moose_command, resolve_moose_executable};
 use crate::stages::candidate_io::save_candidates;
-use crate::stages::dft::run_dft_stage_with_energies;
+use crate::stages::dft::{run_dft_neb_stage, run_dft_stage_with_energies};
 use crate::stages::discovery::run_discovery_stage;
 use crate::stages::fuel_cell::run_fuel_cell_stage_for_class;
-use crate::stages::reactor_batch::run_reactor_batch_stage;
+use crate::stages::reactor_batch::{run_reactor_batch_stage_with_thermo, CatalystThermoInput};
 use crate::stages::vqe::run_vqe_stage;
 use crate::validation::cudaq_ffi::run_cudaq_cuquantum_vqe;
 use serde::{Deserialize, Serialize};
@@ -921,33 +922,67 @@ pub fn run_full_campaign(
         10,
     )
     .is_ok();
-    let solid_barriers: Vec<f64> = winners
+    let thermo_input_for = |idx: usize, w: &ScoredCandidate| -> CatalystThermoInput {
+        let th = winner_thermos.get(idx).and_then(|t| t.as_ref());
+        CatalystThermoInput {
+            e_act_ev: w.objectives[0],
+            de_h_ev: th.map(|t| t.de_h_ev).unwrap_or(-0.25),
+            de_c_ev: th.map(|t| t.de_c_ev).unwrap_or(0.50),
+        }
+    };
+    let solid_inputs: Vec<CatalystThermoInput> = winners
         .iter()
-        .filter(|w| w.material_class != "MoltenMetal")
+        .enumerate()
+        .filter(|(_, w)| w.material_class != "MoltenMetal")
         .take(4)
-        .map(|w| w.objectives[0])
+        .map(|(i, w)| thermo_input_for(i, w))
         .collect();
-    let molten_barriers: Vec<f64> = winners
+    let molten_inputs: Vec<CatalystThermoInput> = winners
         .iter()
-        .filter(|w| w.material_class == "MoltenMetal")
+        .enumerate()
+        .filter(|(_, w)| w.material_class == "MoltenMetal")
         .take(4)
-        .map(|w| w.objectives[0])
+        .map(|(i, w)| thermo_input_for(i, w))
         .collect();
-    let fallback_b = winners.first().map(|w| vec![w.objectives[0]]).unwrap_or_else(|| vec![0.75, 0.95]);
-    let solid_b = if solid_barriers.is_empty() { fallback_b.clone() } else { solid_barriers };
-    let molten_b = if molten_barriers.is_empty() { fallback_b } else { molten_barriers };
+    let fallback_inputs = winners
+        .first()
+        .map(|w| vec![thermo_input_for(0, w)])
+        .unwrap_or_else(|| {
+            vec![
+                CatalystThermoInput {
+                    e_act_ev: 0.75,
+                    de_h_ev: -0.25,
+                    de_c_ev: 0.50,
+                },
+                CatalystThermoInput {
+                    e_act_ev: 0.95,
+                    de_h_ev: -0.25,
+                    de_c_ev: 0.50,
+                },
+            ]
+        });
+    let solid_b = if solid_inputs.is_empty() {
+        fallback_inputs.clone()
+    } else {
+        solid_inputs
+    };
+    let molten_b = if molten_inputs.is_empty() {
+        fallback_inputs
+    } else {
+        molten_inputs
+    };
     let (pfr_state, pfr_res) =
-        run_reactor_batch_stage("thermocatalytic_pfr", ReactorTypeName::PFR, &solid_b, 101_325.0);
+        run_reactor_batch_stage_with_thermo("thermocatalytic_pfr", ReactorTypeName::PFR, &solid_b, 101_325.0);
     let (_, pbr_res) =
-        run_reactor_batch_stage("thermocatalytic_pbr", ReactorTypeName::PBR, &solid_b, 101_325.0);
-    let (_, fl_res) = run_reactor_batch_stage(
+        run_reactor_batch_stage_with_thermo("thermocatalytic_pbr", ReactorTypeName::PBR, &solid_b, 101_325.0);
+    let (_, fl_res) = run_reactor_batch_stage_with_thermo(
         "thermocatalytic_fluidized",
         ReactorTypeName::Fluidized,
         &solid_b,
         101_325.0,
     );
     let (_, mm_res) =
-        run_reactor_batch_stage("mmbcr", ReactorTypeName::MMBCR, &molten_b, 101_325.0);
+        run_reactor_batch_stage_with_thermo("mmbcr", ReactorTypeName::MMBCR, &molten_b, 101_325.0);
     let of_dir = results_root.join("continuum").join("openfoam_fluidized");
     let openfoam_case_prepared = prepare_openfoam_fluidized_case(&of_dir, 0.35, 1073.15, 101_325.0).is_ok();
     let openfoam_live = if openfoam_case_prepared {
@@ -993,6 +1028,8 @@ pub fn run_full_campaign(
         .unwrap_or(3);
     let fast_ci_cell = std::env::var("HYDROGEN_DFT_FAST_CI").is_ok_and(|v| v == "1");
     let run_dft_ads = std::env::var("HYDROGEN_DFT_ADSORPTION").is_ok_and(|v| v == "1");
+    let run_dft_ch3 = std::env::var("HYDROGEN_DFT_EXPLICIT_CH3").is_ok_and(|v| v == "1");
+    let run_dft_neb = std::env::var("HYDROGEN_DFT_NEB").is_ok_and(|v| v == "1");
     // Select up to max_dft candidates with class diversity first (top-1 from each distinct
     // material class, always starting with Rank 1) so DFT validates the full discovery frontier
     // rather than multiple near-identical candidates from a single class.
@@ -1013,17 +1050,23 @@ pub fn run_full_campaign(
     }
     let mut ads_structures: Vec<(String, crate::screening::structure_builders::Structure)> =
         Vec::new();
-    if run_dft_ads && !built_slabs.is_empty() {
+    if (run_dft_ads || run_dft_ch3) && !built_slabs.is_empty() {
         let ref_gr = build_pristine_graphene(4, 4, 15.0);
         debug_assert!(ref_gr.atoms.iter().all(|a| a.symbol == "C"));
         ads_structures.push(("ref_H2".to_owned(), build_gas_molecule("H2", 15.0)));
         ads_structures.push(("ref_graphene".to_owned(), ref_gr));
+        if run_dft_ch3 {
+            ads_structures.push(("ref_CH4".to_owned(), build_gas_molecule("CH4", 15.0)));
+        }
         for (cid, slab) in built_slabs.iter().take(3) {
             ads_structures.push((format!("{cid}__C"), add_adsorbate_hollow(slab, "C", 1.15)));
             ads_structures.push((format!("{cid}__H"), add_adsorbate_hollow(slab, "H", 1.00)));
+            if run_dft_ch3 {
+                ads_structures.push((format!("{cid}__CH3"), add_ch3_adsorbate_on_top(slab, 2.00)));
+            }
         }
     }
-    let (dft_state, dft_energies, dft_adsorption) = if let Some(pw_exe) =
+    let (dft_state, dft_energies, dft_adsorption, dft_neb_records) = if let Some(pw_exe) =
         resolve_executable("pw.x", Some("QE_PW_EXECUTABLE"), Some("cp2k-env"))
     {
         let pw_str = pw_exe.display().to_string();
@@ -1031,7 +1074,7 @@ pub fn run_full_campaign(
         let n_slabs = built_slabs.len();
         let mut combined_refs: Vec<(&str, &crate::screening::structure_builders::Structure)> =
             built_slabs.iter().map(|(id, st)| (id.as_str(), st)).collect();
-        if run_dft_ads && !ads_structures.is_empty() {
+        if (run_dft_ads || run_dft_ch3) && !ads_structures.is_empty() {
             combined_refs.extend(ads_structures.iter().map(|(id, st)| (id.as_str(), st)));
         }
         let (_, all_en) = run_dft_stage_with_energies(&pw_str, &dft_root, &combined_refs);
@@ -1049,9 +1092,10 @@ pub fn run_full_campaign(
             n_failed: n_slabs.saturating_sub(n_slab_conv),
         };
         let mut ads_records = Vec::new();
-        if run_dft_ads && !ads_structures.is_empty() {
+        if (run_dft_ads || run_dft_ch3) && !ads_structures.is_empty() {
             let e_map: std::collections::HashMap<String, f64> = all_en.into_iter().collect();
             let e_h2 = e_map.get("ref_H2").copied();
+            let e_ch4 = e_map.get("ref_CH4").copied();
             let n_graphene = ads_structures
                 .iter()
                 .find(|(id, _)| id == "ref_graphene")
@@ -1068,6 +1112,13 @@ pub fn run_full_campaign(
                         .get(&format!("{cid}__H"))
                         .zip(e_h2)
                         .map(|(&eh, eh2)| eh - e_slab - 0.5 * eh2);
+                    let de_rxn_ch3_h = e_map
+                        .get(&format!("{cid}__CH3"))
+                        .zip(e_map.get(&format!("{cid}__H")))
+                        .zip(e_ch4)
+                        .map(|((&ech3, &eh), ech4)| (ech3 - e_slab) + (eh - e_slab) - ech4);
+                    let dft_ea_explicit_bep =
+                        de_rxn_ch3_h.map(|dr| (0.87 + 0.75 * dr).max(dr).max(0.05));
                     let coking = de_c.zip(de_h).map(|(c, h)| c - 2.0 * h);
                     let w_idx = dft_pick_indices.get(slot).copied().unwrap_or(slot);
                     let mlip_th = winner_thermos.get(w_idx).and_then(|t| t.as_ref());
@@ -1078,6 +1129,8 @@ pub fn run_full_campaign(
                         "dft_slab_ev": e_slab,
                         "dft_de_c_ev": de_c,
                         "dft_de_h_ev": de_h,
+                        "dft_de_rxn_ch3_h_ev": de_rxn_ch3_h,
+                        "dft_e_act_explicit_bep_ev": dft_ea_explicit_bep,
                         "dft_coking_index_ev": coking,
                         "mlip_de_c_ev": mlip_th.map(|t| t.de_c_ev),
                         "mlip_de_h_ev": mlip_th.map(|t| t.de_h_ev),
@@ -1087,7 +1140,44 @@ pub fn run_full_campaign(
                 }
             }
         }
-        (st, en, ads_records)
+        let mut neb_records = Vec::new();
+        if run_dft_neb && !built_slabs.is_empty() {
+            if let Some(neb_exe) =
+                resolve_executable("neb.x", Some("QE_NEB_EXECUTABLE"), Some("qe-env"))
+            {
+                let max_neb = std::env::var("HYDROGEN_DFT_NEB_MAX")
+                    .ok()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(2)
+                    .min(built_slabs.len());
+                let owned_pairs: Vec<(String, Structure, Structure)> = built_slabs
+                    .iter()
+                    .take(max_neb)
+                    .map(|(cid, slab)| {
+                        let mut frozen = slab.clone();
+                        for a in &mut frozen.atoms {
+                            a.fixed = true;
+                        }
+                        let (init_s, final_s) = build_ch_dissociation_endpoints(&frozen);
+                        (cid.clone(), init_s, final_s)
+                    })
+                    .collect();
+                let pair_refs: Vec<(&str, &Structure, &Structure)> = owned_pairs
+                    .iter()
+                    .map(|(c, i, f)| (c.as_str(), i, f))
+                    .collect();
+                for (cid, nr) in run_dft_neb_stage(&neb_exe.display().to_string(), &dft_root, &pair_refs) {
+                    neb_records.push(serde_json::json!({
+                        "cid": cid,
+                        "converged": nr.converged,
+                        "job_done": nr.job_done,
+                        "forward_barrier_ev": nr.forward_barrier_ev,
+                        "reverse_barrier_ev": nr.reverse_barrier_ev,
+                    }));
+                }
+            }
+        }
+        (st, en, ads_records, neb_records)
     } else {
         (
             crate::data_models::stages::DFTState {
@@ -1095,6 +1185,7 @@ pub fn run_full_campaign(
                 n_converged: 0,
                 n_failed: 0,
             },
+            Vec::new(),
             Vec::new(),
             Vec::new(),
         )
@@ -1107,6 +1198,9 @@ pub fn run_full_campaign(
         serde_json::from_value(serde_json::to_value(&dft_state)?)?;
     if !dft_adsorption.is_empty() {
         phase3_map.insert("dft_adsorption".to_owned(), serde_json::json!(dft_adsorption));
+    }
+    if !dft_neb_records.is_empty() {
+        phase3_map.insert("dft_neb".to_owned(), serde_json::json!(dft_neb_records));
     }
     phase3_map.insert("dft_calibrated".to_owned(), serde_json::json!(dft_calibrated_ok));
     if let Some((ref cid, e_ev)) = dft_energies.first() {
@@ -1137,6 +1231,10 @@ pub fn run_full_campaign(
     let vqe_state = run_vqe_stage(&vqe_ran);
     let mut phase4_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&vqe_state)?)?;
+    phase4_map.insert(
+        "hamiltonian_kind".to_owned(),
+        serde_json::json!("synthetic_proxy_4qubit"),
+    );
     phase4_map.insert("elapsed_s".to_owned(), serde_json::json!(t4.elapsed().as_secs_f64()));
 
     // Phase 5: Dedicated PEMFC ORR Cathode Discovery & Multi-Membrane 400-Cell Stack Screening
@@ -1231,6 +1329,10 @@ pub fn run_full_campaign(
     let mut phase5_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(serde_json::to_value(&fc_state)?)?;
     phase5_map.insert("pemfc_orr_discovery".to_owned(), serde_json::json!(true));
+    phase5_map.insert(
+        "orr_screening_method".to_owned(),
+        serde_json::json!("d_band_heuristic"),
+    );
     phase5_map.insert("best_cathode".to_owned(), serde_json::json!(fc_cathode));
     phase5_map.insert("best_cathode_composition".to_owned(), serde_json::json!(best_fc_comp));
     phase5_map.insert("best_membrane".to_owned(), serde_json::json!(best_fc_membrane));
@@ -1500,6 +1602,7 @@ pub fn run_full_campaign(
             }
         });
         let fidelity = classify_structure_fidelity(&w.material_class, &elem_refs_row);
+        let synth = evaluate_candidate_synthesizability(&w.material_class, &elem_refs_row);
         leaderboard_rows.push(serde_json::json!({
             "rank": rank + 1,
             "material_class": w.material_class,
@@ -1523,6 +1626,7 @@ pub fn run_full_campaign(
             "lab_confidence": lab_conf,
             "structure_fidelity": fidelity,
             "all_metal": fidelity == "all_metal",
+            "synthesizability": synth,
         }));
     }
     let leaderboard_path = results_root.join("evidence").join("cross_class_leaderboard.json");

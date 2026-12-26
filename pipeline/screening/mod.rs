@@ -22,6 +22,8 @@ pub mod selection_and_optimization;
 pub mod structure_builders;
 /// Surface coking, stability routing, dispersion, and batched evaluation.
 pub mod surface_screening;
+/// Hume-Rothery / Miedema solid-solution synthesizability and CH4 carburization diagnostics.
+pub mod synthesizability;
 /// Parallel worker supervisor configuration.
 pub mod worker_supervisor;
 

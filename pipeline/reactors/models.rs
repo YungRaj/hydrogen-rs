@@ -29,10 +29,31 @@ pub struct ReactorDispatchResult {
     pub effectiveness_factor: Option<f64>,
 }
 
-/// Dispatch a screening-level reactor evaluation for `reactor_type` at the given barrier and T/P.
+/// Dispatch a screening-level reactor evaluation for `reactor_type` at the given barrier and T/P
+/// using default neutral-binding adsorption parameters (`ΔE_H = -0.25 eV`, `ΔE_C = +0.50 eV`).
 pub fn dispatch_screening_reactor(
     reactor_type: ReactorTypeName,
     e_act_ev: f64,
+    temperature_k: f64,
+    pressure_pa: f64,
+) -> ReactorDispatchResult {
+    dispatch_screening_reactor_with_thermo(
+        reactor_type,
+        e_act_ev,
+        -0.25,
+        0.50,
+        temperature_k,
+        pressure_pa,
+    )
+}
+
+/// Dispatch a screening-level reactor evaluation using candidate-specific surface thermochemistry
+/// (`e_act_ev`, `de_h_ev`, `de_c_ev`) in both the Cantera C++ FFI mechanism and analytical fallback.
+pub fn dispatch_screening_reactor_with_thermo(
+    reactor_type: ReactorTypeName,
+    e_act_ev: f64,
+    de_h_ev: f64,
+    de_c_ev: f64,
     temperature_k: f64,
     pressure_pa: f64,
 ) -> ReactorDispatchResult {
@@ -69,8 +90,19 @@ pub fn dispatch_screening_reactor(
         _ => {}
     }
 
+    let t_op = temperature_k.max(300.0);
+    let dh = if de_h_ev.is_finite() { de_h_ev } else { -0.25 };
+    let dc = if de_c_ev.is_finite() { de_c_ev } else { 0.50 };
+    // Desorption-aware Sabatier effective barrier at T so severe H*/C* overbinding suppresses
+    // analytical fallback turnover just as thermodynamic reversibility does in Cantera.
+    let dg_h = dh + 0.030 + 0.00068 * t_op;
+    let dg_c = dc - 0.085 - 0.00005 * t_op;
+    let ea_eff = e_act_ev
+        .max((-2.0 * dg_h).max(0.0))
+        .max((-dg_c).max(0.0));
+
     let x_eq = local_tp_x_eq(temperature_k, pressure_pa, 0.95);
-    let k_rel = crate::utils::arrhenius_rate(1e4, e_act_ev, temperature_k.max(300.0));
+    let k_rel = crate::utils::arrhenius_rate(1e4, ea_eff, t_op);
     let (dp, eta) = if reactor_type == ReactorTypeName::PBR {
         let erg = ergun_pressure_drop(1.0, 0.003, 0.40, 0.5, 0.2, 4e-5);
         let eff = pellet_effectiveness(k_rel, 0.0015, 1e-5, 0.05);
@@ -102,8 +134,8 @@ pub fn dispatch_screening_reactor(
             &mech_path,
             "catalyst",
             e_act_ev,
-            -0.25,
-            0.50,
+            dh,
+            dc,
         )
         .is_ok()
         {
