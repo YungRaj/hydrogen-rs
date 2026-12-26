@@ -177,6 +177,7 @@ def main():
             )
             rows.append({
                 "suite": sname, "system": sys_name, "flags": flg, "all_conv": conv_ok,
+                "r1_conv": bool(r1["all_conv"]) if r1 else False,
                 "is_mag": is_mag, "abs_mag": mag, "absmag": absm,
                 "ea_cons": ea_c, "ea_ns1": ea_1, "ea_ns2": ea_2,
                 "dspin": dspin, "dbase": dbase, "dtot": dtot,
@@ -202,7 +203,7 @@ def main():
             f"(R^2={fit_tot['r2']:.3f}, RMSE={fit_tot['rmse']:.3f} eV)"
         )
 
-    spin_pairs = [r for r in rows if r["dspin"] is not None and r["all_conv"] and abs(r["dspin"]) < 2.0]
+    spin_pairs = [r for r in rows if r["dspin"] is not None and r["all_conv"] and r.get("r1_conv", False) and abs(r["dspin"]) < 2.0]
     if spin_pairs:
         print(f"Direct nspin=2 - nspin=1 pairs (n={len(spin_pairs)}):")
         for r in spin_pairs:

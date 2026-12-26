@@ -45,15 +45,25 @@ def make_is_ch4(sl, anchor_i: int):
     return at
 
 
-def make_fs_ch3_h(sl, anchor_i: int):
+def make_fs_ch3_h(sl, anchor_i: int, hollow_rank: int = 0):
     at = sl.copy()
     sx, sy, sz = sl.positions[anchor_i]
     at.append(Atom("C", position=[sx, sy, sz + 2.00]))
     at.append(Atom("H", position=[sx + 1.03, sy, sz + 2.36]))
     at.append(Atom("H", position=[sx - 0.51, sy + 0.89, sz + 2.36]))
     at.append(Atom("H", position=[sx - 0.51, sy - 0.89, sz + 2.36]))
-    # Adjacent hollow site for dissociated H*
-    h_pos = hollow_pos(sl, anchor_i, 1.00)
+    # Pick candidate hollow sites around top-layer atoms sorted by distance from anchor_i
+    zmax = float(sl.positions[:, 2].max())
+    top = [i for i, p in enumerate(sl.positions) if p[2] > zmax - 0.8]
+    cands = []
+    for ti in top:
+        hp = np.array(hollow_pos(sl, ti, 1.00))
+        v = np.array([hp[0] - sl.positions[anchor_i, 0], hp[1] - sl.positions[anchor_i, 1], 0.0])
+        _, d = find_mic(v, cell=sl.cell, pbc=[True, True, False])
+        cands.append((float(d), hp))
+    # Prefer next-nearest hollows (2.3-4.2 A) so H* does not immediately recombine with CH3*
+    cands.sort(key=lambda x: abs(x[0] - 2.9))
+    h_pos = cands[min(hollow_rank, len(cands) - 1)][1]
     at.append(Atom("H", position=h_pos))
     at.set_constraint(FixAtoms(indices=list(range(len(sl)))))
     return at
@@ -67,8 +77,8 @@ def main():
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--model", default="esen-sm-conserving-all-oc25")
     ap.add_argument("--n-images", type=int, default=7)
-    ap.add_argument("--steps", type=int, default=80)
-    ap.add_argument("--fmax", type=float, default=0.06)
+    ap.add_argument("--steps", type=int, default=200)
+    ap.add_argument("--fmax", type=float, default=0.05)
     ap.add_argument("--omp-threads", type=int, default=4)
     ap.add_argument("--max-parallel", type=int, default=12)
     ap.add_argument("--export-qe", action="store_true")
@@ -112,37 +122,63 @@ def main():
             ea_bep = max(0.87 + 0.75 * drxn_iso, max(drxn_iso, 0.05))
 
             is_at, e_is = relax(make_is_ch4(sl, anc), calc, steps=30, fmax=0.05)
-            fs_at, e_fs = relax(make_fs_ch3_h(sl, anc), calc, steps=35, fmax=0.05)
+            # Try up to 4 candidate hollow sites so FS stays dissociated (d_CH > 2.2 A)
+            fs_at, e_fs, d_ch_fs = None, 0.0, 0.0
+            for rank in range(4):
+                cand, ecand = relax(make_fs_ch3_h(sl, anc, hollow_rank=rank), calc, steps=40, fmax=0.05)
+                _, dchk = find_mic(cand.positions[-1] - cand.positions[-5], cell=cand.cell, pbc=[True, True, False])
+                if float(dchk) > 2.2:
+                    fs_at, e_fs, d_ch_fs = cand, ecand, float(dchk)
+                    break
+            if fs_at is None:
+                results[name] = {"system": name, "error": "FS recombined to CH4* on all 4 hollow sites"}
+                print(f"{name:20s} | SKIP: FS recombined to CH4* on all hollows", flush=True)
+                continue
             drxn_co = e_fs - e_is
 
-            # Wrap FS dissociated H to nearest periodic image of C in IS for smooth interpolation
-            c_is = is_at.positions[-5]
-            for idx in range(len(sl), len(fs_at)):
-                diff, _ = find_mic(fs_at.positions[idx] - is_at.positions[idx], cell=fs_at.cell, pbc=[True, True, False])
-                fs_at.positions[idx] = is_at.positions[idx] + diff
+            # Wrap FS adsorbate atoms to nearest periodic image of IS and match H indices
+            from itertools import permutations
+            n_sl = len(sl)
+            c_diff, _ = find_mic(fs_at.positions[n_sl] - is_at.positions[n_sl], cell=fs_at.cell, pbc=[True, True, False])
+            fs_at.positions[n_sl] = is_at.positions[n_sl] + c_diff
+            h_is = [is_at.positions[n_sl + 1 + k] for k in range(4)]
+            h_fs_raw = [fs_at.positions[n_sl + 1 + k] for k in range(4)]
+            best_perm, best_cost, best_pos = None, 1e9, None
+            for perm in permutations(range(4)):
+                cost = 0.0
+                pos_list = []
+                for k in range(4):
+                    dv, dl = find_mic(h_fs_raw[perm[k]] - h_is[k], cell=fs_at.cell, pbc=[True, True, False])
+                    cost += float(dl) ** 2
+                    pos_list.append(h_is[k] + dv)
+                if cost < best_cost:
+                    best_cost, best_perm, best_pos = cost, perm, pos_list
+            for k in range(4):
+                fs_at.positions[n_sl + 1 + k] = best_pos[k]
+            diss_h_idx = n_sl + 1 + list(best_perm).index(3)
 
             images = [is_at.copy()]
             for _ in range(args.n_images - 2):
                 img = is_at.copy()
-                img.set_constraint(FixAtoms(indices=list(range(len(sl)))))
+                img.set_constraint(FixAtoms(indices=list(range(n_sl))))
                 img.calc = make_calc()
                 images.append(img)
             images.append(fs_at.copy())
             images[0].calc = make_calc()
             images[-1].calc = make_calc()
 
-            neb = NEB(images, climb=False, method="improvedtangent", k=0.15)
+            neb = NEB(images, climb=False, method="improvedtangent", k=0.10)
             neb.interpolate("idpp", mic=True)
-            FIRE(neb, logfile=None).run(fmax=0.15, steps=min(25, args.steps // 3))
+            FIRE(neb, logfile=None).run(fmax=0.15, steps=40)
             neb.climb = True
-            conv = FIRE(neb, logfile=None).run(fmax=args.fmax, steps=args.steps)
+            conv = BFGS(neb, maxstep=0.08, logfile=None).run(fmax=args.fmax, steps=args.steps)
 
             e_imgs = [float(img.get_potential_energy()) for img in images]
             ts_idx = int(np.argmax(e_imgs[1:-1])) + 1
             e_ts = e_imgs[ts_idx]
             ea_neb = e_ts - e_is
             _, d_ch = find_mic(
-                images[ts_idx].positions[-1] - images[ts_idx].positions[-5],
+                images[ts_idx].positions[diss_h_idx] - images[ts_idx].positions[n_sl],
                 cell=images[ts_idx].cell,
                 pbc=[True, True, False],
             )
