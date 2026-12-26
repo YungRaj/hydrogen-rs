@@ -74,17 +74,70 @@ Residuals (`DFT − eSEN-sm-conserving-all-oc25`) across classes using converged
 | `Ir-Mn-N` (`Rocksalt B1`) | 4/5 `C` | `+3.827` (`+0.937`) | `−0.318` (`+0.141`) | `+2.014` (`+0.673`) | `1.669` (`+0.274`) |
 | `Mn-N₄-C` (`SAC`) | 3/3 `C` | `+3.405` (`+1.487`) | `+0.224` (`+0.632`) | — | *(inert: `2.09` BEP)* |
 
-**Calibration conclusion:** `eSEN-sm-conserving` matches `50 Ry` DFT within **`≤ 0.24 eV`** across metallic alloys and molten metals (and `≤ 0.12 eV` on `O*`), validating the `39,784`-alloy map. `MAXPhase`, rocksalt nitrides, and `SAC` show `0.6–1.5 eV` `C*` offsets and always require DFT confirmation.
+**Initial-batch conclusion (superseded by Section 4.1 below):** `eSEN-sm-conserving` matches `50 Ry` DFT within **`≤ 0.24 eV`** on non-magnetic molten metals and `BCC(110)` alloys (and `≤ 0.12 eV` on `O*`), while `MAXPhase`, rocksalt nitrides, and `SAC` show `0.6–1.5 eV` `C*` offsets and always require DFT confirmation.
 
-## 5. Stage-2 4-Site `ΔE_O` Stress Test (Batch 1: 23 Alloys)
+### 4.1 Spin-Polarization Error Decomposition & Pure-Metal Benchmarks (`n = 7` Exact Pairs)
 
-Saved in `results_pod_mega/stress_test_zpgm_23.json`. Sampling `O*` across **4 distinct-element sites** exposed 7 of 20 single-site-lucky alloys with hidden `−1.57` to `−2.81 eV` oxygen traps on `Ti`/`Ta`/`V`/`Nb` sites. Three zero-PGM alloys kept even their *worst* of 4 sites better than pure `Fe` (`−0.73 eV`):
-- **`Re-Co-Fe`:** `E_act = 0.70 ± 0.20 eV`, `ΔE_O min/avg = −0.71 / −0.48 eV`
-- **`Ni-Cu-Fe`:** `E_act = 0.81 ± 0.10 eV`, `ΔE_O min/avg = −0.45 / +0.24 eV` *(zero Co/PGM)*
-- **`Re-Co-Ni`:** `E_act = 0.82 ± 0.13 eV`, `ΔE_O min/avg = −0.50 / +0.20 eV`
+Running the exact same `50 Ry / 400 Ry` PBE-PAW `2×2×1` protocol (`scripts/dft_benchmark_suite.py`, `scripts/fit_spin_calibration.py`) with **both** `nspin = 1` (saved `plain`-mixing warmup) and `nspin = 2` (`startingwfc = 'file'`, `plain`, `beta = 0.05`, `degauss = 0.03 Ry`) on 4 zero-PGM `Co/Fe/Ni/Re` alloys (`20/20` converged) and 4 pure-metal benchmarks (`24/25` converged) decomposes the total MLIP residual `E_DFT(nspin=2) − E_MLIP` into a non-spin baseline term **`dBase = E_DFT(nspin=1) − E_MLIP`** and a pure spin-polarization penalty **`dSpin = E_DFT(nspin=2) − E_DFT(nspin=1)`**:
 
-## 6. Key Design Conclusions
+| System | `|mag|` / `absm` (`μ_B`) | `E_act` Cons | `E_act` `ns1` | `E_act` `ns2` | `dBase` | `dSpin` | `ΔE_C` (`ns2`) | `ΔE_H` (`ns2`) | `ΔE_O` (`ns2`) |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Co-Cr-Fe` (`FCC(111)`) | `5.74` / `16.04` | `0.445` | `0.868` | **`0.959`** | `+0.423` | `+0.091` | `+0.893` | `−0.578` | `−0.439` |
+| `Ru` (`HCP(0001)`, NM) | `0.00` / `0.00` | `0.914` | **`1.036`** | — | `+0.122` | `0.000` | `+1.087` | `−0.479` | `+0.124` |
+| `Fe` (`BCC(110)`) | `26.33` / `27.54` | `0.622` | `1.044` | **`1.144`** | `+0.422` | `+0.100` | `+0.660` | `−0.558` | `−0.571` |
+| `Re-Co-Ni` (`FCC(111)`) | `3.30` / `4.20` | `0.894` | `1.217` | **`1.243`** | `+0.323` | `+0.026` | `+1.461` | `−0.489` | `+0.535` |
+| `Re-Co-Fe` (`FCC(111)`) | `10.38` / `12.28` | `0.720` | `1.123` | **`1.280`** | `+0.404` | `+0.157` | `+1.122` | `−0.476` | `−0.045` |
+| `Ni` (`FCC(111)`) | `8.65` / `10.25` | `0.630` | `1.092` | **`1.287`** | `+0.462` | `+0.195` | `+1.559` | `−0.428` | `+0.620` |
+| `Ni-Cu-Fe` (`FCC(111)`) | `11.93` / `13.70` | `0.660` | `1.036` | **`1.398`** | `+0.377` | `+0.362` | `+1.762` | `−0.318` | `+0.390` |
+| `Co` (`FCC(111)`) | `20.26` / `22.48` | `0.609` | `0.958` | **`1.435`** | `+0.349` | `+0.477` | `+1.255` | `−0.347` | `+0.183` |
 
-1. **`Co` and `Fe` outperform every PGM** once moisture tolerance is enforced; `Pt` (`0.60×`) and `Pd` (`0.65×`) are statistically depleted.
-2. **Early-TM alloys (`Ti`/`Nb`/`V`/`Ta`) require dry feed gas:** requiring strict `ΔE_O > −0.75 eV` without `PGM`, `Ni`, `Co`, `Re`, or `Ta` leaves almost zero active 3-MLIP consensus alloys (`2 / 2,647`).
-3. **Multi-site `ΔE_O` is mandatory** before sending any multi-element alloy to DFT or synthesis.
+- **Two-part systematic bias in OC25 MLIPs on `3d` magnetic metals:**
+  1. **`dBase` is a tight constant across all 7 `3d`-magnetic systems:** **`+0.394 ± 0.044 eV`** (range `+0.323` to `+0.462 eV`), versus only `+0.122–0.243 eV` on non-magnetic `Ru(0001)`, `Al-W`, and `Mg-Re`.
+  2. **`dSpin` on `FCC(111)` scales linearly with net magnetization `|mag|`:** **`dSpin = −0.057 + 0.0274 · |mag|`** (`n = 6`, **`R² = 0.902`**, **`RMSE = 0.049 eV`**). By contrast, `BCC(110)` `Fe` has a small `dSpin = +0.100 eV` despite `|mag| = 26.33 μ_B`.
+  3. **Rank inversion fixed:** Non-spin-polarized `eSEN-sm-conserving` inverted the classic methane-pyrolysis ordering, scoring `Ru(0001)` (`0.914 eV`) *worse* than `Ni(111)` (`0.630 eV`) and `Co(111)` (`0.609 eV`). Spin-polarized DFT restores the true experimental ordering: `Ru(0001)` (`1.036`) `<` `Fe(110)` (`1.144`) `<` `Ni(111)` (`1.287`) `<` `Co(111)` (`1.435 eV`).
+  4. **Antiferromagnetic coupling reduces `dSpin`:** `Cr` couples antiferromagnetically against `Co/Fe` in `Co-Cr-Fe` (`|mag| = 5.74` vs `absmag = 16.04 μ_B`), keeping `dSpin` to `+0.091 eV` and placing `Co-Cr-Fe` at `E_act,DFT = 0.959 eV` with `ΔE_O = −0.439 eV` (pending `4×4×1` k-point and multi-ordering verification).
+- **`k`-point convergence check (`Ni(111)`, `2×2×1` vs `4×4×1`, identical relaxed geometries):** `ΔE_C` shifts `+1.559 → +1.212 eV` (`−0.347 eV`), `ΔE_H` `−0.428 → −0.533 eV` (`−0.105 eV`), `ΔE_O` `+0.620 → +0.356 eV` (`−0.264 eV`), `|mag|` `8.65 → 9.60 μ_B` (`__CH3` `4×4×1` still converging). High-symmetry 12-atom `2×2×1` cells thus carry a `~0.1–0.35 eV` underbinding shift that should be checked with `4×4×1` on top finalists.
+
+## 5. Stage-2 4-Site `ΔE_O` Stress Test & 1073 K Thermodynamics (`97` Alloys)
+
+Merged `stress_test_zpgm_23.json` + `stress_test_zpgm_rem74.json` into `results_pod_mega/stress_test_zpgm_all97.json` (`97` valid alloys, `0` errors after `_hollow_centroid` fix in `912c212`) and evaluated finite-temperature Gibbs free energies at **`T = 1073.15 K` (800 °C)** using NIST-JANAF gas-phase tables + harmonic adsorbate corrections (`scripts/ab_initio_thermo.py` → `stress_1073k_all97.json`).
+
+At `1073.15 K`, `ΔG_O = 0` (`H₂O(g) + * ⇌ O* + H₂(g)`) corresponds to `ΔE_O = −1.455 eV` (`1 ppm` `H₂O/H₂`), **`−1.029 eV`** (`100 ppm`, pipeline gas), and **`−0.603 eV`** (`1%`, wet feed). Out of **97** alloys that passed single-site `tolerant` screening (`ΔE_O > −0.75 eV`):
+
+- **`wet_feed_ok (≥ 1% H₂O/H₂)`:** **`5 / 97`** (`Ni`, `Fe-Co-Cu-Re`, `Ni-Cu-Fe`, `Re-Co-Ni`, `W-Co-Re`)
+- **`pipeline_ok (≥ 100 ppm H₂O/H₂)`:** **`19 / 97`** (led by `Ni-Fe-Re`, `Fe-Co-Mo-Re`, `Re-Co-Fe`, `Mn-Fe-Co-Ni-Cu-Re`, `Fe-Co-Ni-Cu`, `Ni-Co-W`, `Cr-Mn-Ni-Nb-Mo-Re`, `Mn-Co-Ni-Re`)
+- **`dry_feed_ok (≥ 1 ppm H₂O/H₂)`:** **`29 / 97`**
+- **`uhp_only (< 1 ppm H₂O/H₂)`:** **`44 / 97`** (**45%** collapse to UHP-only once all 4 surface sites are probed!)
+
+All 24 `wet` + `pipeline_ok` alloys have `ΔG_C(1073 K) > 0` (`+0.24` to `+1.43 eV` vs graphene) and `ΔG_H(1073 K) > 0` (`+0.10` to `+0.52 eV` at `0.5 bar` `H₂`). *(Note: `26/97` alloys had `C_sub > +2.5 eV` steric artifacts from `zs[-2]` hitting buckled top-layer atoms; fixed with `_cluster_z_layers` in `9d2b765` and being re-evaluated in `stress_oxfree110`.)*
+
+### Top Zero-PGM Survivors (`wet_feed_ok` + top `pipeline_ok`, `eSEN-Cons` `3×3×4`)
+
+| Alloy | Phase | `E_a` mean ± sd (eV) | `ΔE_O` min/avg (eV) | `(p_H2O/p_H2)*` at 1073 K | `ΔG_C` (eV) | `ΔG_H` (eV) | Tier |
+| :--- | :---: | :---: | :---: | ---: | ---: | ---: | :--- |
+| `Ni` *(ref)* | `FCC` | `0.83 ± 0.16` | `+0.07 / +0.51` | `1.4e+01` | `+1.34` | `+0.38` | `wet_feed_ok` |
+| `Fe-Co-Cu-Re` | `FCC` | `0.73 ± 0.06` | `−0.43 / −0.18` | `6.28%` | `+0.54` | `+0.18` | `wet_feed_ok` |
+| `Ni-Cu-Fe` | `FCC` | `0.81 ± 0.10` | `−0.45 / +0.24` | `5.17%` | `+0.69` | `+0.25` | `wet_feed_ok` |
+| `Re-Co-Ni` | `FCC` | `0.82 ± 0.13` | `−0.50 / +0.20` | `3.11%` | `+0.81` | `+0.23` | `wet_feed_ok` |
+| `W-Co-Re` | `FCC` | `0.68 ± 0.10` | `−0.52 / −0.32` | `2.35%` | `+0.68` | `+0.18` | `wet_feed_ok` |
+| `Ni-Fe-Re` | `FCC` | `0.72 ± 0.11` | `−0.61 / −0.29` | `9,667 ppm` | `+0.61` | `+0.19` | `pipeline_ok` |
+| `Fe-Co-Mo-Re` | `FCC` | `0.74 ± 0.14` | `−0.70 / −0.44` | `3,387 ppm` | `+0.71` | `+0.20` | `pipeline_ok` |
+| `Re-Co-Fe` | `FCC` | `0.70 ± 0.20` | `−0.71 / −0.47` | `3,140 ppm` | `+0.56` | `+0.17` | `pipeline_ok` |
+| `Fe` *(ref)* | `FCC` | `0.88 ± 0.05` | `−0.73 / −0.60` | `2,448 ppm` | `+0.35` | `+0.19` | `pipeline_ok` |
+| `Mn-Fe-Co-Ni-Cu-Re` | `FCC` | `0.71 ± 0.10` | `−0.77 / −0.54` | `1,589 ppm` | `+0.50` | `+0.16` | `pipeline_ok` |
+| `Fe-Co-Ni-Cu` | `FCC` | `0.80 ± 0.04` | `−0.78 / −0.35` | `1,489 ppm` | `+0.37` | `+0.21` | `pipeline_ok` |
+
+## 6. Explicit 7-Image `CI-NEB` Validation of the Linear BEP Line
+
+Using `scripts/neb_bep_check.py` (with 4-hollow `FS` recombination filtering, optimal `4!` H-index MIC matching, and 200-step `BFGS` CI-NEB, `fmax = 0.05 eV/Å`), **8 of 15** systems converged cleanly to true C–H cleavage transition states (`d_CH,TS = 1.48–1.59 Å`). Comparing `E_a,NEB = E_TS − E_IS` against `E_a,BEP = max(0.87 + 0.75 · ΔE_rxn,iso, ΔE_rxn,iso, 0.05)`:
+
+- **Mean signed error:** **`+0.019 eV`** | **MAE:** **`0.123 eV`** | **RMSE:** **`0.139 eV`** (`n = 8` converged)
+- `Ni(111)` (`0.712` vs `0.630`, `+0.082`), `Co(111)` (`0.600` vs `0.692`, `−0.092`), `Ru(0001)` (`0.847` vs `0.930`, `−0.083`), `Re-Co-Fe` (`0.864` vs `0.800`, `+0.064`), `W-Co-Re` (`0.870` vs `0.602`, `+0.268`), `Fe-Co-Mo-Re` (`0.774` vs `0.620`, `+0.154`), `Rh-Co-Fe` (`0.744` vs `0.818`, `−0.074`), `Cr-Mn-Fe-Pd` (`0.796` vs `0.965`, `−0.169`).
+- Single-point `50 Ry` QE `IS/TS/FS` DFT jobs (`24` jobs) are now running on these 8 converged paths to verify the BEP relation directly at the DFT level.
+
+## 7. Key Design Conclusions
+
+1. **Spin-polarization correction is mandatory when ranking `3d` magnetic metals against PGMs:** Uncorrected OC25 MLIPs over-favor strongly ferromagnetic `Fe/Co/Ni` slabs by `~0.5–0.8 eV` relative to `Ru(0001)`. Applying the `dBase + dSpin(|mag|)` correction restores experimental ordering and highlights antiferromagnetically coupled `3d` alloys (e.g., `Cr`/`Mn` + `Co`/`Fe`) as the physically principled route to low-barrier, zero-PGM catalysts.
+2. **Early-TM alloys (`Ti`/`Nb`/`V`/`Ta`) require dry feed gas:** Filtering out strong oxophiles leaves `74` zero-PGM (`E_eff ≤ 1.05 eV`) and `95` single-PGM `CONSENSUS ACTIVE` candidates across the full `41,948`-entry leaderboard.
+3. **Multi-site `ΔE_O` is mandatory:** `45%` (`44/97`) of single-site-`tolerant` zero-PGM alloys fail 4-site oxidation screening at `1073 K` (`< 1 ppm` `H₂O/H₂`).
+4. **The linear BEP formula is unbiased (`+0.019 eV` MSE, `0.123 eV` MAE vs explicit `CI-NEB`)** once `CH₃* + H*` is computed explicitly at the same level of theory; the dominant uncertainty is MLIP `3d`-magnetism bias and `2×2×1` k-point sampling, not the BEP slope/intercept.
