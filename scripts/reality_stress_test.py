@@ -82,15 +82,39 @@ def pick_top_site(sl, rng):
     return int(rng.choice(pool))
 
 
-def add_ads_hollow(sl, sym, h, anchor_i):
-    at = sl.copy()
+def _hollow_centroid(at, anchor_i, z_ref=None):
+    """Return 2D-MIC hollow centroid (x, y) and local max z around anchor_i.
+
+    Widens the z-window when a heavily buckled relaxed slab leaves fewer than
+    two neighbors within 0.6 A of the highest atom (falling back to a bridge or
+    atop site only if the entire slab has fewer than two other atoms).
+    """
     p0 = at.positions[anchor_i]
-    zmax = at.positions[:, 2].max()
-    top = [i for i, p in enumerate(at.positions) if p[2] > zmax - 0.6 and i != anchor_i]
+    zmax = float(at.positions[:, 2].max()) if z_ref is None else float(z_ref)
+    top = []
+    for tol in (0.6, 1.2, 2.0, 4.0):
+        top = [i for i, p in enumerate(at.positions) if p[2] > zmax - tol and i != anchor_i]
+        if len(top) >= 2:
+            break
+    if len(top) < 2:
+        top = [i for i in range(len(at)) if i != anchor_i]
+    if not top:
+        return p0.copy(), float(p0[2])
     diffs, dists = find_mic(at.positions[top] - p0, cell=at.cell, pbc=[True, True, False])
     order = np.argsort(dists)[:2]
-    c = p0 + (diffs[order[0]] + diffs[order[1]]) / 3.0
-    at.append(Atom(sym, position=[c[0], c[1], zmax + h]))
+    if len(order) == 1:
+        c = p0 + 0.5 * diffs[order[0]]
+    else:
+        c = p0 + (diffs[order[0]] + diffs[order[1]]) / 3.0
+    nbr_idx = [anchor_i] + [top[int(k)] for k in order]
+    z_local = float(np.max(at.positions[nbr_idx, 2]))
+    return c, z_local
+
+
+def add_ads_hollow(sl, sym, h, anchor_i):
+    at = sl.copy()
+    c, z_local = _hollow_centroid(at, anchor_i)
+    at.append(Atom(sym, position=[c[0], c[1], z_local + h]))
     at.set_constraint(FixAtoms(indices=list(range(len(sl)))))
     return at
 
@@ -112,15 +136,12 @@ def add_ch3_top(sl, anchor_i):
 def add_subsurface_c(sl, anchor_i):
     at = sl.copy()
     zs = np.sort(np.unique(np.round(at.positions[:, 2], 1)))
-    z_top, z_sub = zs[-1], zs[-2]
-    p0 = at.positions[anchor_i]
-    top = [i for i, p in enumerate(at.positions) if p[2] > z_top - 0.6 and i != anchor_i]
-    diffs, dists = find_mic(at.positions[top] - p0, cell=at.cell, pbc=[True, True, False])
-    order = np.argsort(dists)[:2]
-    c = p0 + (diffs[order[0]] + diffs[order[1]]) / 3.0
+    z_top = float(zs[-1])
+    z_sub = float(zs[-2]) if len(zs) >= 2 else z_top - 2.0
+    c, _ = _hollow_centroid(at, anchor_i, z_ref=z_top)
     at.append(Atom("C", position=[c[0], c[1], 0.5 * (z_top + z_sub)]))
     # Allow C and top layer to relax; fix bottom layers
-    z_cut = zs[len(zs) // 2 - 1] + 0.15
+    z_cut = zs[max(0, len(zs) // 2 - 1)] + 0.15
     at.set_constraint(FixAtoms(indices=[i for i, a in enumerate(at) if a.position[2] <= z_cut]))
     return at
 
@@ -129,6 +150,8 @@ def surface_segregation(sl, elems, calc, rng, n_swaps=3):
     if len(elems) <= 1:
         return {}
     zs = np.sort(np.unique(np.round(sl.positions[:, 2], 1)))
+    if len(zs) < 2:
+        return {}
     z_top, z_sub = zs[-1], zs[-2]
     top_idx = [i for i, p in enumerate(sl.positions) if p[2] > z_top - 0.6]
     sub_idx = [i for i, p in enumerate(sl.positions) if abs(p[2] - z_sub) < 0.6]
@@ -163,7 +186,18 @@ def main():
     ap.add_argument("--n-orderings", type=int, default=6)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", type=Path, default=Path("reality_stress_test.json"))
+    ap.add_argument("--resume", action="store_true", help="Skip compositions already completed in --out")
     args = ap.parse_args()
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    results = {}
+    if args.resume and args.out.exists():
+        results = json.loads(args.out.read_text())
+
+    def save_atomic():
+        tmp = args.out.with_suffix(args.out.suffix + ".tmp")
+        tmp.write_text(json.dumps(results, indent=2) + "\n")
+        tmp.replace(args.out)
 
     predictor = pretrained_mlip.get_predict_unit(args.model, device=args.device)
     calc = FAIRChemCalculator(predictor, task_name="oc25")
@@ -175,99 +209,111 @@ def main():
     ref_h2o = molecule("H2O", vacuum=7.5); ref_h2o.pbc = True; _, eh2o = relax(ref_h2o, calc, steps=0)
     eo_ref = eh2o - eh2  # H2O(g) + * -> O* + H2(g)
 
-    results = {}
     hdr = f"{'Alloy':18s} | {'Phase':6s} | {'dE_B-F':>6s} | {'Ea_mean±sd':>11s} | {'Ea_min':>6s} | {'dEC':>6s} | {'dEH':>6s} | {'C_sub':>6s} | {'dEO_min/avg':>11s} | {'Seg (eV)':24s}"
-    print(hdr)
-    print("-" * len(hdr))
+    print(hdr, flush=True)
+    print("-" * len(hdr), flush=True)
     for comp in args.compositions:
-        elems = [e.strip() for e in comp.split("-") if e.strip()]
-        rng = np.random.default_rng(args.seed + sum((i + 1) * ord(c) for i, c in enumerate(comp)))
+        if args.resume and comp in results and "error" not in results[comp]:
+            print(f"{comp:18s} | SKIPPED (cached)", flush=True)
+            continue
+        try:
+            elems = [e.strip() for e in comp.split("-") if e.strip()]
+            rng = np.random.default_rng(args.seed + sum((i + 1) * ord(c) for i, c in enumerate(comp)))
 
-        # 1. BCC(110) vs FCC(111) energy comparison (2 random orderings each)
-        e_bcc, e_fcc = [], []
-        best_bcc, best_fcc = None, None
-        for _ in range(2):
-            sb, eb = relax(build_alloy_slab(elems, "bcc110", rng), calc, steps=20, fmax=0.08)
-            sf, ef = relax(build_alloy_slab(elems, "fcc111", rng), calc, steps=20, fmax=0.08)
-            e_bcc.append(eb / len(sb)); e_fcc.append(ef / len(sf))
-            if best_bcc is None or eb < best_bcc[1]: best_bcc = (sb, eb)
-            if best_fcc is None or ef < best_fcc[1]: best_fcc = (sf, ef)
-        de_bf = float(np.mean(e_bcc) - np.mean(e_fcc))
-        phase = "bcc110" if de_bf <= 0.0 else "fcc111"
+            # 1. BCC(110) vs FCC(111) energy comparison (2 random orderings each)
+            e_bcc, e_fcc = [], []
+            best_bcc, best_fcc = None, None
+            for _ in range(2):
+                sb, eb = relax(build_alloy_slab(elems, "bcc110", rng), calc, steps=20, fmax=0.08)
+                sf, ef = relax(build_alloy_slab(elems, "fcc111", rng), calc, steps=20, fmax=0.08)
+                e_bcc.append(eb / len(sb)); e_fcc.append(ef / len(sf))
+                if best_bcc is None or eb < best_bcc[1]: best_bcc = (sb, eb)
+                if best_fcc is None or ef < best_fcc[1]: best_fcc = (sf, ef)
+            de_bf = float(np.mean(e_bcc) - np.mean(e_fcc))
+            phase = "bcc110" if de_bf <= 0.0 else "fcc111"
 
-        # 2. Random 3x3x4 disorder ensemble on preferred phase with explicit CH3* + H*
-        eas, decs, dehs = [], [], []
-        best_sl, best_anchor = None, 0
-        for k in range(args.n_orderings):
-            sl0 = build_alloy_slab(elems, phase, rng)
-            sl, es = relax(sl0, calc, steps=20, fmax=0.08)
-            anc = pick_top_site(sl, rng)
-            _, ec_tot = relax(add_ads_hollow(sl, "C", 1.15, anc), calc, steps=20)
-            _, eh_tot = relax(add_ads_hollow(sl, "H", 1.00, anc), calc, steps=20)
-            _, ech3_tot = relax(add_ch3_top(sl, anc), calc, steps=20)
-            dc = ec_tot - es - ec_ref
-            dh = eh_tot - es - 0.5 * eh2
-            drxn = (ech3_tot - es) + (eh_tot - es) - ech4
-            ea = max(0.87 + 0.75 * drxn, max(drxn, 0.05))
-            if best_sl is None or ea < min(eas, default=99.0):
-                best_sl, best_anchor = sl, anc
-                best_es, best_dc = es, dc
-            eas.append(ea); decs.append(dc); dehs.append(dh)
+            # 2. Random 3x3x4 disorder ensemble on preferred phase with explicit CH3* + H*
+            eas, decs, dehs = [], [], []
+            best_sl, best_anchor = None, 0
+            for k in range(args.n_orderings):
+                sl0 = build_alloy_slab(elems, phase, rng)
+                sl, es = relax(sl0, calc, steps=20, fmax=0.08)
+                anc = pick_top_site(sl, rng)
+                _, ec_tot = relax(add_ads_hollow(sl, "C", 1.15, anc), calc, steps=20)
+                _, eh_tot = relax(add_ads_hollow(sl, "H", 1.00, anc), calc, steps=20)
+                _, ech3_tot = relax(add_ch3_top(sl, anc), calc, steps=20)
+                dc = ec_tot - es - ec_ref
+                dh = eh_tot - es - 0.5 * eh2
+                drxn = (ech3_tot - es) + (eh_tot - es) - ech4
+                ea = max(0.87 + 0.75 * drxn, max(drxn, 0.05))
+                if best_sl is None or ea < min(eas, default=99.0):
+                    best_sl, best_anchor = sl, anc
+                    best_es, best_dc = es, dc
+                eas.append(ea); decs.append(dc); dehs.append(dh)
 
-        # 3. Surface segregation on preferred phase
-        seg = surface_segregation(best_sl, elems, calc, rng, n_swaps=3)
+            # 3. Surface segregation on preferred phase
+            seg = surface_segregation(best_sl, elems, calc, rng, n_swaps=3)
 
-        # 4. Subsurface C vs surface C & multi-site trace-H2O O* poisoning (up to 4 distinct sites)
-        _, ec_sub_tot = relax(add_subsurface_c(best_sl, best_anchor), calc, steps=25, fmax=0.08)
-        dc_sub_diff = (ec_sub_tot - best_es - ec_ref) - best_dc
-        zmax_b = best_sl.positions[:, 2].max()
-        top_b = [i for i, p in enumerate(best_sl.positions) if p[2] > zmax_b - 0.6]
-        # Prefer one site per distinct surface element first so we capture the most oxophilic site.
-        o_sites = [best_anchor]
-        seen_o_els = {best_sl.symbols[best_anchor]}
-        for i in top_b:
-            if len(o_sites) >= 4:
-                break
-            if best_sl.symbols[i] not in seen_o_els and i not in o_sites:
-                o_sites.append(i)
-                seen_o_els.add(best_sl.symbols[i])
-        for i in top_b:
-            if len(o_sites) >= 4:
-                break
-            if i not in o_sites:
-                o_sites.append(i)
-        deos = []
-        for oi in o_sites:
-            _, eo_tot = relax(add_ads_hollow(best_sl, "O", 1.15, oi), calc, steps=18)
-            deos.append(eo_tot - best_es - eo_ref)
-        deo_min = float(np.min(deos))
-        deo_avg = float(np.mean(deos))
+            # 4. Subsurface C vs surface C & multi-site trace-H2O O* poisoning (up to 4 distinct sites)
+            _, ec_sub_tot = relax(add_subsurface_c(best_sl, best_anchor), calc, steps=25, fmax=0.08)
+            dc_sub_diff = (ec_sub_tot - best_es - ec_ref) - best_dc
+            zmax_b = best_sl.positions[:, 2].max()
+            top_b = []
+            for tol in (0.6, 1.2, 2.0):
+                top_b = [i for i, p in enumerate(best_sl.positions) if p[2] > zmax_b - tol]
+                if len(top_b) >= 4:
+                    break
+            # Prefer one site per distinct surface element first so we capture the most oxophilic site.
+            o_sites = [best_anchor]
+            seen_o_els = {best_sl.symbols[best_anchor]}
+            for i in top_b:
+                if len(o_sites) >= 4:
+                    break
+                if best_sl.symbols[i] not in seen_o_els and i not in o_sites:
+                    o_sites.append(i)
+                    seen_o_els.add(best_sl.symbols[i])
+            for i in top_b:
+                if len(o_sites) >= 4:
+                    break
+                if i not in o_sites:
+                    o_sites.append(i)
+            deos = []
+            for oi in o_sites:
+                _, eo_tot = relax(add_ads_hollow(best_sl, "O", 1.15, oi), calc, steps=18)
+                deos.append(eo_tot - best_es - eo_ref)
+            deo_min = float(np.min(deos))
+            deo_avg = float(np.mean(deos))
 
-        rec = {
-            "composition": comp,
-            "preferred_phase": phase,
-            "de_bcc_minus_fcc_ev_atom": round(de_bf, 4),
-            "ea_mean_ev": round(float(np.mean(eas)), 3),
-            "ea_std_ev": round(float(np.std(eas)), 3),
-            "ea_min_ev": round(float(np.min(eas)), 3),
-            "de_c_mean_ev": round(float(np.mean(decs)), 3),
-            "de_h_mean_ev": round(float(np.mean(dehs)), 3),
-            "de_c_sub_minus_surf_ev": round(float(dc_sub_diff), 3),
-            "de_o_vs_h2o_ev": round(deo_min, 3),
-            "de_o_mean_ev": round(deo_avg, 3),
-            "de_o_sites_ev": [round(float(x), 3) for x in deos],
-            "segregation_ev": seg,
-        }
-        results[comp] = rec
-        seg_s = " ".join(f"{k}:{v:+.2f}" for k, v in seg.items() if v is not None)
-        print(
-            f"{comp:18s} | {phase:6s} | {de_bf:+6.3f} | {rec['ea_mean_ev']:5.2f}±{rec['ea_std_ev']:4.2f}  | "
-            f"{rec['ea_min_ev']:6.2f} | {rec['de_c_mean_ev']:+6.2f} | {rec['de_h_mean_ev']:+6.2f} | "
-            f"{rec['de_c_sub_minus_surf_ev']:+6.2f} | {deo_min:+5.2f}/{deo_avg:+5.2f} | {seg_s}",
-            flush=True,
-        )
+            rec = {
+                "composition": comp,
+                "preferred_phase": phase,
+                "de_bcc_minus_fcc_ev_atom": round(de_bf, 4),
+                "ea_mean_ev": round(float(np.mean(eas)), 3),
+                "ea_std_ev": round(float(np.std(eas)), 3),
+                "ea_min_ev": round(float(np.min(eas)), 3),
+                "de_c_mean_ev": round(float(np.mean(decs)), 3),
+                "de_h_mean_ev": round(float(np.mean(dehs)), 3),
+                "de_c_sub_minus_surf_ev": round(float(dc_sub_diff), 3),
+                "de_o_vs_h2o_ev": round(deo_min, 3),
+                "de_o_mean_ev": round(deo_avg, 3),
+                "de_o_sites_ev": [round(float(x), 3) for x in deos],
+                "segregation_ev": seg,
+            }
+            results[comp] = rec
+            seg_s = " ".join(f"{k}:{v:+.2f}" for k, v in seg.items() if v is not None)
+            print(
+                f"{comp:18s} | {phase:6s} | {de_bf:+6.3f} | {rec['ea_mean_ev']:5.2f}±{rec['ea_std_ev']:4.2f}  | "
+                f"{rec['ea_min_ev']:6.2f} | {rec['de_c_mean_ev']:+6.2f} | {rec['de_h_mean_ev']:+6.2f} | "
+                f"{rec['de_c_sub_minus_surf_ev']:+6.2f} | {deo_min:+5.2f}/{deo_avg:+5.2f} | {seg_s}",
+                flush=True,
+            )
+        except Exception as exc:
+            err_msg = f"{type(exc).__name__}: {exc}"
+            results[comp] = {"composition": comp, "error": err_msg}
+            print(f"{comp:18s} | ERROR: {err_msg}", flush=True)
+        save_atomic()
 
-    args.out.write_text(json.dumps(results, indent=2) + "\n")
+    save_atomic()
     print(f"\nWrote {args.out}")
 
 
